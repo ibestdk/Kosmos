@@ -208,16 +208,13 @@ public sealed class RetentionWorker(IServiceScopeFactory scopes, ILogger<Retenti
                 var now = DateTimeOffset.UtcNow;
                 var raw = now.AddDays(-(double)await Operations.Number(db, "RawRetentionDays", 30, ct));
                 var metric = now.AddDays(-(double)await Operations.Number(db, "MetricRetentionDays", 30, ct));
-                var audit = now.AddDays(-(double)await Operations.Number(db, "AuditRetentionDays", 365, ct));
                 await db.Deliveries.Where(x => x.State == "Processed" && x.ReceivedAt < raw && x.Payload != "{}")
                     .ExecuteUpdateAsync(s => s.SetProperty(x => x.Payload, "{}"), ct);
                 await db.Metrics.Where(x => x.OccurredAt < metric).ExecuteDeleteAsync(ct);
-                await db.Activities.Where(x => x.At < audit && x.Action != "Comment").ExecuteDeleteAsync(ct);
-                await db.Activities.Where(x => x.At < audit && x.Action == "Comment" && x.RequestId != null).ExecuteUpdateAsync(s => s.SetProperty(x => x.RequestId, (string?)null).SetProperty(x => x.IpAddress, (string?)null).SetProperty(x => x.UserAgent, (string?)null).SetProperty(x => x.Platform, (string?)null), ct);
+                await db.Database.ExecuteSqlRawAsync("SELECT public.kosmos_expire_audit()", ct);
             }
             catch (Exception ex) when (!ct.IsCancellationRequested) { log.LogWarning("Retention run failed ({Type})", ex.GetType().Name); }
             await Task.Delay(TimeSpan.FromHours(1), ct);
         }
     }
 }
-

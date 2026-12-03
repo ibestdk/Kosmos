@@ -115,6 +115,8 @@ namespace Kosmos.Api.Migrations
 
                     b.HasIndex("Entity", "EntityId", "At");
 
+                    b.HasIndex("Entity", "IpAddress", "At");
+
                     b.ToTable("Activities");
                 });
 
