@@ -41,6 +41,9 @@ public static class Authentik
             o.ResponseMode = OpenIdConnectResponseMode.Query;
             o.UsePkce = true;
             o.MapInboundClaims = false;
+            // Keep validated claims used for account binding and assurance evidence.
+            o.ClaimActions.Remove("iss");
+            o.ClaimActions.Remove("acr");
             o.SaveTokens = false;
             o.GetClaimsFromUserInfoEndpoint = false;
             o.RequireHttpsMetadata = true;

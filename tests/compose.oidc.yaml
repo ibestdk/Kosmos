@@ -1,0 +1,50 @@
+services:
+  api:
+    environment:
+      AUTHENTIK_AUTHORITY: https://oidc-proxy/
+      AUTHENTIK_CLIENT_ID: kosmos-fixture
+      AUTHENTIK_CLIENT_SECRET: oidc-test-fixture-only
+      AUTHENTIK_VIEWER_GROUP: fixture-viewers
+      AUTHENTIK_ADMIN_GROUP: fixture-admins
+      AUTHENTIK_DEVICE_CLAIM: device_name
+      SSL_CERT_FILE: /oidc-trust/root.crt
+    volumes:
+      - oidc_trust:/oidc-trust:ro
+    depends_on:
+      oidc-proxy:
+        condition: service_healthy
+
+  oidc-proxy:
+    image: caddy:2.10-alpine
+    entrypoint: ["/bin/sh", "-ec"]
+    environment:
+      FIXTURE_CADDYFILE: |
+        {
+            skip_install_trust
+            admin off
+        }
+        https://oidc-proxy {
+            tls internal
+            reverse_proxy mock-oidc:3000
+        }
+    command: ['printf "%s\n" "$$FIXTURE_CADDYFILE" >/tmp/OidcCaddyfile; exec caddy run --config /tmp/OidcCaddyfile --adapter caddyfile']
+    volumes:
+      - oidc_trust:/oidc-trust
+    healthcheck:
+      test: ["CMD-SHELL", "test -s /data/caddy/pki/authorities/local/root.crt && cp /data/caddy/pki/authorities/local/root.crt /oidc-trust/root.crt && chmod 0444 /oidc-trust/root.crt"]
+      interval: 2s
+      timeout: 2s
+      retries: 20
+    networks: [core]
+    depends_on:
+      mock-oidc:
+        condition: service_started
+
+  mock-oidc:
+    build:
+      context: ./tests
+      dockerfile: mock-oidc.Dockerfile
+    networks: [core]
+
+volumes:
+  oidc_trust:

@@ -18,6 +18,7 @@ builder.WebHost.ConfigureKestrel(o => o.Limits.MaxRequestBodySize = 128 * 1024);
 var passwordFile = config["DB_PASSWORD_FILE"];
 var connection = new NpgsqlConnectionStringBuilder(config.GetConnectionString("Kosmos") ??
     "Host=localhost;Database=kosmos;Username=kosmos");
+connection.GssEncryptionMode = GssEncryptionMode.Disable;
 connection.Password = config["DB_PASSWORD"] ?? connection.Password;
 if (!string.IsNullOrEmpty(passwordFile)) connection.Password = File.ReadAllText(passwordFile).TrimEnd('\r', '\n');
 builder.Services.AddDbContext<Store>(o => o.UseNpgsql(connection.ConnectionString));

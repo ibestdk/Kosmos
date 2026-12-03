@@ -30,3 +30,4 @@ jobs:
         run: npx playwright install --with-deps chromium
       - run: node tests/verify.mjs --browser
       - run: node tests/verify.mjs --mock-ai
+      - run: node tests/verify.mjs --oidc

@@ -1,20 +1,25 @@
-import { mkdir } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { randomBytes, randomUUID } from "node:crypto";
+import { get } from "node:https";
 import { execFileSync } from "node:child_process";
 import { eventually } from "../scripts/client.mjs";
 
 const suffix = randomUUID().slice(0, 7);
 const project = "kosmos-test-" + suffix;
 const mock = process.argv.includes("--mock-ai");
-const origin = "http://localhost:" + (process.env.KOSMOS_TEST_PORT || "18080");
-const proxyPort = new URL(origin).port;
+const oidc = process.argv.includes("--oidc");
+const proxyPort = process.env.KOSMOS_TEST_PORT || "18080";
+const tlsPort = process.env.KOSMOS_TEST_TLS_PORT || "18443";
+const origin = oidc ? "https://localhost:" + tlsPort : "http://localhost:" + proxyPort;
+const files = ["compose.yaml", "compose.build.yaml", ...(mock ? ["tests/compose.mock.yaml"] : []),
+  ...(oidc ? ["tests/compose.oidc.yaml"] : [])].join(process.platform === "win32" ? ";" : ":");
 const testImagePrefix = "kosmos-local/" + project;
 const password = "Aa1_" + randomBytes(20).toString("hex");
-const env = { ...process.env, ALLOW_INSECURE_HTTP: "true", KOSMOS_PORT: proxyPort, KOSMOS_TLS_PORT: "18443",
+const env = { ...process.env, ALLOW_INSECURE_HTTP: oidc ? "false" : "true", KOSMOS_PORT: proxyPort, KOSMOS_TLS_PORT: tlsPort,
+  KOSMOS_ADDRESS: oidc ? "https://localhost" : "http://:8080", PUBLIC_ORIGIN: oidc ? origin : "",
   KOSMOS_PROXY_IP: process.env.TEST_PROXY_IP || "172.29.89.2", KOSMOS_SUBNET: process.env.TEST_SUBNET || "172.29.89.0/24",
-  KOSMOS_DB_PASSWORD: randomBytes(32).toString("hex"), KOSMOS_APP_DB_PASSWORD: randomBytes(32).toString("hex"), COMPOSE_FILE: mock ?
-    ["compose.yaml", "compose.build.yaml", "tests/compose.mock.yaml"].join(process.platform === "win32" ? ";" : ":") :
-    ["compose.yaml", "compose.build.yaml"].join(process.platform === "win32" ? ";" : ":"),
+  KOSMOS_DYNAMIC_IP_RANGE: process.env.TEST_DYNAMIC_IP_RANGE || "172.29.89.128/25",
+  KOSMOS_DB_PASSWORD: randomBytes(32).toString("hex"), KOSMOS_APP_DB_PASSWORD: randomBytes(32).toString("hex"), COMPOSE_FILE: files,
   KOSMOS_VERSION: "0.1.1", KOSMOS_IMAGE_REPOSITORY: testImagePrefix, ADMIN_USERNAME: "test-admin", ADMIN_PASSWORD: password,
   KOSMOS_ADMIN_USERNAME: "test-admin", KOSMOS_ADMIN_PASSWORD: password, KOSMOS_URL: origin, KOSMOS_COMPOSE_PROJECT: project,
   KOSMOS_EXPECT_UPGRADE: "1", KOSMOS_MOCK_AI: mock ? "1" : "0",
@@ -31,11 +36,24 @@ try {
   run("docker", ["compose", "-p", project, "exec", "-T", "db", "psql", "-U", "kosmos", "-d", "kosmos", "-v", "ON_ERROR_STOP=1"],
     'INSERT INTO "Sites" ("Name","Environment") VALUES (\'upgrade-baseline\',\'Verification\');\n');
   compose("up", "-d", "--build");
+  let ca;
+  if (oidc) {
+    const cert = "artifacts/" + project + "-ca.crt";
+    await eventually(async () => {
+      try { compose("cp", "gateway:/data/caddy/pki/authorities/local/root.crt", cert); return true; }
+      catch { return false; }
+    });
+    ca = await readFile(cert);
+  }
   await eventually(async () => {
+    if (ca) return new Promise(resolve => get(origin + "/health/ready", { ca }, response => {
+      response.resume();
+      resolve(response.statusCode === 200);
+    }).on("error", () => resolve(false)));
     try { return (await fetch(origin + "/health/ready")).ok; } catch { return false; }
   }, 45_000);
   compose("run", "--rm", "--no-deps", "-e", "ADMIN_USERNAME", "-e", "ADMIN_PASSWORD", "api", "bootstrap-admin");
-  run(process.execPath, ["tests/smoke.mjs"]);
+  if (!oidc) run(process.execPath, ["tests/smoke.mjs"]);
   const grants = `DO $verify$
   BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kosmos_app' AND NOT rolsuper AND NOT rolcreaterole AND NOT rolcreatedb)
@@ -47,8 +65,9 @@ try {
   $verify$;`;
   compose("exec", "-T", "db", "psql", "-U", "kosmos", "-d", "kosmos", "-v", "ON_ERROR_STOP=1", "-c", grants);
   console.log("PASS least-privilege PostgreSQL role");
-  if (process.argv.includes("--browser"))
-    run(process.execPath, ["web/node_modules/@playwright/test/cli.js", "test", "web/tests/ui.spec.ts", "--output", "artifacts/playwright"]);
+  if (oidc || process.argv.includes("--browser"))
+    run(process.execPath, ["web/node_modules/@playwright/test/cli.js", "test",
+      oidc ? "web/tests/oidc.spec.ts" : "web/tests/ui.spec.ts", "--output", "artifacts/playwright"]);
 } catch (error) {
   compose("logs", "--tail", "60", "migrate", "api", "gateway");
   throw error;
