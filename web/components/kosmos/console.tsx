@@ -1,0 +1,204 @@
+"use client";
+
+import { useEffect, useState, type FormEvent } from "react";
+import { Activity, Bell, ChevronDown, Clock3, LayoutDashboard, LogOut, Moon, Orbit, Plug, Search,
+  Server, Settings, Shield, Sun, TriangleAlert } from "lucide-react";
+import { HubConnectionBuilder, LogLevel } from "@microsoft/signalr";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { ApiError, request, type Query, type User } from "./api";
+import { State } from "./shared";
+import { Overview } from "./overview";
+import { AlertDetail, AlertList, AssetDetail, AssetList, IncidentDetail, Incidents } from "./views";
+import { Integrations, SettingsView } from "./admin";
+
+const links = [
+  { title: "Overview", view: "overview", icon: LayoutDashboard },
+  { title: "NOC", view: "noc", icon: Server },
+  { title: "SOC", view: "soc", icon: Shield },
+  { title: "Alerts", view: "alerts", icon: Bell },
+  { title: "Incidents", view: "incidents", icon: TriangleAlert },
+  { title: "Integrations", view: "integrations", icon: Plug, admin: true },
+  { title: "Settings", view: "settings", icon: Settings, admin: true },
+];
+
+function readView() {
+  const { view = "overview", ...query } = Object.fromEntries(new URLSearchParams(window.location.search));
+  return { view, query };
+}
+
+function Brand() { return <div className="brand"><span><Orbit size={24} /></span><strong>Kosmos</strong></div>; }
+
+export function Console() {
+  const [user, setUser] = useState<User | null>();
+  const username = user?.username;
+  const [failed, setFailed] = useState("");
+  const [route, setRoute] = useState<{ view: string; query: Query }>({ view: "overview", query: {} });
+  const [online, setOnline] = useState(false);
+  const [realtime, bump] = useState(0);
+  const [light, setLight] = useState(false);
+  const [demo, setDemo] = useState(false);
+  const [scope, setScope] = useState("24");
+
+  async function loadUser() {
+    try { setUser(await request<User>("/auth/me")); setFailed(""); }
+    catch (e) {
+      if (e instanceof ApiError && e.status === 401) { setUser(null); setFailed(""); }
+      else setFailed("Cannot reach the Kosmos API.");
+    }
+  }
+
+  useEffect(() => {
+    const update = () => setRoute(readView());
+    update();
+    window.addEventListener("popstate", update);
+    queueMicrotask(() => {
+      void loadUser();
+      setLight(localStorage.getItem("kosmos.theme") === "light");
+      setScope(localStorage.getItem("kosmos.hours") || "24");
+    });
+    return () => window.removeEventListener("popstate", update);
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", !light);
+    document.documentElement.style.colorScheme = light ? "light" : "dark";
+  }, [light]);
+
+  useEffect(() => {
+    if (!username) return;
+    let active = true;
+    let starting = false;
+    const connection = new HubConnectionBuilder().withUrl("/hubs/updates").withAutomaticReconnect()
+      .configureLogging(LogLevel.None).build();
+    const start = async () => {
+      if (!active || starting || connection.state !== "Disconnected") return;
+      starting = true;
+      try { await connection.start(); if (active) setOnline(true); }
+      catch { if (active) setOnline(false); }
+      finally { starting = false; }
+    };
+    connection.on("changed", () => { if (active) bump(x => x + 1); });
+    connection.onreconnecting(() => { if (active) setOnline(false); });
+    connection.onreconnected(() => { if (active) { setOnline(true); bump(x => x + 1); } });
+    connection.onclose(() => { if (active) setOnline(false); });
+    void start();
+    const poll = window.setInterval(() => { void start(); bump(x => x + 1); void loadUser(); }, 30_000);
+    return () => { active = false; window.clearInterval(poll); void connection.stop(); };
+  }, [username]); // The hub follows the signed-in account, not each session refresh.
+
+  useEffect(() => {
+    if (!username) return;
+    let active = true;
+    request<{ demo: boolean }>("/overview?hours=1").then(x => { if (active) setDemo(x.demo); }).catch(() => {});
+    return () => { active = false; };
+  }, [realtime, username]);
+
+  function navigate(view: string, query: Query = {}) {
+    const params = new URLSearchParams(Object.entries({ view, ...query }).filter(([, value]) => value));
+    window.history.pushState(null, "", "/?" + params);
+    setRoute({ view, query });
+  }
+
+  function search(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const q = String(new FormData(e.currentTarget).get("q") || "").trim();
+    if (q) navigate("alerts", { q });
+  }
+
+  function range(value: string) {
+    setScope(value);
+    localStorage.setItem("kosmos.hours", value);
+    if (["overview", "alerts", "soc"].includes(route.view)) navigate(route.view, { ...route.query, hours: value, page: "" });
+  }
+
+  async function logout() {
+    try { await request("/auth/logout", "POST"); setUser(null); navigate("overview"); }
+    catch (e) { setFailed(e instanceof Error ? e.message : "Logout failed."); }
+  }
+
+  function theme() {
+    localStorage.setItem("kosmos.theme", light ? "dark" : "light");
+    setLight(x => !x);
+  }
+
+  if (user === undefined) return <div className="splash"><Brand /><State error={failed || undefined} retry={loadUser}>Connecting to Kosmos…</State></div>;
+  if (!user) return <Login onSignIn={loadUser} query={route.query} />;
+  const { view, query } = route;
+  const active = ({ alert: "alerts", asset: "noc", incident: "incidents" } as Record<string, string>)[view] || view;
+  const page = links.find(x => x.view === active);
+  const props = { query, navigate, revision: realtime, user };
+  let content;
+  switch (view) {
+    case "noc": content = <AssetList {...props} />; break;
+    case "asset": content = <AssetDetail {...props} />; break;
+    case "soc": case "alerts": content = <AlertList key={view} {...props} source={view === "soc" ? "wazuh" : undefined} />; break;
+    case "alert": content = <AlertDetail {...props} />; break;
+    case "incidents": content = <Incidents {...props} />; break;
+    case "incident": content = <IncidentDetail {...props} />; break;
+    case "integrations": content = user.role === "Admin" ? <Integrations {...props} /> : <State error="Administrator access required." />; break;
+    case "settings": content = user.role === "Admin" ? <SettingsView {...props} /> : <State error="Administrator access required." />; break;
+    default: content = <Overview hours={query.hours || scope} revision={realtime} navigate={navigate} />;
+  }
+  return <div className="console">
+    <aside className="sidebar">
+      <Brand />
+      <nav aria-label="Main navigation">{links.filter(x => !x.admin || user.role === "Admin").map(({ title, view, icon: Icon }) =>
+        <Button key={view} variant="ghost" className="nav-link" aria-label={title} aria-current={view === active ? "page" : undefined}
+          onClick={() => navigate(view)}><Icon size={17} /><span>{title}</span></Button>)}</nav>
+      <footer><div className="avatar" aria-hidden>{user.username[0]?.toUpperCase()}</div><div className="account"><strong>{user.username}</strong><span>{user.role}</span></div>
+        <Button size="icon-sm" variant="ghost" aria-label="Sign out" onClick={logout}><LogOut /></Button></footer>
+    </aside>
+    <div className="workspace">
+      <header className="toolbar">
+        <div className="crumb"><Activity size={16} /><span>{page?.title || "Overview"}</span>{demo && <span className="demo">Demo data</span>}</div>
+        <div className="toolbar-actions">
+          <form className="global-search" onSubmit={search}><Search size={15} /><Input aria-label="Search alerts" name="q" placeholder="Search alerts…" maxLength={200} /></form>
+          <label className="range"><Clock3 size={15} /><select aria-label="Time range" value={query.hours || scope} onChange={e => range(e.target.value)}>
+            <option value="1">Last hour</option><option value="24">Last 24 hours</option><option value="72">Last 3 days</option><option value="168">Last 7 days</option>
+          </select><ChevronDown size={13} /></label>
+          <Button type="button" size="icon-sm" variant="outline" aria-label={light ? "Use dark theme" : "Use light theme"} onClick={theme}>{light ? <Moon /> : <Sun />}</Button>
+        </div>
+      </header>
+      <main className="workspace-body">
+        <div className="connection" title="Live updates over SignalR"><span className={online ? "online" : ""} />{online ? "Live updates" : "Disconnected · polling"}<span className="timezone">Asia/Bangkok</span></div>
+        {failed && <State error={failed} retry={loadUser} />}
+        {content}
+      </main>
+    </div>
+  </div>;
+}
+
+function Login({ onSignIn, query }: { onSignIn: () => Promise<void>; query: Query }) {
+  const [options, setOptions] = useState({ local: true, authentik: false });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => { request<typeof options>("/auth/options").then(setOptions).catch(() => {}); }, []);
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    setBusy(true);
+    setError("");
+    try {
+      await request("/auth/login", "POST", { username: form.get("username"), password: form.get("password"), deviceName: form.get("device") });
+      await onSignIn();
+    } catch (e) {
+      setError(e instanceof ApiError && e.status === 401 ? "Invalid credentials or account locked." : e instanceof Error ? e.message : "Sign-in failed.");
+    } finally { setBusy(false); }
+  }
+  return <main className="login">
+    <div className="login-visual" aria-hidden><span className="orbit orbit-outer" /><span className="orbit orbit-mid" /><span className="orbit orbit-inner" />
+      <span className="orbit-origin"><Orbit size={70} strokeWidth={1.1} /></span><span className="orbit-satellite" /></div>
+    <section className="login-box">
+      <Brand /><h1>Sign in</h1><p>Security and network operations</p>
+      {(error || query.auth) && <State error={error || (query.auth === "denied" ? "Your Authentik account has no assigned Kosmos role." : "Authentik sign-in could not complete.")} />}
+      {options.local && <form onSubmit={submit}>
+        <label className="field"><span>Username</span><Input name="username" autoComplete="username" maxLength={100} required /></label>
+        <label className="field"><span>Password</span><Input name="password" type="password" maxLength={256} autoComplete="current-password" required /></label>
+        <label className="field"><span>Device name <small>Optional</small></span><Input name="device" maxLength={128} placeholder="e.g. SOC workstation" /></label>
+        <Button type="submit" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</Button>
+      </form>}
+      {options.authentik && <Button className="sso" variant="outline" render={<a href="/api/v1/auth/authentik" /> } nativeButton={false}><Shield />Continue with Authentik</Button>}
+    </section>
+  </main>;
+}

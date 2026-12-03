@@ -1,10 +1,94 @@
 # Kosmos
 
-Kosmos is a single-organization SOC and NOC platform. It accepts normalized Zabbix and Wazuh events from n8n, stores alert and incident data in PostgreSQL, and serves an operations dashboard.
+Kosmos is a SOC and NOC dashboard for one organization with multiple sites and environments. It accepts normalized Zabbix and Wazuh events from n8n, tracks alerts and incidents, and optionally requests Thai incident analysis through OpenRouter.
+
+## Start with Docker Compose
+
+Authenticate to the private GitHub Container Registry with a GitHub token authorized to read both Kosmos packages. On a host without a credential helper, protect the Docker credential store.
+
+```bash
+printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u YOUR_GITHUB_LOGIN --password-stdin
+cp .env.example .env
+docker compose pull
+docker compose up -d
+```
+
+Set `KOSMOS_DB_PASSWORD` in `.env` to a randomly generated password before running Compose. For example, on a system with OpenSSL use `openssl rand -hex 32`. On Windows use `[Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))` and copy it into the file. Protect `.env` with your host's filesystem permissions. The first start initializes PostgreSQL and runs EF migrations before the API starts. Open `http://localhost:8080`. The example settings bind to loopback and allow HTTP explicitly for local evaluation.
+
+Build from source using `docker compose -f compose.yaml -f compose.build.yaml up -d --build` in a repository checkout. Node.js 24, .NET 10 SDK, Docker with Compose, and the EF tool manifest are the development toolchain. Docker images contain runtime dependencies. The release bundle includes the default Compose deployment and examples.
+
+### Initial administrator
+
+Use a strong, unique password. Pass it to a single bootstrap invocation from your shell environment. The command refuses to create a second initial administrator.
+
+```bash
+read -rs -p "Initial admin password: " ADMIN_PASSWORD; printf '\n'
+export ADMIN_USERNAME=admin ADMIN_PASSWORD
+docker compose run --rm --no-deps -e ADMIN_USERNAME -e ADMIN_PASSWORD api bootstrap-admin
+unset ADMIN_PASSWORD ADMIN_USERNAME
+```
+
+On PowerShell use `$env:ADMIN_USERNAME='admin'` and `$env:ADMIN_PASSWORD=Read-Host 'Initial admin password' -MaskInput`, run the same Compose command, then clear both variables. Sign in with the initial administrator. Settings can create local Viewer, Operator, and Admin users.
+
+### Demo
+
+Run `node scripts/demo.mjs --seed` after setting `KOSMOS_ADMIN_USERNAME` and `KOSMOS_ADMIN_PASSWORD` for an administrator. If needed, set `KOSMOS_URL` to the deployment origin. The simulator creates a separate site and credentials for the demonstration. It sends Proxmox, OPNsense, Cisco, Windows and Linux events, including a duplicate, late Zabbix problem, recovery, Wazuh alert grouping, heartbeats and metrics. Use `node scripts/demo.mjs --reset` or **Settings → System → Demo data** to remove demo records. Reset preserves the audit trail. There is no automatic demo insertion.
+
+### Connect n8n, Zabbix and Wazuh
+
+Create a site in Settings, then create an integration for each combination of source, source instance and site. Store the one-time key in an n8n header credential named `X-Ingestion-Key`. Import `examples/n8n-normalized-zabbix.json`, update its target URL, and attach credentials to the inbound webhook and outbound HTTP Request node. The example forwards a normalized envelope. Duplicate the flow for Wazuh and change its target to `/api/v1/ingest/wazuh`. Use per-source transforms for your Zabbix and Wazuh versions and route telemetry separately to `/heartbeat` or `/metrics`.
+
+```bash
+curl --fail-with-body http://localhost:8080/api/v1/ingest/zabbix \
+  -H "Content-Type: application/json" -H "X-Ingestion-Key: $ZABBIX_KEY" \
+  --data-binary @examples/zabbix-problem.json
+```
+
+Set the sample's `sourceInstance` to the configured instance and use a new `externalEventId` for each distinct delivery. The examples in the repository use static timestamps. The simulator generates current timestamps. See [the v1 contract](docs/ingestion.md), [JSON Schema](contracts/ingestion-v1.schema.json), and [OpenAPI](contracts/openapi.json).
+
+### Authentik and audit
+
+See [Authentik setup and login audit](docs/authentik.md) for the client, exact callback, group mapping, GeoIP databases, device evidence and log export. See [ISO/IEC 27001 control mapping](docs/iso27001.md) for implemented controls and deployment evidence.
+
+### Enable OpenRouter
+
+Set `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`, and `OPENROUTER_MAX_COST_PER_ATTEMPT_USD` in the API environment. Set `OPENROUTER_FALLBACK_MODEL` if you have a second model. Size the maximum per-attempt reservation using the current pricing of both allowed models and their token caps. The Settings page controls daily and monthly USD limits. The worker serializes attempts, reserves budget durably before sending, records provider-reported usage, and retains the full reservation for attempts with unknown cost. Unknown cost remains visible as Unknown. Review the model and provider limits before setting the ceiling.
+
+Analysis starts from the incident page. Cached results key on normalized evidence, model configuration, and prompt version. Only bounded structured evidence goes to the provider, including alert IDs, source, severity, status, timestamps and counts. The provider receives no raw payloads or event text. The dashboard and ingestion keep running with AI disabled or unavailable.
+
+### TLS, upgrades and backup
+
+For a deployed instance, set `ALLOW_INSECURE_HTTP=false`, `KOSMOS_BIND=0.0.0.0`, `KOSMOS_PORT=80`, `KOSMOS_TLS_PORT=443`, `KOSMOS_ADDRESS=kosmos.example.org` and `PUBLIC_ORIGIN=https://kosmos.example.org`. Point DNS to the gateway and permit ACME and HTTPS traffic. The database and API have no published host ports. If placing an HTTPS proxy in front of the gateway, configure which proxy IPs Caddy trusts. Edge proxies must discard client-supplied forwarding headers. Set a distinct Compose subnet and gateway IP when the defaults conflict with an existing network.
+
+Before upgrades, keep the release's Compose and environment template, read its changelog, and take a verified backup. Preserve the project name, credentials, and named volumes. Set `KOSMOS_VERSION` in `.env` to the desired release before pulling.
+
+```bash
+docker compose pull
+docker compose stop api web
+docker compose up -d
+docker compose logs migrate
+curl --fail http://localhost:8080/health/ready
+```
+
+The one-shot migration service waits for PostgreSQL, runs EF migrations with provider locking, and gates API startup on a successful exit. The maintenance stop keeps old services out of the migration window. Existing migration files are retained. New images may change the schema, so restoring the prior database snapshot is the default rollback for incompatible releases. PostgreSQL major upgrades have a separate database runbook. See [backup, restore, health and deployment](docs/operations.md).
 
 ## Branch and release strategy
 
-- `main` is the integration branch. Open a pull request for each completed change.
-- Use `feature/<topic>` for a feature, `fix/<topic>` for a bug fix, and `release/<version>` for packaging a validated release.
-- Version numbers use SemVer `MAJOR.MINOR.PATCH`. Update `VERSION` and `CHANGELOG.md` for each release. Use an annotated `vMAJOR.MINOR.PATCH` tag at the release commit on `main`.
-- Test migrations against a database from the previous release. Add migrations in sequence and preserve earlier migrations.
+- Use `feature/<topic>` or `fix/<topic>`, push validated slices, and open a PR to `main`.
+- Build releases on `release/<version>`. Update `VERSION` and `CHANGELOG.md` in the release PR.
+- Tag the merged commit with annotated `vMAJOR.MINOR.PATCH`. GitHub Actions validates the source and migrations, publishes versioned API and web packages, and creates a release with notes and a deploy bundle.
+- Keep `main` releasable. The CI workflow tests the real PostgreSQL migration and app contract. `node tests/verify.mjs --browser` tests the normal deployment, and `node tests/verify.mjs --mock-ai` exercises provider failures and budgets without spending money. Install the Chromium fixture first with `npx playwright install chromium` from `web`.
+
+## Architecture and scope
+
+```text
+Zabbix / Wazuh -> n8n -> Caddy -> ASP.NET Core API -> PostgreSQL
+                                  |                    |
+Browser -> Next.js UI -> same origin API/SignalR    Durable workers
+                                                       |
+                                                     OpenRouter
+```
+
+ASP.NET Core Identity issues signed cookies, enforces backend roles and protects mutations with antiforgery tokens. Ingestion API keys bind the source and site and are stored as hashes. The API acknowledges ingestion after committing the delivery. PostgreSQL-backed workers update normalized records and broadcast refreshes to authenticated UIs. These modules ship as one API image. Docker named volumes hold database, session and TLS data. A Kubernetes Job and persistent volumes can reuse these images in a future K3s deployment.
+
+This MVP uses manual incident linkage, manual AI analysis, Bangkok display time, single-instance Compose deployment, and day-based budgets in UTC. Configure model IDs via deployment settings. Metric history and the raw-event viewer show received telemetry. Full data collection remains at the sources. Remaining work includes richer metric plots, flexible personal timezone settings, recurring compliance evidence export, provider-specific source transforms, production hardening review, automatic high-severity analysis, and organization-specific recovery and access review procedures. Official implementation references are linked in the deployment and Authentik guides.

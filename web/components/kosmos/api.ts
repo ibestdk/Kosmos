@@ -1,0 +1,76 @@
+import { useCallback, useEffect, useState } from "react";
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string) { super(message); }
+}
+
+export async function request<T>(path: string, method = "GET", body?: object): Promise<T> {
+  const headers: Record<string, string> = {};
+  if (method !== "GET") {
+    const result = await request<{ token: string }>("/auth/csrf");
+    headers["X-CSRF-Token"] = result.token;
+    if (body !== undefined) headers["Content-Type"] = "application/json";
+  }
+  const response = await fetch("/api/v1" + path, {
+    method, headers, credentials: "same-origin", cache: "no-store",
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (!response.ok) {
+    const problem = await response.json().catch(() => ({}));
+    throw new ApiError(response.status, problem.error || ({
+      400: "Check the information you entered.",
+      401: "Sign in to continue.",
+      403: "Your role does not allow this action.",
+      404: "The requested record is unavailable.",
+      409: "This action conflicts with the current record.",
+      429: "Too many requests. Try again shortly.",
+    }[response.status] || "Kosmos could not complete the request."));
+  }
+  return (response.status === 204 ? undefined : await response.json()) as T;
+}
+
+export function useRead<T>(path: string, revision = 0) {
+  const [result, set] = useState<{ path: string; value?: T; error?: string }>({ path: "" });
+  const [retry, refresh] = useState(0);
+  useEffect(() => {
+    let active = true;
+    request<T>(path).then(value => { if (active) set({ path, value }); }).catch(e => {
+      if (active) set({ path, error: e instanceof Error ? e.message : "Connection unavailable." });
+    });
+    return () => { active = false; };
+  }, [path, revision, retry]);
+  return { value: result.path === path ? result.value : undefined,
+    error: result.path === path ? result.error : undefined, refresh: useCallback(() => refresh(x => x + 1), []) };
+}
+
+export type Page<T> = { items: T[]; total: number; page: number; pageSize: number };
+export type User = { username: string; role: "Admin" | "Operator" | "Viewer" };
+export type Query = Record<string, string>;
+export type Navigate = (view: string, query?: Query) => void;
+
+export type Alert = { id: string; assetId: string; source: string; site: string; title: string; description?: string; demo: boolean;
+  severity: number; originalSeverity: string; sourceStatus: string; teamStatus: string; ruleId?: string; ruleLevel?: number;
+  agent?: string; sourceIp?: string; destinationIp?: string; mitre: string[]; sourceUrl?: string;
+  lastSeen: string; firstSeen: string; occurrences: number; owner?: string; groupingReason: string };
+export type Metrics = { occurredAt: string; cpu?: number | null; ram?: number | null; disk?: number | null; networkBps?: number | null };
+export type Asset = { id: string; name: string; site: string; environment: string; group?: string; tags: string[];
+  status: string; statusAt?: string; lastSeen: string; demo: boolean; metrics?: Metrics };
+export type Incident = { id: string; title: string; description?: string; status: string; priority: number;
+  owner?: string; resolution?: string; openedAt: string; closedAt?: string; demo: boolean };
+export type Activity = { id: number; at: string; action: string; actor: string; detail?: string; entity?: string; entityId?: string;
+  ipAddress?: string; userAgent?: string; outcome?: string; authenticationMethod?: string; country?: string; region?: string;
+  city?: string; deviceName?: string; deviceSource?: string; platform?: string; asn?: number; network?: string;
+  requestId?: string; issuer?: string; providerSubject?: string; assurance?: string; authenticationFactors?: string; role?: string };
+export type Integration = { id: string; name: string; source: string; instance: string; site: string; environment: string;
+  lastReceived?: string; lastProcessed?: string; keyActive?: boolean; demo: boolean; failures?: number };
+
+export const levels = ["Informational", "Low", "Medium", "High", "Critical"];
+export const teamStates = ["New", "Acknowledged", "In Progress", "Resolved", "Suppressed"];
+export const incidentStates = ["Open", "In Progress", "Resolved", "Closed"];
+export function date(value?: string | null, timezone = "Asia/Bangkok") {
+  if (!value) return "—";
+  return new Intl.DateTimeFormat("en-GB", { timeZone: timezone, dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
+}
+export function searchString(query: Query) {
+  return new URLSearchParams(Object.entries(query).filter(([, value]) => value.length > 0)).toString();
+}

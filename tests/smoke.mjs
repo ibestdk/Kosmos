@@ -1,0 +1,139 @@
+import assert from "node:assert/strict";
+import { randomBytes, randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { Client, eventually } from "../scripts/client.mjs";
+
+const origin = process.env.KOSMOS_URL || "http://localhost:8080";
+const user = process.env.KOSMOS_ADMIN_USERNAME, password = process.env.KOSMOS_ADMIN_PASSWORD;
+if (!user || !password) throw new Error("Set smoke-test administrator credentials.");
+const suffix = randomUUID().slice(0, 8);
+const client = new Client(origin);
+const guest = new Client(origin);
+await guest.request("/alerts", { expected: 401 });
+await guest.login(user, "invalid-password", "invalid-device-" + suffix, 401, {
+  "X-Forwarded-For": "198.51.100.91", "User-Agent": "Kosmos verification runner",
+});
+await client.login(user, password, "verified-device-" + suffix);
+assert.equal((await client.request("/auth/me")).role, "Admin");
+const canary = (await client.request("/sites")).some(x => x.name === "upgrade-baseline");
+if (process.env.KOSMOS_EXPECT_UPGRADE === "1") assert(canary, "Previous schema data survived migration");
+
+const acctPassword = "Aa1_" + randomBytes(18).toString("hex");
+const viewer = new Client(origin), operator = new Client(origin);
+for (const [account, role] of [[viewer, "Viewer"], [operator, "Operator"]]) {
+  const name = role.toLowerCase() + "-" + suffix;
+  await client.request("/users", { method: "POST", body: { username: name, password: acctPassword, role }, expected: 204 });
+  await account.login(name, acctPassword);
+  assert.equal((await account.request("/auth/me")).role, role);
+}
+await viewer.request("/audit", { expected: 403 });
+await viewer.request("/auth-audit", { expected: 403 });
+await operator.request("/integrations", { expected: 403 });
+await client.request("/sites", { method: "POST", csrf: false, body: { name: "csrf-denied", environment: "Test" }, expected: 400 });
+const succeeded = await client.request("/auth-audit?outcome=Success");
+assert(succeeded.items.some(x => x.deviceName === "verified-device-" + suffix && x.deviceSource === "User supplied" && x.ipAddress));
+const failed = await client.request("/auth-audit?outcome=Failure");
+assert(failed.items.some(x => x.deviceName === "invalid-device-" + suffix && x.ipAddress !== "198.51.100.91"));
+const exported = await client.request("/auth-audit/export");
+assert(exported.items.some(x => x.deviceName === "verified-device-" + suffix));
+assert(!JSON.stringify(exported).includes(password));
+console.log("PASS authentication, role enforcement, CSRF, forwarded-IP spoof rejection and audit export");
+
+const site = "test-" + suffix;
+await client.request("/sites", { method: "POST", body: { name: site, environment: "Test" }, expected: 204 });
+const integrations = {};
+for (const source of ["zabbix", "wazuh"]) {
+  const instance = source + "-" + suffix;
+  integrations[source] = { instance, ...await client.request("/integrations", { method: "POST",
+    body: { name: instance, source, instance, site, demo: false, sourceBaseUrl: "https://monitor.example.invalid" } }) };
+}
+
+const templates = {};
+for (const file of ["zabbix-problem", "zabbix-recovery", "wazuh-alert", "heartbeat", "metrics"])
+  templates[file] = JSON.parse(await readFile(new URL("../examples/" + file + ".json", import.meta.url), "utf8"));
+const clock = Date.now();
+async function send(route, source, template, id, seconds, overrides = {}, expected = 202) {
+  const integration = integrations[source];
+  const body = { ...templates[template], ...overrides, sourceInstance: integration.instance,
+    externalEventId: id + "-" + suffix, occurredAt: new Date(clock + seconds * 1000).toISOString() };
+  return guest.request("/ingest/" + route, { method: "POST", key: integration.key, body, expected });
+}
+
+const initial = await send("zabbix", "zabbix", "zabbix-problem", "initial", -180, { sourceUrl: "https://monitor.example.invalid/problem/1" });
+const duplicate = await send("zabbix", "zabbix", "zabbix-problem", "initial", -180, {}, 200);
+assert.equal(duplicate.duplicate, true);
+assert.equal(duplicate.deliveryId, initial.deliveryId);
+await send("zabbix", "zabbix", "zabbix-problem", "repeat", -150);
+await send("zabbix", "zabbix", "zabbix-recovery", "recover", -100);
+await send("zabbix", "zabbix", "zabbix-problem", "late", -160);
+await send("wazuh", "wazuh", "wazuh-alert", "sec", -80, { rawPayload: { password: "test-sensitive-value", nested: { token: "other" } } });
+await send("wazuh", "wazuh", "wazuh-alert", "sec2", -70);
+await send("heartbeat", "zabbix", "heartbeat", "heart", -60);
+await send("metrics", "zabbix", "metrics", "metrics", -50);
+await send("heartbeat", "zabbix", "heartbeat", "older-status", -130, { status: "Problem" });
+await send("heartbeat", "zabbix", "heartbeat", "stale", -3600, { asset: { id: "stale", name: "Stale asset" } });
+await send("zabbix", "zabbix", "zabbix-recovery", "first-recovery", -45, { correlationKey: "recovery-first" });
+await send("zabbix", "zabbix", "zabbix-problem", "after-recovery", -110, { correlationKey: "recovery-first", title: "Recovery delivered first" });
+
+if (process.env.KOSMOS_COMPOSE_PROJECT)
+  execFileSync("docker", ["compose", "-p", process.env.KOSMOS_COMPOSE_PROJECT, "restart", "api"], { stdio: "inherit" });
+await eventually(async () => {
+  try { return (await fetch(origin + "/health/ready")).ok; } catch { return false; }
+});
+const alerts = await eventually(async () => {
+  const page = await viewer.request("/alerts?site=" + site);
+  return page.total === 3 && page.items.some(x => x.occurrences === 3 && x.sourceStatus === "Recovered") &&
+    page.items.some(x => x.occurrences === 2 && x.source === "wazuh") ? page.items : null;
+});
+const zabbix = alerts.find(x => x.occurrences === 3), wazuh = alerts.find(x => x.source === "wazuh");
+assert.equal(alerts.find(x => x.title === "Recovery delivered first")?.sourceStatus, "Recovered");
+assert.equal(wazuh.sourceStatus, "Active");
+const detail = await viewer.request("/alerts/" + wazuh.id);
+assert(detail.deliveries.some(d => d.rawPayload?.password === "[REDACTED]"));
+assert(!JSON.stringify(detail).includes("test-sensitive-value"));
+const summary = await viewer.request("/overview?hours=24");
+for (const status of ["Healthy", "Unknown", "Stale"]) assert(summary.states.some(x => x.status === status), status + " should be present");
+const assets = await viewer.request("/assets?site=" + site);
+assert(assets.items.some(x => x.status === "Healthy" && x.metrics?.cpu === 38.6));
+console.log("PASS durable delivery across restart, dedup, Zabbix recovery, out-of-order events, Wazuh grouping, redaction and freshness");
+
+await viewer.request("/alerts/edit", { method: "POST", body: { ids: [zabbix.id], status: "Acknowledged" }, expected: 403 });
+await operator.request("/alerts/edit", { method: "POST", body: { ids: [zabbix.id], status: "Acknowledged", owner: "operator-" + suffix,
+  comment: "Investigation recorded" }, expected: 204 });
+assert((await viewer.request("/alerts/" + zabbix.id)).activity.some(x => x.action === "Owner changed"));
+const incident = await operator.request("/incidents", { method: "POST", body: { title: "Verification incident " + suffix,
+  priority: 3, alertIds: [zabbix.id, wazuh.id] }, expected: 201 });
+await operator.request("/incidents/" + incident.id, { method: "POST", body: { status: "Resolved", resolution: "Verified outcome",
+  comment: "Evidence reviewed" }, expected: 204 });
+const incidentDetail = await viewer.request("/incidents/" + incident.id);
+assert.equal(incidentDetail.alerts.length, 2);
+assert(incidentDetail.incident.closedAt && incidentDetail.activity.some(x => x.action === "Resolution updated"));
+
+const ai = await client.request("/ai");
+const analysisPath = "/incidents/" + incident.id + "/analysis";
+if (process.env.KOSMOS_MOCK_AI === "1") {
+  await operator.request(analysisPath, { method: "POST", expected: 202 });
+  const result = await eventually(async () => {
+    const { analysis } = await viewer.request("/incidents/" + incident.id);
+    return analysis?.state === "Completed" ? analysis : null;
+  });
+  assert(JSON.parse(result.result).alertIds.length);
+  const cached = await operator.request(analysisPath, { method: "POST" });
+  assert.equal(cached.state, "Completed");
+  await client.request("/settings", { method: "POST", body: { key: "AiDailyBudget", value: 0 }, expected: 204 });
+  await operator.request("/alerts/edit", { method: "POST", body: { ids: [wazuh.id], comment: "Worker remained operational" }, expected: 204 });
+  const other = await operator.request("/incidents", { method: "POST", body: { title: "Budget verification",
+    priority: 1, alertIds: [wazuh.id] }, expected: 201 });
+  await operator.request("/incidents/" + other.id + "/analysis", { method: "POST", expected: 202 });
+  await eventually(async () => (await viewer.request("/incidents/" + other.id)).analysis?.state === "Failed");
+  console.log("PASS mocked provider retry, validated analysis, caching, budget enforcement and independent operations");
+} else {
+  assert.equal(ai.state, "Disabled");
+  await operator.request(analysisPath, { method: "POST", expected: 409 });
+  console.log("PASS incidents, comments, assignments and core operations with AI disabled");
+}
+
+await client.request("/integrations/" + integrations.zabbix.id + "/credential/revoke", { method: "POST", expected: 204 });
+await send("zabbix", "zabbix", "zabbix-problem", "revoked", -30, {}, 401);
+console.log("PASS credential revocation");

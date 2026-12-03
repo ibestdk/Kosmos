@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "externalEventId": "demo-metric-100",
+  "sourceInstance": "demo-zabbix",
+  "eventType": "metrics",
+  "occurredAt": "2026-12-01T04:00:00Z",
+  "asset": {
+    "id": "demo-pve-01",
+    "name": "pve-bkk-01",
+    "group": "Proxmox"
+  },
+  "severity": "high",
+  "title": "Cluster node packet loss above 20%",
+  "description": "Zabbix reported sustained packet loss from the Bangkok proxy.",
+  "tags": [
+    "compute",
+    "bangkok"
+  ],
+  "correlationKey": "demo-problem-100",
+  "metrics": {
+    "cpu": 38.6,
+    "ram": 71.3,
+    "disk": 58.4,
+    "networkBps": 4096000
+  }
+}

@@ -1,0 +1,231 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Kosmos Ingestion API",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/api/v1/ingest/zabbix": {
+      "post": {
+        "operationId": "ingestzabbix",
+        "security": [
+          {
+            "ingestionKey": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "./ingestion-v1.schema.json"
+                  },
+                  {
+                    "properties": {
+                      "eventType": {
+                        "enum": [
+                          "problem",
+                          "recovery"
+                        ]
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Duplicate accepted with original delivery ID"
+          },
+          "202": {
+            "description": "Durably queued"
+          },
+          "400": {
+            "description": "Invalid envelope or scope"
+          },
+          "401": {
+            "description": "Invalid integration credential"
+          },
+          "413": {
+            "description": "Payload exceeds 128 KiB"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        }
+      }
+    },
+    "/api/v1/ingest/wazuh": {
+      "post": {
+        "operationId": "ingestwazuh",
+        "security": [
+          {
+            "ingestionKey": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "./ingestion-v1.schema.json"
+                  },
+                  {
+                    "properties": {
+                      "eventType": {
+                        "enum": [
+                          "alert"
+                        ]
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Duplicate accepted with original delivery ID"
+          },
+          "202": {
+            "description": "Durably queued"
+          },
+          "400": {
+            "description": "Invalid envelope or scope"
+          },
+          "401": {
+            "description": "Invalid integration credential"
+          },
+          "413": {
+            "description": "Payload exceeds 128 KiB"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        }
+      }
+    },
+    "/api/v1/ingest/heartbeat": {
+      "post": {
+        "operationId": "ingestheartbeat",
+        "security": [
+          {
+            "ingestionKey": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "./ingestion-v1.schema.json"
+                  },
+                  {
+                    "properties": {
+                      "eventType": {
+                        "enum": [
+                          "heartbeat"
+                        ]
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Duplicate accepted with original delivery ID"
+          },
+          "202": {
+            "description": "Durably queued"
+          },
+          "400": {
+            "description": "Invalid envelope or scope"
+          },
+          "401": {
+            "description": "Invalid integration credential"
+          },
+          "413": {
+            "description": "Payload exceeds 128 KiB"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        }
+      }
+    },
+    "/api/v1/ingest/metrics": {
+      "post": {
+        "operationId": "ingestmetrics",
+        "security": [
+          {
+            "ingestionKey": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "./ingestion-v1.schema.json"
+                  },
+                  {
+                    "properties": {
+                      "eventType": {
+                        "enum": [
+                          "metrics"
+                        ]
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Duplicate accepted with original delivery ID"
+          },
+          "202": {
+            "description": "Durably queued"
+          },
+          "400": {
+            "description": "Invalid envelope or scope"
+          },
+          "401": {
+            "description": "Invalid integration credential"
+          },
+          "413": {
+            "description": "Payload exceeds 128 KiB"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "ingestionKey": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Ingestion-Key"
+      }
+    }
+  }
+}

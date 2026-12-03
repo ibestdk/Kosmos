@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "externalEventId": "demo-evt-101",
+  "sourceInstance": "demo-zabbix",
+  "eventType": "recovery",
+  "occurredAt": "2026-12-01T04:05:00Z",
+  "asset": {
+    "id": "demo-pve-01",
+    "name": "pve-bkk-01",
+    "group": "Proxmox"
+  },
+  "severity": "informational",
+  "title": "Packet loss recovered",
+  "description": "Zabbix reported sustained packet loss from the Bangkok proxy.",
+  "tags": [
+    "compute",
+    "bangkok"
+  ],
+  "correlationKey": "demo-problem-100"
+}

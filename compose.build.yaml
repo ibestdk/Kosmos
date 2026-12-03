@@ -1,0 +1,16 @@
+x-build: &build
+  context: ./backend
+  args:
+    VERSION: ${KOSMOS_VERSION:-0.1.0}
+
+services:
+  migrate:
+    build: *build
+    pull_policy: never
+  api:
+    build: *build
+    pull_policy: never
+  web:
+    build:
+      context: ./web
+    pull_policy: never

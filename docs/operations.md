@@ -1,0 +1,25 @@
+# Operator runbook
+
+## Health and updates
+
+Use `docker compose ps -a` to check service states. Use `docker compose logs migrate` for schema upgrades and `docker compose logs -f api gateway` for service troubleshooting. The API exposes `/health/live` and `/health/ready`; readiness checks database connectivity and that the migration history matches the image. The Jobs view shows durable ingestion work that reached its retry limit. Check release notes for required configuration changes and downtime.
+
+Run a single production Compose project for this deployment. Keep the project name and volume locations stable between releases. Record the image tag and database backup ID before applying an upgrade. The API can be redeployed independently of the persistent database; migrations run through the dedicated Compose service. In K3s the migration command can run as a Job and the API as a Deployment gated by that Job.
+
+## Backup
+
+Store the encrypted database backup off the single Docker host. Also protect the `.env` secret source, Compose settings, TLS assets where needed, and data-protection keys if active sessions need to survive a recovery. Avoid piping a binary dump through PowerShell versions that transform binary stdout.
+
+```bash
+docker compose exec -T db pg_dump -U kosmos -d kosmos -Fc -f /tmp/kosmos.dump
+docker compose cp db:/tmp/kosmos.dump ./kosmos.dump
+docker compose exec -T db rm /tmp/kosmos.dump
+```
+
+Verify the dump by restoring it to a separate PostgreSQL instance and checking application data and health. Establish backup, rotation, encryption and restore testing schedules with the organization.
+
+## Restore
+
+Stop API and web traffic, establish a fresh PostgreSQL database on the compatible server major, and use the matching app image. Copy the dump into the database container and run `pg_restore --exit-on-error --no-owner` against the empty database. Restore into a temporary database first when validating a backup. Before redirecting any existing deployment, confirm the target database name, migration history, application records and authorization checks. Enable traffic after readiness succeeds. Retain the pre-restore data volume until the recovery is accepted.
+
+See the [ASP.NET Core platform support policy](https://dotnet.microsoft.com/en-us/platform/support/policy/dotnet-core), [EF Core migration documentation](https://learn.microsoft.com/en-us/ef/core/managing-schemas/migrations/applying), and [Compose startup order](https://docs.docker.com/compose/how-tos/startup-order/).

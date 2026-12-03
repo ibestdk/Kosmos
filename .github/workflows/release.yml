@@ -1,0 +1,63 @@
+name: Publish release
+on:
+  push:
+    tags: ['v*']
+concurrency:
+  group: kosmos-publish-release
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  verify:
+    uses: ./.github/workflows/ci.yml
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
+      packages: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Validate release metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          [[ "$version" == "$(tr -d '[:space:]' < VERSION)" ]]
+          git merge-base --is-ancestor HEAD origin/main
+          awk -v heading="## $GITHUB_REF_NAME" '$0==heading {on=1; next} on && /^## / {exit} on {print}' CHANGELOG.md > "$RUNNER_TEMP/patch.md"
+          grep -q '[[:graph:]]' "$RUNNER_TEMP/patch.md"
+          printf 'VERSION=%s\nIMAGE=ghcr.io/%s\n' "$version" "${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+      - name: Sign in to the private registry
+        shell: bash
+        run: printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Build and publish versioned images
+        shell: bash
+        run: |
+          set -euo pipefail
+          for part in api web; do
+            path="$part"
+            if [[ "$part" == api ]]; then path=backend; fi
+            docker build --pull --build-arg "VERSION=$VERSION" \
+              --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+              --label "org.opencontainers.image.version=$VERSION" \
+              --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$IMAGE-$part:$VERSION" "$path"
+            docker push "$IMAGE-$part:$VERSION"
+          done
+      - name: Publish GitHub release and deployment bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          tar -czf "kosmos-$VERSION-deploy.tar.gz" compose.yaml .env.example README.md CHANGELOG.md VERSION ops docs contracts examples scripts
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "kosmos-$VERSION-deploy.tar.gz" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" --verify-tag --title "Kosmos $VERSION" \
+              --notes-file "$RUNNER_TEMP/patch.md" "kosmos-$VERSION-deploy.tar.gz"
+          fi

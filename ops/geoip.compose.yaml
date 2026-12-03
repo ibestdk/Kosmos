@@ -1,0 +1,10 @@
+# Optional import job. Base deployment uses the GeoIP named volume without a host bind.
+services:
+  load-geoip:
+    profiles: ["geoip-import"]
+    image: caddy:2.10-alpine
+    entrypoint: ["/bin/sh", "-ec"]
+    command: ['for file in /input/*.mmdb; do test -f "$$file" || continue; cp "$$file" /geoip/; chmod 0444 "/geoip/$${file##*/}"; done']
+    volumes:
+      - ./ops/geoip:/input:ro
+      - geoip_data:/geoip

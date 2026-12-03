@@ -9,3 +9,4 @@ artifacts/
 *.user
 **/.next/
 **/node_modules/
+.secrets/

@@ -1,0 +1,16 @@
+services:
+  api:
+    environment:
+      ASPNETCORE_ENVIRONMENT: Testing
+      OPENROUTER_API_KEY: kosmos-test-only
+      OPENROUTER_MODEL: test/fixture
+      OPENROUTER_MAX_COST_PER_ATTEMPT_USD: "0.01"
+      OPENROUTER_TEST_ENDPOINT: http://mock-ai:3000/v1
+    depends_on:
+      mock-ai:
+        condition: service_started
+  mock-ai:
+    build:
+      context: ./tests
+      dockerfile: mock-ai.Dockerfile
+    networks: [core]
