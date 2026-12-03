@@ -12,6 +12,7 @@ const testImagePrefix = "kosmos-local/" + project;
 const password = "Aa1_" + randomBytes(20).toString("hex");
 const env = { ...process.env, ALLOW_INSECURE_HTTP: "true", KOSMOS_PORT: proxyPort, KOSMOS_TLS_PORT: "18443",
   KOSMOS_PROXY_IP: process.env.TEST_PROXY_IP || "172.29.89.2", KOSMOS_SUBNET: process.env.TEST_SUBNET || "172.29.89.0/24",
+  KOSMOS_DYNAMIC_IP_RANGE: process.env.TEST_DYNAMIC_IP_RANGE || "172.29.89.128/25",
   KOSMOS_DB_PASSWORD: randomBytes(32).toString("hex"), COMPOSE_FILE: mock ?
     ["compose.yaml", "compose.build.yaml", "tests/compose.mock.yaml"].join(process.platform === "win32" ? ";" : ":") :
     ["compose.yaml", "compose.build.yaml"].join(process.platform === "win32" ? ";" : ":"),

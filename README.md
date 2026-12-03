@@ -58,7 +58,7 @@ Analysis starts from the incident page. Cached results key on normalized evidenc
 
 ### TLS, upgrades and backup
 
-For a deployed instance, set `ALLOW_INSECURE_HTTP=false`, `KOSMOS_BIND=0.0.0.0`, `KOSMOS_PORT=80`, `KOSMOS_TLS_PORT=443`, `KOSMOS_ADDRESS=kosmos.example.org` and `PUBLIC_ORIGIN=https://kosmos.example.org`. Point DNS to the gateway and permit ACME and HTTPS traffic. The database and API have no published host ports. If placing an HTTPS proxy in front of the gateway, configure which proxy IPs Caddy trusts. Edge proxies must discard client-supplied forwarding headers. Set a distinct Compose subnet and gateway IP when the defaults conflict with an existing network.
+For a deployed instance, set `ALLOW_INSECURE_HTTP=false`, `KOSMOS_BIND=0.0.0.0`, `KOSMOS_PORT=80`, `KOSMOS_TLS_PORT=443`, `KOSMOS_ADDRESS=kosmos.example.org` and `PUBLIC_ORIGIN=https://kosmos.example.org`. Point DNS to the gateway and permit ACME and HTTPS traffic. The database and API have no published host ports. If placing an HTTPS proxy in front of the gateway, configure which proxy IPs Caddy trusts. Edge proxies must discard client-supplied forwarding headers. Set a distinct KOSMOS_SUBNET, KOSMOS_DYNAMIC_IP_RANGE and KOSMOS_PROXY_IP when the defaults conflict with an existing network. The gateway IP must be outside the dynamic allocation range.
 
 Before upgrades, keep the release's Compose and environment template, read its changelog, and take a verified backup. Preserve the project name, credentials, and named volumes. Set `KOSMOS_VERSION` in `.env` to the desired release before pulling.
 
