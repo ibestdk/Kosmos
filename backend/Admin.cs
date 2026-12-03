@@ -1,0 +1,223 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+
+namespace Kosmos;
+
+public static partial class Operations
+{
+    public sealed record IntegrationInput(string Name, string Source, string Instance, string Site, string? SourceBaseUrl, bool Demo);
+    public sealed record UserInput(string Username, string Password, string Role);
+    public sealed record UserEdit(string Role);
+    public sealed record SettingInput(string Key, decimal Value);
+    public sealed record LinkInput(Guid TargetAssetId);
+    public sealed record SiteInput(string Name, string Environment);
+
+    private static void MapAdmin(RouteGroupBuilder admin)
+    {
+        AuthAudit.Map(admin);
+        admin.MapGet("/audit", (Store db, string? entity, int? page, CancellationToken ct) =>
+            Page(db.Activities.Where(x => entity == null || x.Entity == entity).Where(x => x.Entity != "Authentication").OrderByDescending(x => x.At)
+                .ThenByDescending(x => x.Id), page, ct));
+        admin.MapGet("/integrations", Integrations);
+        admin.MapPost("/integrations", AddIntegration);
+        admin.MapPost("/integrations/{id:guid}/credential/{action}", Credential);
+        admin.MapGet("/jobs", Jobs);
+        admin.MapPost("/jobs/{id:guid}/retry", Retry);
+        admin.MapGet("/sites", async (Store db, CancellationToken ct) => await db.Sites.OrderBy(x => x.Name).ToListAsync(ct));
+        admin.MapPost("/sites", AddSite);
+        admin.MapGet("/users", Users);
+        admin.MapPost("/users", AddUser);
+        admin.MapPost("/users/{id}/role", EditUser);
+        admin.MapGet("/settings", async (Store db, CancellationToken ct) => await db.Settings.OrderBy(x => x.Key).ToListAsync(ct));
+        admin.MapPost("/settings", SetSetting);
+        admin.MapDelete("/demo", ResetDemo);
+    }
+
+    private static async Task<IResult> Integrations(Store db, CancellationToken ct) => Results.Ok(await db.Integrations
+        .OrderBy(x => x.Name).Select(x => new { x.Id, x.Name, x.Source, x.Instance, x.Site, x.Environment, x.SourceBaseUrl,
+            x.LastReceived, x.LastProcessed, x.Demo, keyActive = x.KeyHash != null,
+            failures = db.Deliveries.Count(j => j.IntegrationId == x.Id && j.State == "Failed") }).ToListAsync(ct));
+
+    private static async Task<IResult> AddIntegration(IntegrationInput input, Store db, HttpContext c, CancellationToken ct)
+    {
+        if (!Ingestion.Required(input.Name, 100) || !Ingestion.Required(input.Instance, 100) ||
+            !Ingestion.Required(input.Site, 100) || input.Source is not ("zabbix" or "wazuh") ||
+            input.SourceBaseUrl is not null && (input.SourceBaseUrl.Length > 2000 || !SafeData.WebUri(input.SourceBaseUrl, out _)) ||
+            input.Demo != input.Site.StartsWith("demo-", StringComparison.Ordinal) ||
+            input.Demo != input.Instance.StartsWith("demo-", StringComparison.Ordinal)) return Results.BadRequest();
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(712904012)", ct);
+        var site = await db.Sites.FindAsync([input.Site], ct);
+        if (site is null) return Results.BadRequest(new { error = "Create the site first." });
+        if (await db.Integrations.AnyAsync(x => x.Source == input.Source && x.Instance == input.Instance && x.Site == input.Site, ct))
+            return Results.Conflict(new { error = "An integration already owns this source, instance and site." });
+        var key = Ingestion.NewKey();
+        var integration = new Integration { Id = Guid.NewGuid(), Name = input.Name, Source = input.Source, Instance = input.Instance,
+            Site = site.Name, Environment = site.Environment, SourceBaseUrl = input.SourceBaseUrl, KeyHash = Ingestion.Hash(key), Demo = input.Demo };
+        db.Integrations.Add(integration);
+        Record(db, c, "Integration", integration.Id, "Created", input.Source);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return Results.Ok(new { integration.Id, key });
+    }
+
+    private static async Task<IResult> Credential(Guid id, string action, Store db, HttpContext c, CancellationToken ct)
+    {
+        if (action is not ("rotate" or "revoke")) return Results.NotFound();
+        var item = await db.Integrations.FindAsync([id], ct);
+        if (item is null) return Results.NotFound();
+        var key = action == "rotate" ? Ingestion.NewKey() : null;
+        item.KeyHash = key is null ? null : Ingestion.Hash(key);
+        Record(db, c, "Integration", id, action == "rotate" ? "Key rotated" : "Key revoked", null);
+        await db.SaveChangesAsync(ct);
+        return key is null ? Results.NoContent() : Results.Ok(new { id, key });
+    }
+
+    private static Task<IResult> Jobs(Store db, int? page, string? state, CancellationToken ct) =>
+        Page(db.Deliveries.Where(x => x.State == (state ?? "Failed")).OrderByDescending(x => x.ReceivedAt).ThenBy(x => x.Id)
+            .Select(x => new { x.Id, x.IntegrationId, x.ExternalEventId, x.EventType, x.State, x.ReceivedAt, x.Attempts, x.Error }), page, ct);
+
+    private static async Task<IResult> Retry(Guid id, Store db, HttpContext c, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var count = await db.Deliveries.Where(x => x.Id == id && x.State == "Failed").ExecuteUpdateAsync(s => s
+            .SetProperty(x => x.State, "Queued").SetProperty(x => x.Attempts, 0)
+            .SetProperty(x => x.DueAt, DateTimeOffset.UtcNow).SetProperty(x => x.Error, (string?)null), ct);
+        if (count == 0) return Results.NotFound();
+        Record(db, c, "Delivery", id, "Retry requested", null);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> AddSite(SiteInput input, Store db, HttpContext c, CancellationToken ct)
+    {
+        if (!Ingestion.Required(input.Name, 100) || !Ingestion.Required(input.Environment, 100)) return Results.BadRequest();
+        if (await db.Sites.AnyAsync(x => x.Name == input.Name, ct)) return Results.Conflict();
+        db.Sites.Add(new Site { Name = input.Name, Environment = input.Environment });
+        Record(db, c, "Site", input.Name, "Created", input.Environment);
+        await db.SaveChangesAsync(ct);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> Users(UserManager<IdentityUser> users, Store db, int? page, CancellationToken ct)
+    {
+        var query = db.Users.OrderBy(x => x.UserName);
+        var items = await query.Skip((PageNumber(page) - 1) * 25).Take(25).ToListAsync(ct);
+        var rows = new List<object>();
+        foreach (var u in items) rows.Add(new { u.Id, u.UserName, roles = await users.GetRolesAsync(u) });
+        return Results.Ok(new { items = rows, total = await query.CountAsync(ct), page = PageNumber(page), pageSize = 25 });
+    }
+
+    private static async Task<IResult> AddUser(UserInput input, Store db, UserManager<IdentityUser> users, HttpContext c, CancellationToken ct)
+    {
+        if (!Ingestion.Required(input.Username, 100) || !Ingestion.Required(input.Password, 256) || !Bootstrap.Roles.Contains(input.Role))
+            return Results.BadRequest();
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var user = new IdentityUser(input.Username);
+        var created = await users.CreateAsync(user, input.Password);
+        if (!created.Succeeded) return Results.BadRequest(new { error = string.Join(" ", created.Errors.Select(x => x.Description)) });
+        if (!(await users.AddToRoleAsync(user, input.Role)).Succeeded) return Results.BadRequest();
+        Record(db, c, "User", user.Id, "Created", input.Role);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> EditUser(string id, UserEdit input, Store db, UserManager<IdentityUser> users, HttpContext c, CancellationToken ct)
+    {
+        if (!Bootstrap.Roles.Contains(input.Role) || id == c.User.FindFirstValue(ClaimTypes.NameIdentifier)) return Results.BadRequest();
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(712904011)", ct);
+        var user = await users.FindByIdAsync(id);
+        if (user is null) return Results.NotFound();
+        if ((await users.GetLoginsAsync(user)).Any(x => x.LoginProvider == Authentik.Scheme)) return Results.Conflict(new { error = "Manage this account through Authentik groups." });
+        var prior = await users.GetRolesAsync(user);
+        if (prior.Contains("Admin") && input.Role != "Admin" && (await users.GetUsersInRoleAsync("Admin")).Count <= 1)
+            return Results.Conflict();
+        if (!(await users.RemoveFromRolesAsync(user, prior)).Succeeded || !(await users.AddToRoleAsync(user, input.Role)).Succeeded ||
+            !(await users.UpdateSecurityStampAsync(user)).Succeeded) return Results.Conflict();
+        Record(db, c, "User", id, "Role changed", $"{string.Join(", ", prior)} → {input.Role}");
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> SetSetting(SettingInput input, Store db, HttpContext c, CancellationToken ct)
+    {
+        var valid = input.Key switch
+        {
+            "GroupingMinutes" => input.Value is >= 1 and <= 1440,
+            "StaleMinutes" => input.Value is >= 1 and <= 10080,
+            "RawRetentionDays" or "MetricRetentionDays" => input.Value is >= 1 and <= 3650 && decimal.IsInteger(input.Value),
+            "AuditRetentionDays" => input.Value is >= 30 and <= 3650 && decimal.IsInteger(input.Value),
+            "AiDailyBudget" or "AiMonthlyBudget" => input.Value is >= 0 and <= 100000,
+            _ => input.Key is { Length: <= 100 } && (input.Key.StartsWith("Severity:zabbix:") ||
+                input.Key.StartsWith("Severity:wazuh:")) && input.Value is >= 0 and <= 4 && decimal.IsInteger(input.Value)
+        };
+        if (!valid) return Results.BadRequest();
+        var value = input.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO "Settings" ("Key","Value") VALUES ({input.Key},{value})
+            ON CONFLICT ("Key") DO UPDATE SET "Value"=EXCLUDED."Value"
+            """, ct);
+        Record(db, c, "Setting", input.Key, "Updated", value);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> ResetDemo(Store db, HttpContext c, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(712904012)", ct);
+        await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(712904013)", ct);
+        var demo = await db.Integrations.Where(x => x.Demo).Select(x => x.Id).ToListAsync(ct);
+        await db.Integrations.Where(x => x.Demo).ExecuteDeleteAsync(ct);
+        await db.Deliveries.Where(x => demo.Contains(x.IntegrationId)).ExecuteDeleteAsync(ct);
+        var incidents = db.Incidents.Where(x => x.Demo).Select(x => x.Id);
+        var analyses = db.Analyses.Where(x => incidents.Contains(x.IncidentId)).Select(x => x.Id);
+        await db.Usage.Where(x => analyses.Contains(x.AnalysisId)).ExecuteDeleteAsync(ct);
+        await db.Analyses.Where(x => incidents.Contains(x.IncidentId)).ExecuteDeleteAsync(ct);
+        await db.Incidents.Where(x => x.Demo).ExecuteDeleteAsync(ct);
+        await db.Alerts.Where(x => x.Demo).ExecuteDeleteAsync(ct);
+        var assets = db.Assets.Where(x => x.Demo).Select(x => x.Id);
+        await db.Metrics.Where(x => assets.Contains(x.AssetId)).ExecuteDeleteAsync(ct);
+        await db.Identities.Where(x => assets.Contains(x.AssetId)).ExecuteDeleteAsync(ct);
+        await db.Assets.Where(x => x.Demo).ExecuteDeleteAsync(ct);
+        await db.Sites.Where(x => x.Name.StartsWith("demo-")).ExecuteDeleteAsync(ct);
+        Record(db, c, "Demo", "demo", "Demo records removed", null);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return Results.NoContent();
+    }
+}
+
+public sealed class RetentionWorker(IServiceScopeFactory scopes, ILogger<RetentionWorker> log) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                await using var scope = scopes.CreateAsyncScope();
+                var db = scope.ServiceProvider.GetRequiredService<Store>();
+                var now = DateTimeOffset.UtcNow;
+                var raw = now.AddDays(-(double)await Operations.Number(db, "RawRetentionDays", 30, ct));
+                var metric = now.AddDays(-(double)await Operations.Number(db, "MetricRetentionDays", 30, ct));
+                var audit = now.AddDays(-(double)await Operations.Number(db, "AuditRetentionDays", 365, ct));
+                await db.Deliveries.Where(x => x.State == "Processed" && x.ReceivedAt < raw && x.Payload != "{}")
+                    .ExecuteUpdateAsync(s => s.SetProperty(x => x.Payload, "{}"), ct);
+                await db.Metrics.Where(x => x.OccurredAt < metric).ExecuteDeleteAsync(ct);
+                await db.Activities.Where(x => x.At < audit && x.Action != "Comment").ExecuteDeleteAsync(ct);
+                await db.Activities.Where(x => x.At < audit && x.Action == "Comment" && x.RequestId != null).ExecuteUpdateAsync(s => s.SetProperty(x => x.RequestId, (string?)null).SetProperty(x => x.IpAddress, (string?)null).SetProperty(x => x.UserAgent, (string?)null).SetProperty(x => x.Platform, (string?)null), ct);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested) { log.LogWarning("Retention run failed ({Type})", ex.GetType().Name); }
+            await Task.Delay(TimeSpan.FromHours(1), ct);
+        }
+    }
+}
+

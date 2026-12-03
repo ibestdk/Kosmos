@@ -1,0 +1,140 @@
+using System.Net;
+using System.Threading.RateLimiting;
+using Kosmos;
+using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.SignalR;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+
+var command = args.FirstOrDefault();
+var builder = WebApplication.CreateBuilder(command is "migrate" or "bootstrap-admin" ? [] : args);
+var config = builder.Configuration;
+builder.WebHost.ConfigureKestrel(o => o.Limits.MaxRequestBodySize = 128 * 1024);
+var passwordFile = config["DB_PASSWORD_FILE"];
+var connection = new NpgsqlConnectionStringBuilder(config.GetConnectionString("Kosmos") ??
+    "Host=localhost;Database=kosmos;Username=kosmos");
+if (!string.IsNullOrEmpty(passwordFile)) connection.Password = File.ReadAllText(passwordFile).TrimEnd('\r', '\n');
+builder.Services.AddDbContext<Store>(o => o.UseNpgsql(connection.ConnectionString));
+builder.Services.AddIdentity<IdentityUser, IdentityRole>(o =>
+{
+    o.Password.RequiredLength = 14;
+    o.Password.RequireNonAlphanumeric = false;
+    o.Lockout.MaxFailedAccessAttempts = 5;
+    o.SignIn.RequireConfirmedAccount = false;
+}).AddEntityFrameworkStores<Store>().AddClaimsPrincipalFactory<KosmosPrincipalFactory>();
+builder.Services.Configure<SecurityStampValidatorOptions>(o => o.ValidationInterval = TimeSpan.FromMinutes(1));
+var secure = !string.Equals(config["ALLOW_INSECURE_HTTP"], "true", StringComparison.OrdinalIgnoreCase);
+var cookiePolicy = secure ? CookieSecurePolicy.Always : CookieSecurePolicy.SameAsRequest;
+builder.Services.ConfigureApplicationCookie(o =>
+{
+    o.Cookie.Name = "kosmos.session";
+    o.Cookie.HttpOnly = true;
+    o.ExpireTimeSpan = TimeSpan.FromHours(8);
+    o.SlidingExpiration = false;
+    o.Cookie.SameSite = SameSiteMode.Lax;
+    o.Cookie.SecurePolicy = cookiePolicy;
+    o.Events.OnRedirectToLogin = c => { c.Response.StatusCode = 401; return Task.CompletedTask; };
+    o.Events.OnRedirectToAccessDenied = c => { c.Response.StatusCode = 403; return Task.CompletedTask; };
+});
+builder.Services.AddAntiforgery(o =>
+{
+    o.HeaderName = "X-CSRF-Token";
+    o.Cookie.Name = "kosmos.csrf";
+    o.Cookie.SameSite = SameSiteMode.Lax;
+    o.Cookie.SecurePolicy = cookiePolicy;
+});
+var protection = builder.Services.AddDataProtection().SetApplicationName("Kosmos");
+if (config["KEY_DIRECTORY"] is { Length: > 0 } keys)
+    protection.PersistKeysToFileSystem(Directory.CreateDirectory(keys));
+builder.Services.AddAuthorization(o =>
+{
+    o.AddPolicy("Operate", p => p.RequireRole("Admin", "Operator"));
+    o.AddPolicy("Admin", p => p.RequireRole("Admin"));
+});
+builder.Services.AddRateLimiter(o =>
+{
+    o.RejectionStatusCode = 429;
+    o.AddPolicy("login", c => RateLimitPartition.GetFixedWindowLimiter(
+        c.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1) }));
+    o.AddFixedWindowLimiter("ingress", opt => { opt.PermitLimit = 1200; opt.Window = TimeSpan.FromMinutes(1); });
+});
+builder.Services.AddSignalR();
+builder.Services.AddSingleton<GeoIp>();
+if (command is not ("migrate" or "bootstrap-admin")) Authentik.Configure(builder);
+builder.Services.AddSingleton<IngressQuota>();
+builder.Services.AddHostedService<DeliveryWorker>();
+builder.Services.AddHttpClient("OpenRouter", c => c.Timeout = TimeSpan.FromSeconds(30));
+builder.Services.AddHostedService<AiWorker>();
+builder.Services.AddHostedService<RetentionWorker>();
+if (IPAddress.TryParse(config["TRUSTED_PROXY"], out var proxy))
+    builder.Services.Configure<ForwardedHeadersOptions>(o =>
+    {
+        o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+        o.KnownProxies.Add(proxy);
+    });
+
+var app = builder.Build();
+if (command is "migrate" or "bootstrap-admin")
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    var db = scope.ServiceProvider.GetRequiredService<Store>();
+    if (command == "migrate")
+    {
+        var migrations = db.Database.GetMigrations().ToHashSet();
+        if ((await db.Database.GetAppliedMigrationsAsync()).Any(m => !migrations.Contains(m)))
+            throw new InvalidOperationException("Database is ahead of this image. Restore its matching backup before downgrading.");
+        await db.Database.MigrateAsync();
+        return;
+    }
+    await Bootstrap.Admin(scope.ServiceProvider, config);
+    return;
+}
+
+app.UseForwardedHeaders();
+app.UseExceptionHandler(branch => branch.Run(c => Results.Problem(statusCode: 500).ExecuteAsync(c)));
+app.Use(async (context, next) =>
+{
+    context.Response.Headers.XContentTypeOptions = "nosniff";
+    if (context.Request.Path.StartsWithSegments("/api")) context.Response.Headers.CacheControl = "no-store";
+    await next();
+});
+app.UseAuthentication();
+app.UseAuthorization();
+app.UseRateLimiter();
+app.Use(async (c, next) =>
+{
+    if (c.Request.Path.StartsWithSegments("/api/v1") && !c.Request.Path.StartsWithSegments("/api/v1/ingest") &&
+        !(HttpMethods.IsGet(c.Request.Method) || HttpMethods.IsHead(c.Request.Method)))
+    {
+        try { await c.RequestServices.GetRequiredService<IAntiforgery>().ValidateRequestAsync(c); }
+        catch (AntiforgeryValidationException) { await Results.BadRequest(new { error = "Invalid CSRF token." }).ExecuteAsync(c); return; }
+    }
+    await next();
+});
+
+app.MapGet("/health/live", () => Results.Ok(new { status = "live" }));
+app.MapGet("/health/ready", async (Store db, CancellationToken ct) =>
+{
+    if (!await db.Database.CanConnectAsync(ct)) return Results.StatusCode(503);
+    var applied = (await db.Database.GetAppliedMigrationsAsync(ct)).ToHashSet();
+    return applied.SetEquals(db.Database.GetMigrations()) ? Results.Ok(new { status = "ready" }) : Results.StatusCode(503);
+});
+app.MapHub<Updates>("/hubs/updates").RequireAuthorization();
+Auth.Map(app);
+Ingestion.Map(app);
+Operations.Map(app);
+AiApi.Map(app);
+await app.RunAsync();
+
+namespace Kosmos
+{
+    public sealed class Updates : Hub;
+}
+
+
+
