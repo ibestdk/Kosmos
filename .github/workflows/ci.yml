@@ -10,6 +10,10 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [browser, mock-ai]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -26,7 +30,7 @@ jobs:
       - run: npm ci --prefix web
       - run: npm run lint --prefix web
       - run: npm run build --prefix web
-      - working-directory: web
+      - if: matrix.mode == 'browser'
+        working-directory: web
         run: npx playwright install --with-deps chromium
-      - run: node tests/verify.mjs --browser
-      - run: node tests/verify.mjs --mock-ai
+      - run: node tests/verify.mjs --${{ matrix.mode }}
