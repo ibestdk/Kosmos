@@ -1,0 +1,187 @@
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { request, useRead, date, searchString, type Activity, type Integration, type Page } from "./api";
+import { ActionForm, Choice, Field, Fields, Paging, Panel, Pill, State, field, optional } from "./shared";
+import type { ViewProps } from "./views";
+
+type Job = { id: string; integrationId: string; externalEventId: string; eventType: string; state: string; receivedAt: string; attempts: number; error?: string };
+type Account = { id: string; userName: string; roles: string[] };
+type Site = { name: string; environment: string };
+type Setting = { key: string; value: string };
+type Ai = { state: string; primary?: string; fallback?: string; dailyBudget: number; monthlyBudget: number; maxPerRequest: number };
+
+export function Integrations({ query, navigate, revision }: ViewProps) {
+  const data = useRead<Integration[]>("/integrations", revision);
+  const sites = useRead<Site[]>("/sites");
+  const state = query.state || "Failed";
+  const jobs = useRead<Page<Job>>("/jobs?" + searchString({ state, page: query.page || "" }), revision);
+  const [secret, setSecret] = useState<{ id: string; key: string }>();
+  const [error, setError] = useState("");
+  const [confirm, setConfirm] = useState("");
+  async function credential(id: string, action: "rotate" | "revoke") {
+    setConfirm("");
+    setError("");
+    try {
+      const result = await request<{ id: string; key: string } | undefined>(`/integrations/${id}/credential/${action}`, "POST");
+      setSecret(result);
+      data.refresh();
+    } catch (e) { setError(e instanceof Error ? e.message : "Credential action failed."); }
+  }
+  return <><div className="page-heading"><div><h1>Integrations</h1><p>Manage source scopes, ingestion keys and delivery health</p></div></div>
+    <div className="stack">
+      {secret && <Panel title="Ingestion key" action={<Button size="sm" variant="ghost" onClick={() => setSecret(undefined)}>Dismiss</Button>}>
+        <p>Copy this key to your n8n credential. Kosmos displays it once.</p><pre>{secret.key}</pre>
+        <Button variant="outline" size="sm" onClick={async () => {
+          try { await navigator.clipboard.writeText(secret.key); } catch { setError("Clipboard unavailable. Select and copy the key."); }
+        }}>Copy key</Button>
+      </Panel>}
+      {error && <State error={error} />}
+      <Panel title="Configured sources">
+        {!data.value ? <State error={data.error} retry={data.refresh} /> : data.value.length ? <div className="table-wrap"><table>
+          <thead><tr><th>Name</th><th>Source / instance</th><th>Site</th><th>Last received</th><th>Last processed</th><th>Failed</th><th>Key</th></tr></thead>
+          <tbody>{data.value.map(x => <tr key={x.id}><td>{x.name}{x.demo && <div className="muted">Demo</div>}</td>
+            <td>{x.source} / {x.instance}</td><td>{x.site}</td><td>{date(x.lastReceived)}</td><td>{date(x.lastProcessed)}</td>
+            <td>{x.failures}</td><td><div>{x.keyActive ? "Active" : "Revoked"}</div>
+              {confirm.startsWith(x.id + ":") ? <>
+                <Button size="sm" onClick={() => credential(x.id, confirm.endsWith(":rotate") ? "rotate" : "revoke")}>Confirm {confirm.split(":")[1]}</Button>
+                <Button size="sm" variant="ghost" onClick={() => setConfirm("")}>Cancel</Button>
+              </> : <>
+                <Button size="sm" variant="ghost" onClick={() => setConfirm(x.id + ":rotate")}>Rotate</Button>
+                {x.keyActive && <Button size="sm" variant="ghost" onClick={() => setConfirm(x.id + ":revoke")}>Revoke</Button>}
+              </>}</td></tr>)}</tbody></table></div> : <State>No integrations configured.</State>}
+      </Panel>
+      <Panel title="Add integration">
+        {!sites.value ? <State error={sites.error} retry={sites.refresh} /> : sites.value.length ? <ActionForm submit="Create integration" onSaved={data.refresh}
+          onSubmit={async f => setSecret(await request("/integrations", "POST", { name: field(f, "name"), source: field(f, "source"),
+            instance: field(f, "instance"), site: field(f, "site"), sourceBaseUrl: optional(f, "url"), demo: field(f, "site").startsWith("demo-") }))}>
+          <Field label="Name" name="name" required />
+          <Choice label="Source" name="source" options={[["zabbix", "Zabbix"], ["wazuh", "Wazuh"]]} />
+          <Field label="Source instance" name="instance" required /><Choice label="Site" name="site" options={sites.value.map(x => x.name)} />
+          <Field label="Source base URL" name="url" type="url" />
+        </ActionForm> : <State>Create a site in Settings before adding an integration.</State>}
+      </Panel>
+      <Panel title="Delivery jobs" action={<select aria-label="Delivery state" value={state} onChange={e => navigate("integrations", { state: e.target.value })}>
+        <option>Failed</option><option>Queued</option><option>Processed</option></select>}>
+        {!jobs.value ? <State error={jobs.error} retry={jobs.refresh} /> : !jobs.value.items.length ? <State>No {state.toLowerCase()} jobs.</State> :
+          <div className="table-wrap"><table><thead><tr><th>External event</th><th>Type</th><th>Received</th><th>Attempts</th><th>Error</th><th>Action</th></tr></thead>
+            <tbody>{jobs.value.items.map(j => <tr key={j.id}><td>{j.externalEventId}</td><td>{j.eventType}</td><td>{date(j.receivedAt)}</td>
+              <td>{j.attempts}</td><td>{j.error || "—"}</td><td>{j.state === "Failed" && <ActionForm submit="Retry" onSaved={jobs.refresh}
+                onSubmit={() => request("/jobs/" + j.id + "/retry", "POST")} />}</td></tr>)}</tbody></table></div>}
+        {jobs.value && <Paging data={jobs.value} onPage={page => navigate("integrations", { state, page: String(page) })} />}
+      </Panel>
+      <Panel title="Send a test webhook">
+        <pre>{`curl -X POST "${typeof window === "undefined" ? "http://localhost:8080" : window.location.origin}/api/v1/ingest/zabbix" \\\n  -H "Content-Type: application/json" \\\n  -H "X-Ingestion-Key: YOUR_KEY" \\\n  --data-binary @examples/zabbix-problem.json`}</pre>
+        <p className="muted">Set sourceInstance in the sample to the integration’s source instance.</p>
+      </Panel>
+    </div></>;
+}
+
+const settingLabels = [
+  ["GroupingMinutes", "Wazuh grouping window (minutes)", "15"],
+  ["StaleMinutes", "Stale threshold (minutes)", "15"],
+  ["RawRetentionDays", "Raw event retention (days)", "30"],
+  ["MetricRetentionDays", "Metric retention (days)", "30"],
+  ["AuditRetentionDays", "Audit retention (days)", "365"],
+  ["AiDailyBudget", "Daily AI budget (USD)", "1"],
+  ["AiMonthlyBudget", "Monthly AI budget (USD)", "10"],
+];
+
+export function SettingsView(props: ViewProps) {
+  const { query, navigate } = props;
+  const tab = query.tab || "system";
+  return <><div className="page-heading"><div><h1>Settings</h1><p>Access, operations policy and audit evidence</p></div></div>
+    <div className="actions" aria-label="Settings sections">
+      {[["system", "System"], ["users", "Users"], ["auth", "Login audit"], ["audit", "Activity audit"]].map(([key, label]) =>
+        <Button key={key} size="sm" variant={tab === key ? "default" : "outline"} onClick={() => navigate("settings", { tab: key })}>{label}</Button>)}
+    </div>
+    {tab === "auth" || tab === "audit" ? <Audit key={tab} {...props} auth={tab === "auth"} /> :
+      tab === "users" ? <Users {...props} /> : <SystemSettings />}
+  </>;
+}
+
+function Users({ query, navigate }: ViewProps) {
+  const users = useRead<Page<Account>>("/users?page=" + encodeURIComponent(query.page || "1"));
+  return <div className="stack">
+    <Panel title="Users">
+      {!users.value ? <State error={users.error} retry={users.refresh} /> : <div className="table-wrap"><table>
+        <thead><tr><th>Username</th><th>Roles</th><th>Change role</th></tr></thead>
+        <tbody>{users.value.items.map(x => <tr key={x.id}><td>{x.userName}</td><td>{x.roles.join(", ")}</td>
+          <td>{x.userName.startsWith("oidc-") ? <span className="muted">Managed by Authentik</span> : <ActionForm submit="Save" onSaved={users.refresh}
+            onSubmit={f => request("/users/" + x.id + "/role", "POST", { role: field(f, "role") })}>
+            <Choice label="Role" name="role" options={["Admin", "Operator", "Viewer"]} value={x.roles[0]} /></ActionForm>}</td></tr>)}</tbody></table></div>}
+      {users.value && <Paging data={users.value} onPage={page => navigate("settings", { tab: "users", page: String(page) })} />}
+    </Panel>
+    <Panel title="Add local user"><ActionForm submit="Create user" onSaved={users.refresh} onSubmit={f => request("/users", "POST", {
+      username: field(f, "username"), password: String(f.get("password") || ""), role: field(f, "role"),
+    })}><Field label="Username" name="username" required /><Field label="Password" name="password" type="password" required />
+      <Choice label="Role" name="role" options={["Viewer", "Operator", "Admin"]} /></ActionForm></Panel>
+  </div>;
+}
+
+function SystemSettings() {
+  const sites = useRead<Site[]>("/sites");
+  const settings = useRead<Setting[]>("/settings");
+  const ai = useRead<Ai>("/ai");
+  const [confirm, setConfirm] = useState(false);
+  return <div className="stack">
+    <Panel title="Sites and environments">
+      {!sites.value ? <State error={sites.error} retry={sites.refresh} /> : <div className="mini-list">{sites.value.map(x =>
+        <div key={x.name}><strong>{x.name}</strong><span>{x.environment}</span></div>)}</div>}
+      <ActionForm submit="Create site" onSaved={sites.refresh}
+        onSubmit={f => request("/sites", "POST", { name: field(f, "name"), environment: field(f, "environment") })}>
+        <Field label="Site" name="name" required /><Field label="Environment" name="environment" required /></ActionForm>
+    </Panel>
+    <Panel title="Grouping, freshness, retention and budgets">
+      {!settings.value ? <State error={settings.error} retry={settings.refresh} /> : <div className="mini-list">
+        {settingLabels.map(([key, label, defaultValue]) => <div key={key}>
+          <ActionForm submit="Save" onSaved={() => { settings.refresh(); ai.refresh(); }}
+            onSubmit={f => request("/settings", "POST", { key, value: Number(field(f, "value")) })}>
+            <label className="field"><span>{label}</span><input className="setting-input" type="number" name="value" step="any"
+              defaultValue={settings.value?.find(s => s.key === key)?.value || defaultValue} required /></label>
+          </ActionForm></div>)}
+      </div>}
+    </Panel>
+    <Panel title="Severity mapping">
+      <ActionForm submit="Save mapping" onSaved={settings.refresh} onSubmit={f => request("/settings", "POST", {
+        key: "Severity:" + field(f, "source") + ":" + field(f, "original"), value: Number(field(f, "value")),
+      })}><Choice label="Source" name="source" options={["zabbix", "wazuh"]} /><Field label="Original severity" name="original" required />
+        <Choice label="Normalized severity" name="value" options={[["0", "Informational"], ["1", "Low"], ["2", "Medium"], ["3", "High"], ["4", "Critical"]]} /></ActionForm>
+      <div className="mini-list">{settings.value?.filter(x => x.key.startsWith("Severity:")).map(x => <div key={x.key}>{x.key}<span>{x.value}</span></div>)}</div>
+    </Panel>
+    <Panel title="OpenRouter">
+      {ai.value ? <Fields entries={[["Status", ai.value.state], ["Primary model", ai.value.primary || "—"], ["Fallback model", ai.value.fallback || "—"],
+        ["Reserved per attempt", ai.value.maxPerRequest > 0 ? "$" + ai.value.maxPerRequest : "Unset"], ["Daily budget", "$" + ai.value.dailyBudget],
+        ["Monthly budget", "$" + ai.value.monthlyBudget]]} /> : <State error={ai.error} retry={ai.refresh} />}
+    </Panel>
+    <Panel title="Demo data"><p className="description">Reset removes demo sites, integrations, assets, alerts and incidents.</p>
+      {!confirm ? <Button variant="outline" onClick={() => setConfirm(true)}>Reset demo data</Button> :
+        <ActionForm submit="Confirm reset" onSubmit={() => request("/demo", "DELETE")}><Button type="button" variant="ghost" onClick={() => setConfirm(false)}>Cancel</Button></ActionForm>}
+    </Panel>
+  </div>;
+}
+
+function Audit({ query, navigate, auth }: ViewProps & { auth: boolean }) {
+  const { value, error, refresh } = useRead<Page<Activity>>((auth ? "/auth-audit?" : "/audit?") + searchString(query));
+  return <Panel title={auth ? "Authentication events" : "Operational activity"} action={auth && <a href="/api/v1/auth-audit/export">Export JSON</a>}>
+    {auth && <form key={searchString(query)} className="filters" onSubmit={e => {
+      e.preventDefault(); const f = new FormData(e.currentTarget);
+      navigate("settings", { tab: "auth", actor: field(f, "actor"), ip: field(f, "ip"), country: field(f, "country").toUpperCase(), outcome: field(f, "outcome") });
+    }}><Field label="Actor" name="actor" value={query.actor} /><Field label="IP address" name="ip" value={query.ip} />
+      <Field label="Country code" name="country" value={query.country} />
+      <Choice label="Outcome" name="outcome" value={query.outcome} optional="Any" options={["Success", "Failure", "Denied"]} />
+      <Button variant="outline" type="submit">Apply filters</Button><Button variant="ghost" type="button" onClick={() => navigate("settings", { tab: "auth" })}>Clear</Button>
+    </form>}
+    {!value ? <State error={error} retry={refresh} /> : !value.items.length ? <State>No audit events match this view.</State> :
+      <div className="table-wrap"><table><thead><tr><th>Time</th><th>Actor</th><th>Action</th>
+        {auth ? <><th>Method</th><th>Outcome</th><th>IP / Country</th><th>Device</th></> : <><th>Entity</th><th>Detail</th><th>IP</th></>}<th>Evidence</th></tr></thead>
+        <tbody>{value.items.map(x => <tr key={x.id}><td>{date(x.at)}</td><td>{x.actor}</td><td>{x.action}</td>
+          {auth ? <><td>{x.authenticationMethod}</td><td><Pill>{x.outcome || "Unknown"}</Pill></td>
+            <td>{x.ipAddress || "Unknown"}<div className="muted">{x.country || "Unknown"}</div></td>
+            <td><span>{x.deviceName || "Unknown"}</span><div className="muted">{x.deviceSource}</div></td></> : <><td>{x.entity}</td><td>{x.detail}</td><td>{x.ipAddress}</td></>}
+          <td><details><summary>View</summary><Fields entries={[["Request ID", x.requestId], ["User agent", x.userAgent], ["Platform", x.platform],
+            ["City", x.city], ["Region", x.region], ["ASN", x.asn], ["Network", x.network], ["Role", x.role], ["Issuer", x.issuer],
+            ["Subject", x.providerSubject], ["Authentication factors", x.authenticationFactors], ["Assurance", x.assurance], ["Detail", x.detail]]} /></details></td>
+        </tr>)}</tbody></table></div>}
+    {value && <Paging data={value} onPage={page => navigate("settings", { ...query, tab: auth ? "auth" : "audit", page: String(page) })} />}
+  </Panel>;
+}

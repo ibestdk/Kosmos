@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "externalEventId": "demo-sec-100",
+  "sourceInstance": "demo-wazuh",
+  "eventType": "alert",
+  "occurredAt": "2026-12-01T04:00:00Z",
+  "asset": {
+    "id": "demo-ubuntu-01",
+    "name": "bastion-bkk-01",
+    "group": "Linux"
+  },
+  "severity": "high",
+  "title": "Repeated SSH authentication failures",
+  "description": "Multiple failed logins observed by the Wazuh agent.",
+  "tags": [
+    "compute",
+    "bangkok"
+  ],
+  "correlationKey": "5710",
+  "security": {
+    "ruleId": "5710",
+    "ruleLevel": 10,
+    "agent": "bastion-bkk-01",
+    "sourceIp": "192.0.2.24",
+    "destinationIp": "198.51.100.12",
+    "mitre": [
+      "T1110"
+    ]
+  },
+  "rawPayload": {
+    "rule": {
+      "id": "5710"
+    },
+    "source": "documentation-address"
+  }
+}

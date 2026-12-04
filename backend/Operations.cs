@@ -9,6 +9,7 @@ public static partial class Operations
 {
     private static readonly string[] TeamStates = ["New", "Acknowledged", "In Progress", "Resolved", "Suppressed"];
     private static readonly string[] IncidentStates = ["Open", "In Progress", "Resolved", "Closed"];
+    private sealed record AlertHour(DateTimeOffset Bucket, int Count);
     public sealed record AlertEdit(Guid[] Ids, string? Status, string? Owner, bool ClearOwner, string? Comment);
     public sealed record IncidentInput(string Title, string? Description, int Priority, Guid[] AlertIds, string? Owner);
     public sealed record IncidentEdit(string? Status, string? Resolution, string? Owner, bool ClearOwner, string? Comment, Guid[]? AlertIds);
@@ -42,9 +43,13 @@ public static partial class Operations
             x.StatusAt < freshness ? "Stale" : x.Status).Select(g => new { status = g.Key, count = g.Count() }).ToListAsync(ct);
         var healthy = states.SingleOrDefault(x => x.status == "Healthy")?.count ?? 0;
         var fresh = healthy + (states.SingleOrDefault(x => x.status == "Problem")?.count ?? 0);
-        var trend = await db.Deliveries.Where(x => x.OccurredAt >= start && x.AlertId != null && x.EventType != "recovery")
-            .GroupBy(x => new { x.OccurredAt.UtcDateTime.Date, x.OccurredAt.UtcDateTime.Hour })
-            .Select(g => new { date = g.Key.Date, hour = g.Key.Hour, count = g.Count() }).ToListAsync(ct);
+        var hourly = await db.Database.SqlQuery<AlertHour>($"""
+            SELECT date_trunc('hour', "OccurredAt", 'UTC') AS "Bucket", COUNT(*)::integer AS "Count"
+            FROM "Deliveries"
+            WHERE "OccurredAt" >= {start} AND "OccurredAt" <= {now} AND "AlertId" IS NOT NULL AND "EventType" <> 'recovery'
+            GROUP BY 1
+            """).ToListAsync(ct);
+        var trend = hourly.Select(x => new { date = x.Bucket.UtcDateTime.Date, hour = x.Bucket.Hour, count = x.Count });
         var top = await active.Join(db.Assets, a => a.AssetId, a => a.Id, (a, asset) => new { a.AssetId, asset.Name })
             .GroupBy(x => new { x.AssetId, x.Name }).Select(g => new { id = g.Key.AssetId, name = g.Key.Name, count = g.Count() })
             .OrderByDescending(x => x.count).Take(6).ToListAsync(ct);
@@ -310,5 +315,3 @@ public static partial class Operations
         return decimal.TryParse(setting?.Value, System.Globalization.CultureInfo.InvariantCulture, out var number) ? number : fallback;
     }
 }
-
-

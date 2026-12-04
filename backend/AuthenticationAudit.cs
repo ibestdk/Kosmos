@@ -86,7 +86,7 @@ public static class AuthAudit
         string? issuer = null, string? assurance = null, string? methods = null, string? role = null)
     {
         var db = c.RequestServices.GetRequiredService<Store>();
-        var entry = Context(c, new Activity { Entity = "Authentication", EntityId = actorId ?? "-", Action = action,
+        var entry = Context(c, new Activity { Entity = action is "Login" or "Logout" ? "Authentication" : "AuditAccess", EntityId = actorId ?? "-", Action = action,
             Actor = Limit(actor ?? c.User.Identity?.Name, 100) ?? "anonymous", Detail = error });
         entry.ActorId = actorId ?? entry.ActorId;
         entry.AuthenticationMethod = method;

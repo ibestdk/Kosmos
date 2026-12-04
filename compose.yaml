@@ -1,0 +1,127 @@
+name: kosmos
+
+x-api: &api
+  image: ${KOSMOS_IMAGE_REPOSITORY:-ghcr.io/ibestdk/kosmos}-api:${KOSMOS_VERSION:-0.1.0}
+  environment: &api-env
+    ConnectionStrings__Kosmos: Host=db;Database=kosmos;Username=kosmos
+    DB_PASSWORD: ${KOSMOS_DB_PASSWORD:-}
+  networks: [core]
+
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: kosmos
+      POSTGRES_USER: kosmos
+      POSTGRES_PASSWORD: ${KOSMOS_DB_PASSWORD:-}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks: [core]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kosmos -d kosmos"]
+      interval: 4s
+      timeout: 4s
+      retries: 30
+
+  migrate:
+    <<: *api
+    command: ["migrate"]
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    <<: *api
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      <<: *api-env
+      KEY_DIRECTORY: /var/lib/kosmos/keys
+      TRUSTED_PROXY: ${KOSMOS_PROXY_IP:-172.29.87.2}
+      ALLOW_INSECURE_HTTP: ${ALLOW_INSECURE_HTTP:-false}
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-}
+      DISABLE_LOCAL_LOGIN: ${DISABLE_LOCAL_LOGIN:-false}
+      AUTHENTIK_AUTHORITY: ${AUTHENTIK_AUTHORITY:-}
+      AUTHENTIK_CLIENT_ID: ${AUTHENTIK_CLIENT_ID:-}
+      AUTHENTIK_CLIENT_SECRET: ${AUTHENTIK_CLIENT_SECRET:-}
+      AUTHENTIK_ADMIN_GROUP: ${AUTHENTIK_ADMIN_GROUP:-}
+      AUTHENTIK_OPERATOR_GROUP: ${AUTHENTIK_OPERATOR_GROUP:-}
+      AUTHENTIK_VIEWER_GROUP: ${AUTHENTIK_VIEWER_GROUP:-}
+      AUTHENTIK_DEVICE_CLAIM: ${AUTHENTIK_DEVICE_CLAIM:-}
+      GEOIP_DATABASE: ${GEOIP_DATABASE:-}
+      GEOIP_ASN_DATABASE: ${GEOIP_ASN_DATABASE:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENROUTER_MODEL: ${OPENROUTER_MODEL:-}
+      OPENROUTER_FALLBACK_MODEL: ${OPENROUTER_FALLBACK_MODEL:-}
+      OPENROUTER_MAX_COST_PER_ATTEMPT_USD: ${OPENROUTER_MAX_COST_PER_ATTEMPT_USD:-}
+    volumes:
+      - session_keys:/var/lib/kosmos/keys
+      - geoip_data:/geoip:ro
+    security_opt: [no-new-privileges:true]
+
+  web:
+    image: ${KOSMOS_IMAGE_REPOSITORY:-ghcr.io/ibestdk/kosmos}-web:${KOSMOS_VERSION:-0.1.0}
+    restart: unless-stopped
+    networks: [core]
+    security_opt: [no-new-privileges:true]
+
+  gateway:
+    image: caddy:2.10-alpine
+    restart: unless-stopped
+    environment:
+      KOSMOS_ADDRESS: ${KOSMOS_ADDRESS:-http://:8080}
+      KOSMOS_CADDYFILE: |
+        {
+            http_port 8080
+            admin off
+        }
+        {$$KOSMOS_ADDRESS} {
+            header {
+                X-Content-Type-Options nosniff
+                X-Frame-Options DENY
+                Referrer-Policy no-referrer
+                Permissions-Policy "geolocation=(), camera=(), microphone=()"
+                -Server
+            }
+            @backend path /api/* /health/* /hubs/* /signin-authentik
+            handle @backend {
+                reverse_proxy api:8080
+            }
+            handle {
+                reverse_proxy web:3000
+            }
+        }
+    entrypoint: ["/bin/sh", "-ec"]
+    command: ['printf "%s\n" "$$KOSMOS_CADDYFILE" >/tmp/KosmosCaddyfile; exec caddy run --config /tmp/KosmosCaddyfile --adapter caddyfile']
+    ports:
+      - "${KOSMOS_BIND:-127.0.0.1}:${KOSMOS_PORT:-8080}:8080"
+      - "${KOSMOS_BIND:-127.0.0.1}:${KOSMOS_TLS_PORT:-8443}:443"
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      core:
+        ipv4_address: ${KOSMOS_PROXY_IP:-172.29.87.2}
+    depends_on:
+      api:
+        condition: service_started
+      web:
+        condition: service_started
+
+networks:
+  core:
+    ipam:
+      config:
+        - subnet: ${KOSMOS_SUBNET:-172.29.87.0/24}
+          ip_range: ${KOSMOS_DYNAMIC_IP_RANGE:-172.29.87.128/25}
+
+volumes:
+  postgres_data:
+  session_keys:
+  geoip_data:
+  caddy_data:
+  caddy_config:

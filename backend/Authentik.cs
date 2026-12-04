@@ -41,6 +41,9 @@ public static class Authentik
             o.ResponseMode = OpenIdConnectResponseMode.Query;
             o.UsePkce = true;
             o.MapInboundClaims = false;
+            // Keep validated claims used for account binding and assurance evidence.
+            o.ClaimActions.Remove("iss");
+            o.ClaimActions.Remove("acr");
             o.SaveTokens = false;
             o.GetClaimsFromUserInfoEndpoint = false;
             o.RequireHttpsMetadata = true;
@@ -49,6 +52,13 @@ public static class Authentik
             o.Events.OnRedirectToIdentityProvider = x =>
             {
                 x.ProtocolMessage.RedirectUri = origin.GetLeftPart(UriPartial.Authority) + Callback;
+                return Task.CompletedTask;
+            };
+            o.TokenValidationParameters.ValidateIssuerSigningKey = true;
+            o.Events.OnTokenValidated = x =>
+            {
+                if (x.SecurityToken is not System.IdentityModel.Tokens.Jwt.JwtSecurityToken { RawSignature.Length: > 0 })
+                    x.Fail("A signed identity token is required.");
                 return Task.CompletedTask;
             };
             o.Events.OnTicketReceived = async x =>

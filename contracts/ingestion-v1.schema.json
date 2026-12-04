@@ -1,0 +1,231 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Kosmos normalized ingestion envelope",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "externalEventId",
+    "sourceInstance",
+    "eventType",
+    "occurredAt",
+    "asset"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "externalEventId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "sourceInstance": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100
+    },
+    "eventType": {
+      "enum": [
+        "problem",
+        "recovery",
+        "alert",
+        "heartbeat",
+        "metrics"
+      ]
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "asset": {
+      "type": "object",
+      "required": [
+        "id",
+        "name"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "group": {
+          "type": "string",
+          "maxLength": 100
+        }
+      }
+    },
+    "severity": {
+      "type": "string",
+      "maxLength": 32
+    },
+    "title": {
+      "type": "string",
+      "maxLength": 240
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 4000
+    },
+    "tags": {
+      "type": "array",
+      "maxItems": 32,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 80
+      }
+    },
+    "sourceUrl": {
+      "type": "string",
+      "format": "uri",
+      "maxLength": 2000
+    },
+    "rawPayload": {},
+    "correlationKey": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 240
+    },
+    "status": {
+      "enum": [
+        "Healthy",
+        "Problem",
+        "Unknown"
+      ]
+    },
+    "metrics": {
+      "type": "object",
+      "minProperties": 1,
+      "properties": {
+        "cpu": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "ram": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "disk": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "networkBps": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000000000000000
+        }
+      }
+    },
+    "security": {
+      "type": "object",
+      "properties": {
+        "ruleId": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "ruleLevel": {
+          "type": "integer"
+        },
+        "agent": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "sourceIp": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "destinationIp": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "mitre": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 24
+          }
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "eventType": {
+            "enum": [
+              "problem",
+              "recovery"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "correlationKey"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "eventType": {
+            "enum": [
+              "problem",
+              "alert"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "title"
+        ],
+        "properties": {
+          "title": {
+            "minLength": 1
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "eventType": {
+            "const": "heartbeat"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "status"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "eventType": {
+            "const": "metrics"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "metrics"
+        ]
+      }
+    }
+  ]
+}

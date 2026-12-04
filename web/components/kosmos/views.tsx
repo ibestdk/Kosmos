@@ -1,0 +1,257 @@
+import { useState, type FormEvent, type ReactNode } from "react";
+import { Button } from "@/components/ui/button";
+import { request, useRead, searchString, date, levels, teamStates, incidentStates, type Query, type Navigate,
+  type User, type Alert, type Asset, type Incident, type Metrics, type Activity, type Page } from "./api";
+import { ActionForm, Back, Choice, Field, Fields, Paging, Panel, Pill, State, Timeline, field, optional } from "./shared";
+
+export type ViewProps = { query: Query; navigate: Navigate; revision: number; user: User };
+type AlertResponse = { alert: Alert; asset?: Asset; activity: Activity[]; incidents: Incident[];
+  deliveries: { id: string; occurredAt: string; receivedAt: string; eventType: string; rawPayload?: unknown }[] };
+type AssetResponse = { asset: Asset; status: string; identities: { id: string; source: string; instance: string; externalId: string }[];
+  alerts: Alert[]; incidents: Incident[]; metrics: Metrics[] };
+type IncidentResponse = { incident: Incident; alerts: Alert[]; assets: Asset[]; activity: Activity[];
+  analysis?: { state: string; error?: string; model: string; result?: string } };
+
+function Filters({ query, onApply, children }: { query: Query; onApply: (query: Query) => void; children: ReactNode }) {
+  function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const values = Object.fromEntries([...new FormData(e.currentTarget)].map(([k, v]) => [k, String(v).trim()]));
+    onApply({ ...query, ...values, page: "" });
+  }
+  return <form className="filters" key={searchString(query)} onSubmit={submit}>{children}
+    <Button type="submit" variant="outline">Apply filters</Button>
+    <Button type="button" variant="ghost" onClick={() => onApply({})}>Clear</Button></form>;
+}
+
+function Heading({ title, description, children }: { title: string; description?: string; children?: ReactNode }) {
+  return <div className="page-heading"><div><h1>{title}</h1>{description && <p>{description}</p>}</div>{children}</div>;
+}
+
+export function AlertList({ query, navigate, user, revision, source }: ViewProps & { source?: string }) {
+  const view = source === "wazuh" ? "soc" : "alerts";
+  const { value: data, error, refresh } = useRead<Page<Alert>>("/alerts?" + searchString(source ? { ...query, source } : query), revision);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [action, setAction] = useState<"assign" | "incident" | null>(null);
+  const canEdit = user.role !== "Viewer";
+  const ids = selected.filter(id => data?.items.some(x => x.id === id));
+  function setQuery(values: Query) { setSelected([]); setAction(null); navigate(view, values); }
+  return <>
+    <Heading title={source ? "Security operations" : "Alerts"} description={source ? "Wazuh security events" : "Monitor and triage source alerts"} />
+    <Filters query={query} onApply={setQuery}>
+      <Field label="Search" name="q" value={query.q} />
+      {!source && <Choice label="Source" name="source" options={[["zabbix", "Zabbix"], ["wazuh", "Wazuh"]]} value={query.source} optional="All sources" />}
+      <Field label="Site" name="site" value={query.site} />
+      <Choice label="Severity" name="severity" options={levels.map((x, i) => [String(i), x])} value={query.severity} optional="All severities" />
+      <Choice label="Source status" name="status" options={["Active", "Recovered", "Unknown"]} value={query.status} optional="Any status" />
+      <Choice label="Team status" name="team" options={teamStates} value={query.team} optional="Any status" />
+      {source && <><Field label="Agent" name="agent" value={query.agent} /><Field label="Rule ID" name="rule" value={query.rule} /></>}
+      <Choice label="Time range" name="hours" options={[["1", "Last hour"], ["24", "Last 24 hours"], ["72", "Last 3 days"], ["168", "Last 7 days"]]} value={query.hours} optional="All time" />
+      <Choice label="Sort" name="sort" options={[["latest", "Newest"], ["oldest", "Oldest"], ["severity", "Highest severity"]]} value={query.sort} />
+    </Filters>
+    <Panel title={source ? "Security alerts" : "Alert queue"} action={canEdit && ids.length > 0 ? <span>{ids.length} selected</span> : undefined}>
+      {canEdit && ids.length > 0 && <div className="actions">
+        <ActionForm submit="Acknowledge selected" onSubmit={() => request("/alerts/edit", "POST", { ids, status: "Acknowledged" })} onSaved={refresh} />
+        <Button size="sm" variant="outline" onClick={() => setAction(action === "assign" ? null : "assign")}>Assign owner</Button>
+        <Button size="sm" variant="outline" onClick={() => setAction(action === "incident" ? null : "incident")}>Create incident</Button>
+      </div>}
+      {ids.length > 0 && action === "assign" && <ActionForm submit="Update owner" onSaved={refresh}
+        onSubmit={f => request("/alerts/edit", "POST", { ids, owner: optional(f, "owner"), clearOwner: !field(f, "owner") })}>
+        <Field label="Username (empty clears)" name="owner" /></ActionForm>}
+      {ids.length > 0 && action === "incident" && <ActionForm submit="Create incident" onSubmit={async f => {
+        const result = await request<Incident>("/incidents", "POST", { title: field(f, "title"),
+          description: optional(f, "description"), owner: optional(f, "owner"), priority: Number(field(f, "priority")), alertIds: ids });
+        navigate("incident", { id: result.id });
+      }}><Field label="Title" name="title" required /><Field label="Description" name="description" />
+        <Choice label="Priority" name="priority" options={levels.map((x, i) => [String(i), x])} value="2" />
+        <Field label="Owner" name="owner" /></ActionForm>}
+      {!data ? <State error={error} retry={refresh} /> : !data.items.length ? <State>No alerts match this view.</State> :
+        <div className="table-wrap"><table><thead><tr>{canEdit && <th>
+          <input aria-label="Select all alerts on this page" type="checkbox" checked={ids.length === data.items.length}
+            onChange={e => setSelected(e.target.checked ? data.items.map(x => x.id) : [])} /></th>}
+          <th>Alert</th><th>Severity</th><th>Source</th><th>Source status</th><th>Team status</th>
+          {source && <><th>Agent</th><th>Rule</th></>}<th>Occurrences</th><th>Last seen</th></tr></thead>
+          <tbody>{data.items.map(row => <tr key={row.id}>{canEdit && <td><input type="checkbox" aria-label={"Select " + row.title}
+            checked={ids.includes(row.id)} onChange={e => setSelected(e.target.checked ? [...ids, row.id] : ids.filter(x => x !== row.id))} /></td>}
+            <td><button className="link-button" onClick={() => navigate("alert", { id: row.id, from: view })}>{row.title}</button>
+              <div className="muted">{row.site}{row.demo && " · Demo"}</div></td>
+            <td><Pill>{levels[row.severity]}</Pill>{source && <div className="muted">{row.originalSeverity}</div>}</td>
+            <td>{row.source}</td><td><Pill>{row.sourceStatus}</Pill></td><td><Pill>{row.teamStatus}</Pill></td>
+            {source && <><td>{row.agent || "—"}</td><td>{row.ruleId || "—"}</td></>}
+            <td>{row.occurrences}</td><td>{date(row.lastSeen)}</td></tr>)}</tbody></table></div>}
+      {data && <Paging data={data} onPage={page => setQuery({ ...query, page: String(page) })} />}
+    </Panel>
+  </>;
+}
+
+export function AlertDetail({ query, navigate, revision, user }: ViewProps) {
+  const { value, error, refresh } = useRead<AlertResponse>("/alerts/" + encodeURIComponent(query.id || ""), revision);
+  if (!value) return <><Back onClick={() => navigate(query.from || "alerts")}>Alerts</Back><State error={error} retry={refresh} /></>;
+  const { alert, asset, incidents, deliveries, activity } = value;
+  const link = alert.sourceUrl && /^https?:\/\//i.test(alert.sourceUrl) ? alert.sourceUrl : null;
+  const canEdit = user.role !== "Viewer";
+  return <>
+    <Back onClick={() => navigate(query.from || "alerts")}>Back to alerts</Back>
+    <Heading title={alert.title} description={alert.site + " · " + alert.source}>{alert.demo && <span className="demo">Demo data</span>}</Heading>
+    <div className="detail-grid">
+      <div className="stack">
+        <Panel title="Alert details" action={link && <a href={link} target="_blank" rel="noreferrer">Open source record</a>}>
+          {alert.description && <p className="description">{alert.description}</p>}
+          <Fields entries={[["Severity", <Pill key="severity">{levels[alert.severity]}</Pill>], ["Original severity", alert.originalSeverity],
+            ["Source status", <Pill key="source">{alert.sourceStatus}</Pill>], ["Team status", <Pill key="team">{alert.teamStatus}</Pill>],
+            ["Owner", alert.owner], ["First seen", date(alert.firstSeen)], ["Last seen", date(alert.lastSeen)], ["Occurrences", alert.occurrences],
+            ["Grouping", alert.groupingReason], ["Asset", asset && <button key="asset" className="link-button" onClick={() => navigate("asset", { id: asset.id })}>{asset.name}</button>],
+            ...(alert.source === "wazuh" ? [["Rule ID", alert.ruleId], ["Rule level", alert.ruleLevel], ["Agent", alert.agent],
+              ["Source IP", alert.sourceIp], ["Destination IP", alert.destinationIp], ["MITRE ATT&CK", alert.mitre.join(", ") || "—"]] as [string, ReactNode][] : [])]} />
+        </Panel>
+        <Panel title="Source deliveries">{deliveries.length ? deliveries.map(item => <details key={item.id}><summary>{item.eventType} · {date(item.occurredAt)}</summary>
+          <div className="muted">Received {date(item.receivedAt)}</div>
+          {item.rawPayload == null ? <p>No retained raw payload.</p> : <pre>{JSON.stringify(item.rawPayload, null, 2)}</pre>}</details>) : <State>No deliveries recorded.</State>}</Panel>
+      </div>
+      <div className="stack">
+        {canEdit && <Panel title="Triage">
+          <ActionForm key={alert.teamStatus + alert.owner} submit="Save triage" onSaved={refresh} onSubmit={f => request("/alerts/edit", "POST", {
+            ids: [alert.id], status: field(f, "status"), owner: optional(f, "owner"), clearOwner: !field(f, "owner"), comment: optional(f, "comment"),
+          })}>
+            <Choice label="Team status" name="status" options={teamStates} value={alert.teamStatus} />
+            <Field label="Owner username" name="owner" value={alert.owner} />
+            <label className="field wide"><span>Comment</span><textarea name="comment" maxLength={4000} /></label>
+          </ActionForm>
+        </Panel>}
+        <Panel title="Incidents">
+          <IncidentLinks items={incidents} navigate={navigate} />
+          {canEdit && <ActionForm submit="Create incident" onSubmit={async f => {
+            const created = await request<Incident>("/incidents", "POST", { title: field(f, "title"), alertIds: [alert.id], priority: alert.severity });
+            navigate("incident", { id: created.id });
+          }}><Field label="Incident title" name="title" value={alert.title} required /></ActionForm>}
+        </Panel>
+        <Panel title="Activity"><Timeline items={activity} /></Panel>
+      </div>
+    </div>
+  </>;
+}
+
+export function AssetList({ query, navigate, revision }: ViewProps) {
+  const { value, error, refresh } = useRead<Page<Asset>>("/assets?" + searchString(query), revision);
+  const problems = useRead<Page<Alert>>("/alerts?" + searchString({ ...query, source: "zabbix", status: "Active" }), revision);
+  return <><Heading title="Network operations" description="Host status and active infrastructure problems" />
+    <Filters query={query} onApply={q => navigate("noc", q)}>
+      <Field label="Host name" name="q" value={query.q} /><Field label="Site" name="site" value={query.site} />
+      <Field label="Environment" name="environment" value={query.environment} /><Field label="Host group" name="group" value={query.group} />
+      <Field label="Tag" name="tag" value={query.tag} /><Choice label="Severity" name="severity" options={levels.map((x, i) => [String(i), x])}
+        value={query.severity} optional="Any active severity" />
+    </Filters>
+    <div className="stack">
+      <Panel title="Assets">{!value ? <State error={error} retry={refresh} /> : !value.items.length ? <State>No matching assets.</State> :
+        <div className="table-wrap"><table><thead><tr><th>Host</th><th>Status</th><th>Site / environment</th><th>CPU</th><th>RAM</th><th>Disk</th><th>Network</th><th>Last seen</th></tr></thead>
+          <tbody>{value.items.map(a => <tr key={a.id}><td><button className="link-button" onClick={() => navigate("asset", { id: a.id })}>{a.name}</button>
+            <div className="muted">{a.group}{a.demo && " · Demo"}</div></td><td><Pill>{a.status}</Pill></td>
+            <td>{a.site} / {a.environment}</td><td>{percentage(a.metrics?.cpu)}</td><td>{percentage(a.metrics?.ram)}</td>
+            <td>{percentage(a.metrics?.disk)}</td><td>{network(a.metrics?.networkBps)}</td><td>{date(a.lastSeen)}</td></tr>)}</tbody></table></div>}
+        {value && <Paging data={value} onPage={page => navigate("noc", { ...query, page: String(page) })} />}</Panel>
+      <Panel title="Active Zabbix problems" action={<Button size="sm" variant="ghost" onClick={() => navigate("alerts", { source: "zabbix", status: "Active" })}>View all</Button>}>
+        {problems.value ? <AlertLinks items={problems.value.items} navigate={navigate} /> : <State error={problems.error} retry={problems.refresh} />}
+      </Panel>
+    </div></>;
+}
+
+export function AssetDetail({ query, navigate, revision, user }: ViewProps) {
+  const { value, error, refresh } = useRead<AssetResponse>("/assets/" + encodeURIComponent(query.id || ""), revision);
+  if (!value) return <State error={error} retry={refresh} />;
+  const { asset, status, metrics, alerts, incidents, identities } = value;
+  return <><Back onClick={() => navigate("noc")}>Back to NOC</Back>
+    <Heading title={asset.name} description={asset.site + " · " + asset.environment}><Pill>{status}</Pill></Heading>
+    <div className="detail-grid"><div className="stack">
+      <Panel title="Asset information"><Fields entries={[["Asset ID", asset.id], ["Status updated", date(asset.statusAt)], ["Last seen", date(asset.lastSeen)],
+        ["Host group", asset.group], ["Tags", asset.tags.join(", ") || "—"]]} /></Panel>
+      <Panel title="Latest metrics">{metrics.length ? <Fields entries={[["Sample time", date(metrics[0].occurredAt)],
+        ["CPU", percentage(metrics[0].cpu)], ["RAM", percentage(metrics[0].ram)], ["Disk", percentage(metrics[0].disk)], ["Network", network(metrics[0].networkBps)]]} />
+        : <State>No metric samples received.</State>}</Panel>
+      <Panel title="Source identities">{identities.map(item => <details key={item.id}><summary>{item.source} · {item.instance} · {item.externalId}</summary>
+        {user.role === "Admin" && <ActionForm submit="Link identity" onSubmit={f => request("/identities/" + item.id + "/link", "POST", { targetAssetId: field(f, "asset") })}
+          onSaved={refresh}><Field label="Target asset ID (same site)" name="asset" required /></ActionForm>}</details>)}</Panel>
+    </div><div className="stack">
+      <Panel title="Alert history"><AlertLinks items={alerts} navigate={navigate} /></Panel>
+      <Panel title="Linked incidents"><IncidentLinks items={incidents} navigate={navigate} /></Panel>
+    </div></div></>;
+}
+
+export function Incidents({ query, navigate, revision }: ViewProps) {
+  const { value, error, refresh } = useRead<Page<Incident>>("/incidents?" + searchString(query), revision);
+  return <><Heading title="Incidents" description="Track investigation, ownership, and resolution" />
+    <Filters query={query} onApply={q => navigate("incidents", q)}><Field label="Search" name="q" value={query.q} />
+      <Choice label="Status" name="status" options={incidentStates} value={query.status} optional="All statuses" /></Filters>
+    <Panel title="Incident queue">
+      {!value ? <State error={error} retry={refresh} /> : !value.items.length ? <State>No incidents match this view. Select alerts to create an incident.</State> :
+        <div className="table-wrap"><table><thead><tr><th>Incident</th><th>Priority</th><th>Status</th><th>Owner</th><th>Opened</th><th>Closed</th></tr></thead>
+          <tbody>{value.items.map(x => <tr key={x.id}><td><button className="link-button" onClick={() => navigate("incident", { id: x.id })}>{x.title}</button>
+            {x.demo && <div className="muted">Demo</div>}</td><td><Pill>{levels[x.priority]}</Pill></td><td><Pill>{x.status}</Pill></td>
+            <td>{x.owner || "Unassigned"}</td><td>{date(x.openedAt)}</td><td>{date(x.closedAt)}</td></tr>)}</tbody></table></div>}
+      {value && <Paging data={value} onPage={page => navigate("incidents", { ...query, page: String(page) })} />}
+    </Panel></>;
+}
+
+export function IncidentDetail({ query, navigate, revision, user }: ViewProps) {
+  const id = encodeURIComponent(query.id || "");
+  const { value, error, refresh } = useRead<IncidentResponse>("/incidents/" + id, revision);
+  const ai = useRead<{ state: string; primary?: string; maxPerRequest: number }>("/ai");
+  if (!value) return <State error={error} retry={refresh} />;
+  const { incident, alerts, assets, activity, analysis } = value;
+  const canEdit = user.role !== "Viewer";
+  return <><Back onClick={() => navigate("incidents")}>Back to incidents</Back>
+    <Heading title={incident.title} description={"Opened " + date(incident.openedAt)}><Pill>{incident.status}</Pill></Heading>
+    <div className="detail-grid"><div className="stack">
+      <Panel title="Incident details">
+        {incident.description && <p className="description">{incident.description}</p>}
+        <Fields entries={[["Priority", <Pill key="priority">{levels[incident.priority]}</Pill>], ["Owner", incident.owner],
+          ["Resolved / closed", date(incident.closedAt)], ["Resolution", incident.resolution]]} /></Panel>
+      <Panel title="Linked alerts"><AlertLinks items={alerts} navigate={navigate} />
+        {canEdit && <ActionForm submit="Link alerts" onSaved={refresh} onSubmit={f => request("/incidents/" + id, "POST", {
+          alertIds: field(f, "alerts").split(/[\s,]+/).filter(Boolean),
+        })}><Field label="Alert IDs (comma-separated)" name="alerts" required /></ActionForm>}</Panel>
+      <Panel title="Affected assets">{assets.length ? <div className="mini-list">{assets.map(x => <button key={x.id} onClick={() => navigate("asset", { id: x.id })}>{x.name}</button>)}</div> : <State>No affected assets.</State>}</Panel>
+      <Panel title="AI analysis" action={analysis && <Pill>{analysis.state}</Pill>}>
+        {analysis?.error && <State error={analysis.error} />}
+        {analysis?.result && <AnalysisResult result={analysis.result} />}
+        {ai.value?.state === "Disabled" && <State>OpenRouter is disabled.</State>}
+        {ai.value?.state === "Configured" && ai.value.maxPerRequest <= 0 && <State>Configure the per-attempt budget before requesting analysis.</State>}
+        {ai.error && <State error={ai.error} retry={ai.refresh} />}
+        {ai.value?.state === "Configured" && ai.value.maxPerRequest > 0 && canEdit && analysis?.state !== "Queued" &&
+          <ActionForm submit="Request analysis" onSaved={refresh} onSubmit={() => request("/incidents/" + id + "/analysis", "POST")} />}
+      </Panel>
+    </div><div className="stack">
+      {canEdit && <Panel title="Investigation">
+        <ActionForm key={incident.status + incident.owner} submit="Save changes" onSaved={refresh} onSubmit={f => request("/incidents/" + id, "POST", {
+          status: field(f, "status"), owner: optional(f, "owner"), clearOwner: !field(f, "owner"),
+          resolution: field(f, "resolution"), comment: optional(f, "comment"),
+        })}><Choice label="Status" name="status" options={incidentStates} value={incident.status} />
+          <Field label="Owner username" name="owner" value={incident.owner} />
+          <label className="field wide"><span>Resolution</span><textarea name="resolution" defaultValue={incident.resolution} maxLength={8000} /></label>
+          <label className="field wide"><span>Comment</span><textarea name="comment" maxLength={4000} /></label>
+        </ActionForm>
+      </Panel>}
+      <Panel title="Activity"><Timeline items={activity} /></Panel>
+    </div></div></>;
+}
+
+function AnalysisResult({ result }: { result: string }) {
+  const parsed = JSON.parse(result) as { summary: string; impact: string; observedFacts: string[]; hypotheses: string[];
+    recommendedChecks: string[]; alertIds: string[] };
+  return <div className="stack" lang="th">
+    <p>{parsed.summary}</p><p>{parsed.impact}</p>
+    <Fields entries={[["Observed facts", parsed.observedFacts.join("\n")], ["Hypotheses", parsed.hypotheses.join("\n")],
+      ["Recommended checks", parsed.recommendedChecks.join("\n")], ["Evidence alert IDs", parsed.alertIds.join(", ")]]} />
+  </div>;
+}
+
+function AlertLinks({ items, navigate }: { items: Alert[]; navigate: Navigate }) {
+  return items.length ? <div className="mini-list">{items.map(x => <button key={x.id} onClick={() => navigate("alert", { id: x.id })}>
+    <span>{x.title}</span><Pill>{levels[x.severity]}</Pill></button>)}</div> : <State>No alerts to show.</State>;
+}
+
+function IncidentLinks({ items, navigate }: { items: Incident[]; navigate: Navigate }) {
+  return items.length ? <div className="mini-list">{items.map(x => <button key={x.id} onClick={() => navigate("incident", { id: x.id })}>
+    <span>{x.title}</span><Pill>{x.status}</Pill></button>)}</div> : <State>No linked incidents.</State>;
+}
+
+const percentage = (x?: number | null) => x == null ? "—" : x.toFixed(1) + "%";
+const network = (x?: number | null) => x == null ? "—" : (x / 1_000_000).toFixed(2) + " Mb/s";

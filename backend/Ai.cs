@@ -62,7 +62,7 @@ public static class AiApi
 }
 
 public sealed class AiWorker(IServiceScopeFactory scopes, IHttpClientFactory clients, IConfiguration config,
-    IHubContext<Updates> hub, ILogger<AiWorker> log) : BackgroundService
+    IHubContext<Updates> hub, ILogger<AiWorker> log, IHostEnvironment environment) : BackgroundService
 {
     private sealed record Outcome(string? Result, string Error, bool Retry, decimal? Cost, int? Input, int? Output);
 
@@ -160,7 +160,9 @@ public sealed class AiWorker(IServiceScopeFactory scopes, IHttpClientFactory cli
     {
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Post, AiApi.Provider)
+            var endpoint = environment.IsEnvironment("Testing") && config["OPENROUTER_API_KEY"] == "kosmos-test-only"
+                ? config["OPENROUTER_TEST_ENDPOINT"] ?? AiApi.Provider : AiApi.Provider;
+            using var request = new HttpRequestMessage(HttpMethod.Post, endpoint)
             {
                 Content = JsonContent.Create(new
                 {

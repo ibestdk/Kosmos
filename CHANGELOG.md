@@ -1,5 +1,10 @@
 # Changelog
 
-## Unreleased
+## v0.1.0
 
-- Created the private Kosmos repository and established the branch, versioning and release strategy.
+- Added a private GitHub repo with feature PRs, versioned images and release notes.
+- Shipped a Next.js operations dashboard with live updates, asset freshness, alert triage, incident management, and integration administration.
+- Added v1 Zabbix/Wazuh ingestion, persisted delivery deduplication and bounded job retries, out-of-order recovery protection, and sample telemetry.
+- Added local role-based sign-in, Authentik OIDC group mapping, audit evidence and export, optional GeoIP, and ISO/IEC 27001 control mapping.
+- Added optional OpenRouter analysis with model configuration, evidence validation, usage tracking, cache and daily/monthly budgets.
+- Added automatic EF Core migrations, deployment and backup procedures, demo data, and PostgreSQL-backed validation.

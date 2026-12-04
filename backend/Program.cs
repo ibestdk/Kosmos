@@ -13,10 +13,13 @@ using Npgsql;
 var command = args.FirstOrDefault();
 var builder = WebApplication.CreateBuilder(command is "migrate" or "bootstrap-admin" ? [] : args);
 var config = builder.Configuration;
+builder.Logging.AddJsonConsole();
 builder.WebHost.ConfigureKestrel(o => o.Limits.MaxRequestBodySize = 128 * 1024);
 var passwordFile = config["DB_PASSWORD_FILE"];
 var connection = new NpgsqlConnectionStringBuilder(config.GetConnectionString("Kosmos") ??
     "Host=localhost;Database=kosmos;Username=kosmos");
+connection.GssEncryptionMode = GssEncryptionMode.Disable;
+connection.Password = config["DB_PASSWORD"] ?? connection.Password;
 if (!string.IsNullOrEmpty(passwordFile)) connection.Password = File.ReadAllText(passwordFile).TrimEnd('\r', '\n');
 builder.Services.AddDbContext<Store>(o => o.UseNpgsql(connection.ConnectionString));
 builder.Services.AddIdentity<IdentityUser, IdentityRole>(o =>
@@ -135,6 +138,3 @@ namespace Kosmos
 {
     public sealed class Updates : Hub;
 }
-
-
-
