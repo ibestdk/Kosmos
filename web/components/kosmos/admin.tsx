@@ -177,7 +177,7 @@ function Audit({ query, navigate, auth }: ViewProps & { auth: boolean }) {
         <tbody>{value.items.map(x => <tr key={x.id}><td>{date(x.at)}</td><td>{x.actor}</td><td>{x.action}</td>
           {auth ? <><td>{x.authenticationMethod}</td><td><Pill>{x.outcome || "Unknown"}</Pill></td>
             <td>{x.ipAddress || "Unknown"}<div className="muted">{x.country || "Unknown"}</div></td>
-            <td>{x.deviceName || "Unknown"}<div className="muted">{x.deviceSource}</div></td></> : <><td>{x.entity}</td><td>{x.detail}</td><td>{x.ipAddress}</td></>}
+            <td><span>{x.deviceName || "Unknown"}</span><div className="muted">{x.deviceSource}</div></td></> : <><td>{x.entity}</td><td>{x.detail}</td><td>{x.ipAddress}</td></>}
           <td><details><summary>View</summary><Fields entries={[["Request ID", x.requestId], ["User agent", x.userAgent], ["Platform", x.platform],
             ["City", x.city], ["Region", x.region], ["ASN", x.asn], ["Network", x.network], ["Role", x.role], ["Issuer", x.issuer],
             ["Subject", x.providerSubject], ["Authentication factors", x.authenticationFactors], ["Assurance", x.assurance], ["Detail", x.detail]]} /></details></td>
