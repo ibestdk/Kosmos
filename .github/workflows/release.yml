@@ -81,10 +81,24 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          released=false
+          if gh release view "$TAG" >/dev/null 2>&1; then released=true; fi
           for part in api web; do
             path="$part"
             if [[ "$part" == api ]]; then path=backend; fi
             image="$IMAGE-$part:$VERSION"
+            if docker pull "$image"; then
+              revision="$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$image")"
+              if [[ "$revision" != "$COMMIT" ]]; then
+                printf 'Registry image %s already points to a different source revision.\n' "$image" >&2
+                exit 1
+              fi
+              continue
+            fi
+            if [[ "$released" == true ]]; then
+              printf 'A published release is missing %s.\n' "$image" >&2
+              exit 1
+            fi
             # A single-platform image uses a single deployable manifest.
             docker buildx build --pull --load --platform linux/amd64 --provenance=false --sbom=false \
               --build-arg "VERSION=$VERSION" \
@@ -105,7 +119,9 @@ jobs:
           set -euo pipefail
           tar -czf "kosmos-$VERSION-deploy.tar.gz" compose.yaml .env.example README.md CHANGELOG.md VERSION ops docs contracts examples scripts
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "kosmos-$VERSION-deploy.tar.gz" --clobber
+            if ! gh release view "$TAG" --json assets --jq '.assets[].name' | grep -Fxq "kosmos-$VERSION-deploy.tar.gz"; then
+              gh release upload "$TAG" "kosmos-$VERSION-deploy.tar.gz"
+            fi
           else
             gh release create "$TAG" --verify-tag --title "Kosmos $VERSION" --latest="$LATEST" \
               --notes-file "$RUNNER_TEMP/patch.md" "kosmos-$VERSION-deploy.tar.gz"
