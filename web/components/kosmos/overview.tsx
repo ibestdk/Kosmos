@@ -64,7 +64,7 @@ export function Overview({ hours, revision, navigate, admin }: {
   };
 
   return <>
-    <div className="page-heading"><div><h1>Operations overview</h1><p>Security and infrastructure at a glance</p></div>
+    <div className="page-heading overview-heading"><div><h1>Operations overview</h1><p>Security and infrastructure at a glance</p></div>
       <span className="muted last-update">Last event received {date(data.latestReceived)}</span></div>
     <CustomDashboard initialLayout={preferences.value} widgets={widgets} />
   </>;
