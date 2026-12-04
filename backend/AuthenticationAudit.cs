@@ -30,6 +30,20 @@ public sealed class GeoIp : IDisposable
         }
     }
 
+    public bool HasCountryDatabase => country is not null;
+
+    public string? CountryCode(IPAddress ip)
+    {
+        if (country is null) return null;
+        if (ip.IsIPv4MappedToIPv6) ip = ip.MapToIPv4();
+        try
+        {
+            if (city) return country.TryCity(ip, out var place) ? place.Country.IsoCode : null;
+            return country.TryCountry(ip, out var nation) ? nation.Country.IsoCode : null;
+        }
+        catch (InvalidOperationException) { return null; }
+    }
+
     public void Populate(Activity entry, IPAddress? ip)
     {
         if (ip is null) return;

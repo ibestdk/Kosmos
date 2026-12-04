@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## v0.2.0
+
+- Added the Connection origins world map to Overview. It aggregates Wazuh source IPs by country, with an administrator-only sign-in view and a separate Unknown origin count.
+- Added personalized desktop and mobile dashboard layouts. Users can add, remove, move, resize, reset and save widgets. The new PostgreSQL migration preserves existing operational data.
 
 - Added a release recovery workflow for existing tags, with bounded private registry retries and authenticated image pull verification. Already published images are reused only when their source revision matches.
 

@@ -18,6 +18,7 @@ public static partial class Operations
     {
         var api = app.MapGroup("/api/v1").RequireAuthorization();
         api.MapGet("/overview", Overview);
+        Dashboard.Map(api);
         api.MapGet("/alerts", Alerts);
         api.MapGet("/alerts/{id:guid}", AlertDetail);
         api.MapPost("/alerts/edit", EditAlerts).RequireAuthorization("Operate");

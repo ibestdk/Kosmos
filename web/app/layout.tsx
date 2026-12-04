@@ -1,6 +1,9 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import "react-grid-layout/css/styles.css";
+import "react-resizable/css/styles.css";
 import "./kosmos.css";
+import "./dashboard.css";
 
 export const metadata: Metadata = {
   title: "Kosmos — Operations",

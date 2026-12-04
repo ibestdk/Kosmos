@@ -46,6 +46,12 @@ curl --fail-with-body http://localhost:8080/api/v1/ingest/zabbix \
 
 Set the sample's `sourceInstance` to the configured instance and use a new `externalEventId` for each distinct delivery. The examples in the repository use static timestamps. The simulator generates current timestamps. See [the v1 contract](docs/ingestion.md), [JSON Schema](contracts/ingestion-v1.schema.json), and [OpenAPI](contracts/openapi.json).
 
+### Customize Overview
+
+Select **Customize dashboard** to add or remove widgets. Drag a widget by its handle and resize it from a corner. The handle also accepts arrow keys for movement and Shift + arrow keys for resizing. Desktop and mobile positions and dimensions are saved separately to your Kosmos account. Adding or removing a widget applies to both layouts. Select **Save layout** to apply changes, or **Reset to default** to restore the original arrangement in the draft.
+
+**Connection origins** displays country totals for Wazuh alert groups by their source IP and the selected time range. Administrators can switch to **Sign-ins** to see login attempts grouped by the country recorded in the audit log. Configure the local GeoIP database to locate IP addresses. Unmapped sources count toward **Unknown origin**. For Wazuh, addresses outside the 1,000 most common source addresses in the period also count toward Unknown. Locations represent IP-based country estimates, so VPNs and proxies can affect them. The map uses bundled Natural Earth boundaries and the dashboard API returns aggregate counts.
+
 ### Authentik and audit
 
 See [Authentik setup and login audit](docs/authentik.md) for the client, exact callback, group mapping, GeoIP databases, device evidence and log export. See [ISO/IEC 27001 control mapping](docs/iso27001.md) for implemented controls and deployment evidence.
