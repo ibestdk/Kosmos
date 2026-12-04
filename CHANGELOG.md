@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.1
+
+- Applied the Kosmos visual identity throughout the web app, including the orbital sign-in artwork, wordmark, browser icon, dashboard, and map palette.
+- Made the dark and light appearance switch available on the sign-in page and kept the preference across sign-in, sign-out, and reload.
+- This patch uses the existing database schema.
+
 ## v0.2.0
 
 - Added the Connection origins world map to Overview. It aggregates Wazuh source IPs by country, with an administrator-only sign-in view and a separate Unknown origin count.

@@ -104,14 +104,19 @@ function WorldMap({ mapped, selected, onSelect }: {
       const projection = geoNaturalEarth1().fitExtent([[7, 7], [width - 7, height - 7]], sphere);
       projectionRef.current = projection;
       const path = geoPath(projection, context);
-      const dark = document.documentElement.classList.contains("dark");
+      const computed = getComputedStyle(canvas);
+      const color = (name: string) => computed.getPropertyValue("--map-" + name).trim();
+      const palette = {
+        ocean: color("ocean"), grid: color("grid"), land: color("land"), border: color("border"),
+        outline: color("outline"), active: color("active"), selected: color("selected"),
+      };
       const largest = Math.max(1, ...Array.from(mapped.values(), row => row.count));
 
       context.beginPath(); path(sphere);
-      context.fillStyle = dark ? "#10243a" : "#e9f4fa";
+      context.fillStyle = palette.ocean;
       context.fill();
       context.beginPath(); path(graticule);
-      context.strokeStyle = dark ? "#283e52" : "#cfe1eb";
+      context.strokeStyle = palette.grid;
       context.lineWidth = .45;
       context.stroke();
 
@@ -120,16 +125,21 @@ function WorldMap({ mapped, selected, onSelect }: {
         const count = row?.count || 0;
         const strength = count ? .31 + Math.sqrt(count / largest) * .60 : 0;
         context.beginPath(); path(country);
-        context.fillStyle = selected && selected === row?.country ? (dark ? "#ffd58b" : "#b66b14") :
-          count ? (dark ? `rgba(40, 205, 190, ${strength})` : `rgba(0, 126, 135, ${strength})`) :
-          dark ? "#2b465c" : "#cbdce6";
+        context.fillStyle = palette.land;
         context.fill();
+        if (count) {
+          const highlighted = selected === row?.country;
+          context.fillStyle = highlighted ? palette.selected : palette.active;
+          context.globalAlpha = highlighted ? 1 : strength;
+          context.fill();
+          context.globalAlpha = 1;
+        }
         context.lineWidth = .55;
-        context.strokeStyle = dark ? "#142b40" : "#f2f7fa";
+        context.strokeStyle = palette.border;
         context.stroke();
       }
       context.beginPath(); path(sphere);
-      context.strokeStyle = dark ? "#355169" : "#a9c3d1";
+      context.strokeStyle = palette.outline;
       context.lineWidth = .8;
       context.stroke();
     }

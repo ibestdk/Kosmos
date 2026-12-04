@@ -6,9 +6,9 @@ import "./kosmos.css";
 import "./dashboard.css";
 
 export const metadata: Metadata = {
-  title: "Kosmos — Operations",
+  title: "Kosmos — Security and Network Operations",
+  applicationName: "Kosmos",
   description: "Security and infrastructure operations workspace",
-
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

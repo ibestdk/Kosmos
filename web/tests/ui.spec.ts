@@ -7,6 +7,20 @@ test("sign-in and operations dashboard", async ({ page }) => {
   const password = process.env.KOSMOS_ADMIN_PASSWORD;
   if (!username || !password) throw new Error("Set KOSMOS_ADMIN_USERNAME and KOSMOS_ADMIN_PASSWORD.");
   await page.goto("/");
+  const login = page.getByRole("heading", { name: "Sign in", exact: true });
+  await expect(login).toBeVisible();
+  const iconUrl = await page.locator('link[rel="icon"]').getAttribute("href");
+  expect(iconUrl).toBeTruthy();
+  const icon = await page.request.get(iconUrl!);
+  expect(icon.ok()).toBe(true);
+  expect(icon.headers()["content-type"]).toContain("image/png");
+  await page.getByRole("button", { name: "Use light theme" }).click();
+  await expect(page.locator("html")).not.toHaveClass(/dark/);
+  await page.reload();
+  await expect(login).toBeVisible();
+  await expect(page.locator("html")).not.toHaveClass(/dark/);
+  await page.getByRole("button", { name: "Use dark theme" }).click();
+  await expect(page.locator("html")).toHaveClass(/dark/);
   await page.getByRole("textbox", { name: "Username" }).fill(username);
   await page.getByLabel("Password").fill(password);
   await page.getByLabel("Device name").fill("Playwright verification");
@@ -84,5 +98,6 @@ test("sign-in and operations dashboard", async ({ page }) => {
   await page.getByRole("button", { name: "Use light theme" }).click();
   await expect(page.locator("html")).not.toHaveClass(/dark/);
   await page.getByRole("button", { name: "Sign out" }).click();
-  await expect(page.getByRole("heading", { name: "Sign in", exact: true })).toBeVisible();
+  await expect(login).toBeVisible();
+  await expect(page.locator("html")).not.toHaveClass(/dark/);
 });
