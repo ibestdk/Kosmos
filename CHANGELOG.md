@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Added a release recovery workflow for existing tags, with bounded private registry retries and authenticated image pull verification.
+
 ## v0.1.1
 
 - Separated the PostgreSQL migration and API roles. The API role cannot modify audit history or migration records directly.
