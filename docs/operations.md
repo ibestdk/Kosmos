@@ -6,6 +6,8 @@ Use `docker compose ps -a` to check service states. Use `docker compose logs mig
 
 Run a single production Compose project for this deployment. Keep the project name and volume locations stable between releases. Record the image tag and database backup ID before applying an upgrade. The API can be redeployed independently of the persistent database; migrations run through the dedicated Compose service. In K3s the migration command can run as a Job and the API as a Deployment gated by that Job.
 
+If a release upload is interrupted, dispatch the Publish release workflow with the existing tag. The workflow verifies that tag, retries registry publication, and pulls both versioned images before completing the release.
+
 ## Backup
 
 Store the encrypted database backup off the single Docker host. Also protect the `.env` secret source, Compose settings, TLS assets where needed, and data-protection keys if active sessions need to survive a recovery. Avoid piping a binary dump through PowerShell versions that transform binary stdout.
