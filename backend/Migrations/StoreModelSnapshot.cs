@@ -214,6 +214,8 @@ namespace Kosmos.Api.Migrations
 
                     b.HasIndex("LastSeen");
 
+                    b.HasIndex("Source", "LastSeen");
+
                     b.HasIndex("IdentityId", "GroupKey", "LastSeen");
 
                     b.HasIndex("SourceStatus", "Severity", "LastSeen");
@@ -339,6 +341,20 @@ namespace Kosmos.Api.Migrations
                         .IsUnique();
 
                     b.ToTable("Identities");
+                });
+
+            modelBuilder.Entity("Kosmos.DashboardPreference", b =>
+                {
+                    b.Property<string>("UserId")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Layout")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("UserId");
+
+                    b.ToTable("DashboardPreferences");
                 });
 
             modelBuilder.Entity("Kosmos.Delivery", b =>
@@ -794,6 +810,15 @@ namespace Kosmos.Api.Migrations
                     b.HasKey("UserId", "LoginProvider", "Name");
 
                     b.ToTable("AspNetUserTokens", (string)null);
+                });
+
+            modelBuilder.Entity("Kosmos.DashboardPreference", b =>
+                {
+                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser", null)
+                        .WithOne()
+                        .HasForeignKey("Kosmos.DashboardPreference", "UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Kosmos.IncidentAlert", b =>

@@ -138,7 +138,7 @@ export function Console() {
     case "incident": content = <IncidentDetail {...props} />; break;
     case "integrations": content = user.role === "Admin" ? <Integrations {...props} /> : <State error="Administrator access required." />; break;
     case "settings": content = user.role === "Admin" ? <SettingsView {...props} /> : <State error="Administrator access required." />; break;
-    default: content = <Overview hours={query.hours || scope} revision={realtime} navigate={navigate} />;
+    default: content = <Overview hours={query.hours || scope} revision={realtime} navigate={navigate} admin={user.role === "Admin"} />;
   }
   return <div className="console">
     <aside className="sidebar">

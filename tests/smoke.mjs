@@ -40,6 +40,29 @@ assert(exported.items.some(x => x.deviceName === "verified-device-" + suffix));
 assert(!JSON.stringify(exported).includes(password));
 console.log("PASS authentication, role enforcement, CSRF, forwarded-IP spoof rejection and audit export");
 
+const dashboardPath = "/overview/layout";
+const mapSettings = {
+  desktop: [{ id: "map", x: 3, y: 4, w: 16, h: 13 }],
+  mobile: [{ id: "map", x: 1, y: 2, w: 10, h: 17 }],
+};
+await guest.request(dashboardPath, { expected: 401 });
+await client.request(dashboardPath, { method: "PUT", body: mapSettings, csrf: false, expected: 400 });
+await client.request(dashboardPath, { method: "PUT", body: mapSettings, expected: 204 });
+assert.deepEqual(await client.request(dashboardPath), mapSettings);
+assert.equal(await viewer.request(dashboardPath), null);
+await viewer.request(dashboardPath, { method: "PUT", body: { desktop: [], mobile: [] }, expected: 204 });
+assert.deepEqual(await viewer.request(dashboardPath), { desktop: [], mobile: [] });
+await viewer.request(dashboardPath, { method: "DELETE", expected: 204 });
+assert.deepEqual(await client.request(dashboardPath), mapSettings);
+await client.request(dashboardPath, { method: "PUT", body: {
+  ...mapSettings, desktop: [...mapSettings.desktop, { id: "health", x: 4, y: 5, w: 6, h: 6 }],
+}, expected: 400 });
+await viewer.request("/overview/connections?source=sign-ins", { expected: 403 });
+const signIns = await client.request("/overview/connections?source=sign-ins&hours=24");
+if (process.env.KOSMOS_EXPECT_UPGRADE === "1") assert(signIns.countries.some(x => x.country === "TH" && x.count >= 1));
+assert(!JSON.stringify(signIns).includes("192.0.2.123"));
+assert.equal(signIns.total, signIns.unknown + signIns.countries.reduce((sum, row) => sum + row.count, 0));
+
 const site = "test-" + suffix;
 await client.request("/sites", { method: "POST", body: { name: site, environment: "Test" }, expected: 204 });
 const integrations = {};
@@ -81,11 +104,21 @@ if (process.env.KOSMOS_COMPOSE_PROJECT)
 await eventually(async () => {
   try { return (await fetch(origin + "/health/ready")).ok; } catch { return false; }
 });
+assert.deepEqual(await client.request(dashboardPath), mapSettings);
+await client.request(dashboardPath, { method: "DELETE", expected: 204 });
+assert.equal(await client.request(dashboardPath), null);
+
 const alerts = await eventually(async () => {
   const page = await viewer.request("/alerts?site=" + site);
   return page.total === 3 && page.items.some(x => x.occurrences === 3 && x.sourceStatus === "Recovered") &&
     page.items.some(x => x.occurrences === 2 && x.source === "wazuh") ? page.items : null;
 });
+const wazuhOrigins = await viewer.request("/overview/connections?source=wazuh&hours=24");
+assert(wazuhOrigins.total >= 1);
+assert.equal(wazuhOrigins.total, wazuhOrigins.unknown + wazuhOrigins.countries.reduce((sum, row) => sum + row.count, 0));
+assert(!JSON.stringify(wazuhOrigins).includes("192.0.2.24"));
+console.log("PASS dashboard isolation, layout validation and restart persistence, map aggregation and audit authorization");
+
 const zabbix = alerts.find(x => x.occurrences === 3), wazuh = alerts.find(x => x.source === "wazuh");
 assert.equal(alerts.find(x => x.title === "Recovery delivered first")?.sourceStatus, "Recovered");
 assert.equal(wazuh.sourceStatus, "Active");

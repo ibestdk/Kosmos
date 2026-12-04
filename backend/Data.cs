@@ -19,6 +19,7 @@ public sealed class Store(DbContextOptions<Store> options) : IdentityDbContext<I
     public DbSet<Analysis> Analyses => Set<Analysis>();
     public DbSet<Usage> Usage => Set<Usage>();
     public DbSet<Setting> Settings => Set<Setting>();
+    public DbSet<DashboardPreference> DashboardPreferences => Set<DashboardPreference>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -43,6 +44,10 @@ public sealed class Store(DbContextOptions<Store> options) : IdentityDbContext<I
         b.Entity<Analysis>().HasIndex(x => new { x.IncidentId, x.CacheKey }).IsUnique();
         b.Entity<Usage>().HasIndex(x => x.At);
         b.Entity<Setting>().HasKey(x => x.Key);
+        b.Entity<DashboardPreference>().HasKey(x => x.UserId);
+        b.Entity<DashboardPreference>().HasOne<IdentityUser>().WithOne()
+            .HasForeignKey<DashboardPreference>(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<Alert>().HasIndex(x => new { x.Source, x.LastSeen });
     }
 }
 

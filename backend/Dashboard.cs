@@ -1,0 +1,146 @@
+using System.Net;
+using System.Security.Claims;
+using System.Text.Json;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+
+namespace Kosmos;
+
+public sealed class DashboardPreference
+{
+    public string UserId { get; set; } = "";
+    public string Layout { get; set; } = "";
+}
+
+internal static class Dashboard
+{
+    private const int MaximumRows = 300;
+    private const int MaxOriginAddresses = 1000;
+    private static readonly HashSet<string> WidgetIds = new(StringComparer.Ordinal)
+    {
+        "incidents", "active-alerts", "assets", "availability", "security-alerts", "map",
+        "trend", "severity", "health", "affected-assets", "recent-incidents", "integrations", "ai"
+    };
+
+    internal sealed record Widget(string Id, int X, int Y, int W, int H);
+    internal sealed record Layout(Widget[] Desktop, Widget[] Mobile);
+    private sealed record AddressCount(string? Ip, long Count, long Total);
+    private sealed record CountryCount(string Country, long Count);
+
+    public static void Map(RouteGroupBuilder api)
+    {
+        api.MapGet("/overview/layout", GetLayout);
+        api.MapPut("/overview/layout", SaveLayout);
+        api.MapDelete("/overview/layout", ResetLayout);
+        api.MapGet("/overview/connections", GetConnections);
+    }
+
+    private static async Task<IResult> GetLayout(HttpContext c, Store db, CancellationToken ct)
+    {
+        var user = c.User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (user is null) return Results.Unauthorized();
+        var layout = await db.DashboardPreferences.Where(x => x.UserId == user).Select(x => x.Layout).SingleOrDefaultAsync(ct);
+        return Results.Content(layout ?? "null", "application/json");
+    }
+
+    private static async Task<IResult> SaveLayout(Layout input, HttpContext c, Store db, CancellationToken ct)
+    {
+        var user = c.User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (user is null) return Results.Unauthorized();
+        if (!Valid(input.Desktop, 24) || !Valid(input.Mobile, 12) ||
+            !input.Desktop.Select(x => x.Id).ToHashSet(StringComparer.Ordinal).SetEquals(input.Mobile.Select(x => x.Id)))
+            return Results.BadRequest(new { error = "The dashboard positions or sizes are invalid." });
+
+        var json = JsonSerializer.Serialize(input, Ingestion.Json);
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO "DashboardPreferences" ("UserId", "Layout")
+            VALUES ({user}, {json})
+            ON CONFLICT ("UserId") DO UPDATE SET "Layout" = EXCLUDED."Layout"
+            """, ct);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> ResetLayout(HttpContext c, Store db, CancellationToken ct)
+    {
+        var user = c.User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (user is null) return Results.Unauthorized();
+        await db.DashboardPreferences.Where(x => x.UserId == user).ExecuteDeleteAsync(ct);
+        return Results.NoContent();
+    }
+
+    private static bool Valid(Widget[]? widgets, int columns)
+    {
+        if (widgets is null || widgets.Length > WidgetIds.Count) return false;
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        for (var i = 0; i < widgets.Length; i++)
+        {
+            var w = widgets[i];
+            if (w is null || w.Id is null || !WidgetIds.Contains(w.Id) || !ids.Add(w.Id) ||
+                w.W < 1 || w.W > columns || w.H < 1 || w.H > 60 ||
+                w.X < 0 || w.X > columns - w.W || w.Y < 0 || w.Y > MaximumRows - w.H)
+                return false;
+            var (minWidth, minHeight) = w.Id switch
+            {
+                "map" => (6, 10),
+                "incidents" or "active-alerts" or "assets" or "availability" or "security-alerts" => (3, 3),
+                _ => (5, 5)
+            };
+            if (w.W < minWidth || w.H < minHeight) return false;
+            for (var j = 0; j < i; j++)
+            {
+                var p = widgets[j];
+                if (w.X < p.X + p.W && w.X + w.W > p.X && w.Y < p.Y + p.H && w.Y + w.H > p.Y) return false;
+            }
+        }
+        return true;
+    }
+
+    private static async Task<IResult> GetConnections(string? source, int? hours, HttpContext c, Store db, GeoIp geo, CancellationToken ct)
+    {
+        var start = DateTimeOffset.UtcNow.AddHours(-Math.Clamp(hours ?? 24, 1, 168));
+        if (source == "sign-ins")
+        {
+            if (!c.User.IsInRole("Admin")) return Results.Forbid();
+            var loginStats = await db.Activities.AsNoTracking()
+                .Where(x => x.Entity == "Authentication" && x.Action == "Login" && x.At >= start)
+                .GroupBy(x => x.Country)
+                .Select(g => new { Country = g.Key, Count = g.LongCount() })
+                .ToListAsync(ct);
+            var countries = new Dictionary<string, long>(StringComparer.Ordinal);
+            foreach (var group in loginStats) Add(countries, group.Country, group.Count);
+            return MapResult(countries, loginStats.Sum(x => x.Count), geo.HasCountryDatabase);
+        }
+
+        if (source is not (null or "wazuh")) return Results.BadRequest();
+        var origins = await db.Database.SqlQuery<AddressCount>($"""
+            WITH origins AS (
+                SELECT "SourceIp" AS "Ip", COUNT(*) AS "Count"
+                FROM "Alerts"
+                WHERE "Source" = 'wazuh' AND "LastSeen" >= {start}
+                GROUP BY "SourceIp"
+            )
+            SELECT "Ip", "Count", SUM("Count") OVER ()::bigint AS "Total"
+            FROM origins ORDER BY "Count" DESC, "Ip" NULLS LAST LIMIT {MaxOriginAddresses}
+            """).ToListAsync(ct);
+        var sourceCountries = new Dictionary<string, long>(StringComparer.Ordinal);
+        foreach (var row in origins)
+        {
+            if (IPAddress.TryParse(row.Ip, out var address))
+                Add(sourceCountries, geo.CountryCode(address), row.Count);
+        }
+        return MapResult(sourceCountries, origins.FirstOrDefault()?.Total ?? 0, geo.HasCountryDatabase);
+    }
+
+    private static void Add(Dictionary<string, long> countries, string? country, long count)
+    {
+        if (country is { Length: 2 } && country.All(char.IsAsciiLetterUpper))
+            countries[country] = countries.GetValueOrDefault(country) + count;
+    }
+
+    private static IResult MapResult(Dictionary<string, long> countries, long total, bool geoIpConfigured)
+    {
+        var mapped = countries.Select(x => new CountryCount(x.Key, x.Value))
+            .OrderByDescending(x => x.Count).ThenBy(x => x.Country).ToArray();
+        return Results.Ok(new { countries = mapped, total, unknown = total - mapped.Sum(x => x.Count), geoIpConfigured });
+    }
+}
