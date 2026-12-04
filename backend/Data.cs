@@ -39,6 +39,7 @@ public sealed class Store(DbContextOptions<Store> options) : IdentityDbContext<I
         b.Entity<IncidentAlert>().HasOne<Alert>().WithMany().HasForeignKey(x => x.AlertId);
         b.Entity<Activity>().HasIndex(x => new { x.Entity, x.EntityId, x.At });
         b.Entity<Activity>().HasIndex(x => new { x.Entity, x.At, x.Id });
+        b.Entity<Activity>().HasIndex(x => new { x.Entity, x.IpAddress, x.At });
         b.Entity<Analysis>().HasIndex(x => new { x.IncidentId, x.CacheKey }).IsUnique();
         b.Entity<Usage>().HasIndex(x => x.At);
         b.Entity<Setting>().HasKey(x => x.Key);
@@ -229,5 +230,3 @@ public sealed class Setting
     public string Key { get; set; } = "";
     public string Value { get; set; } = "";
 }
-
-

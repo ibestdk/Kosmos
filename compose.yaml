@@ -1,7 +1,7 @@
 name: kosmos
 
 x-api: &api
-  image: ${KOSMOS_IMAGE_REPOSITORY:-ghcr.io/ibestdk/kosmos}-api:${KOSMOS_VERSION:-0.1.0}
+  image: ${KOSMOS_IMAGE_REPOSITORY:-ghcr.io/ibestdk/kosmos}-api:${KOSMOS_VERSION:-0.1.1}
   environment: &api-env
     ConnectionStrings__Kosmos: Host=db;Database=kosmos;Username=kosmos
     DB_PASSWORD: ${KOSMOS_DB_PASSWORD:-}
@@ -26,6 +26,9 @@ services:
 
   migrate:
     <<: *api
+    environment:
+      <<: *api-env
+      DB_ROLE_PASSWORD: ${KOSMOS_APP_DB_PASSWORD:-}
     command: ["migrate"]
     restart: "no"
     depends_on:
@@ -39,7 +42,9 @@ services:
       migrate:
         condition: service_completed_successfully
     environment:
-      <<: *api-env
+      ConnectionStrings__Kosmos: Host=db;Database=kosmos;Username=kosmos_app
+      DB_PASSWORD: ${KOSMOS_APP_DB_PASSWORD:-}
+      REQUEST_AUDIT_LOG: ${REQUEST_AUDIT_LOG:-true}
       KEY_DIRECTORY: /var/lib/kosmos/keys
       TRUSTED_PROXY: ${KOSMOS_PROXY_IP:-172.29.87.2}
       ALLOW_INSECURE_HTTP: ${ALLOW_INSECURE_HTTP:-false}
@@ -64,7 +69,7 @@ services:
     security_opt: [no-new-privileges:true]
 
   web:
-    image: ${KOSMOS_IMAGE_REPOSITORY:-ghcr.io/ibestdk/kosmos}-web:${KOSMOS_VERSION:-0.1.0}
+    image: ${KOSMOS_IMAGE_REPOSITORY:-ghcr.io/ibestdk/kosmos}-web:${KOSMOS_VERSION:-0.1.1}
     restart: unless-stopped
     networks: [core]
     security_opt: [no-new-privileges:true]
@@ -78,6 +83,16 @@ services:
         {
             http_port 8080
             admin off
+            log {
+                format filter {
+                    wrap json
+                    fields {
+                        request>headers delete
+                        resp_headers delete
+                        request>uri regexp "[?].*$" ""
+                    }
+                }
+            }
         }
         {$$KOSMOS_ADDRESS} {
             header {

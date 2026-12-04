@@ -13,7 +13,7 @@ docker compose pull
 docker compose up -d
 ```
 
-Set `KOSMOS_DB_PASSWORD` in `.env` to a randomly generated password before running Compose. For example, on a system with OpenSSL use `openssl rand -hex 32`. On Windows use `[Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))` and copy it into the file. Protect `.env` with your host's filesystem permissions. The first start initializes PostgreSQL and runs EF migrations before the API starts. Open `http://localhost:8080`. The example settings bind to loopback and allow HTTP explicitly for local evaluation.
+Set `KOSMOS_DB_PASSWORD` and `KOSMOS_APP_DB_PASSWORD` in `.env` to distinct randomly generated passwords before running Compose. The first is for PostgreSQL and the migrator. The second is for the restricted web API role. For example, on a system with OpenSSL use `openssl rand -hex 32`. On Windows use `[Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))` and copy it into the file. Protect `.env` with your host's filesystem permissions. The first start initializes PostgreSQL and runs EF migrations before the API starts. Open `http://localhost:8080`. The example settings bind to loopback and allow HTTP explicitly for local evaluation.
 
 Build from source using `docker compose -f compose.yaml -f compose.build.yaml up -d --build` in a repository checkout. Node.js 24, .NET 10 SDK, Docker with Compose, and the EF tool manifest are the development toolchain. Docker images contain runtime dependencies. The release bundle includes the default Compose deployment and examples.
 
@@ -60,7 +60,7 @@ Analysis starts from the incident page. Cached results key on normalized evidenc
 
 For a deployed instance, set `ALLOW_INSECURE_HTTP=false`, `KOSMOS_BIND=0.0.0.0`, `KOSMOS_PORT=80`, `KOSMOS_TLS_PORT=443`, `KOSMOS_ADDRESS=kosmos.example.org` and `PUBLIC_ORIGIN=https://kosmos.example.org`. Point DNS to the gateway and permit ACME and HTTPS traffic. The database and API have no published host ports. If placing an HTTPS proxy in front of the gateway, configure which proxy IPs Caddy trusts. Edge proxies must discard client-supplied forwarding headers. Set a distinct KOSMOS_SUBNET, KOSMOS_DYNAMIC_IP_RANGE and KOSMOS_PROXY_IP when the defaults conflict with an existing network. The gateway IP must be outside the dynamic allocation range.
 
-Before upgrades, keep the release's Compose and environment template, read its changelog, and take a verified backup. Preserve the project name, credentials, and named volumes. Set `KOSMOS_VERSION` in `.env` to the desired release before pulling.
+Before upgrades, keep the release's Compose and environment template, read its changelog, and take a verified backup. Preserve the project name, credentials, and named volumes. Set `KOSMOS_VERSION` in `.env` to the desired release before pulling. For an upgrade from 0.1.0, configure the new `KOSMOS_APP_DB_PASSWORD` and use the 0.1.1 Compose file. Keep the existing `KOSMOS_DB_PASSWORD`.
 
 ```bash
 docker compose pull
@@ -77,7 +77,7 @@ The one-shot migration service waits for PostgreSQL, runs EF migrations with pro
 - Use `feature/<topic>` or `fix/<topic>`, push validated slices, and open a PR to `main`.
 - Build releases on `release/<version>`. Update `VERSION` and `CHANGELOG.md` in the release PR.
 - Tag the merged commit with annotated `vMAJOR.MINOR.PATCH`. GitHub Actions validates the source and migrations, publishes versioned API and web packages, and creates a release with notes and a deploy bundle.
-- Keep `main` releasable. The CI workflow tests the real PostgreSQL migration and app contract. `node tests/verify.mjs --browser` tests the normal deployment, and `node tests/verify.mjs --mock-ai` exercises provider failures and budgets without spending money. Install the Chromium fixture first with `npx playwright install chromium` from `web`.
+- Keep `main` releasable. The CI workflow tests the real PostgreSQL migration and app contract. `node tests/verify.mjs --browser` tests the normal deployment, and `node tests/verify.mjs --mock-ai` exercises provider failures and budgets without spending money. Run `node tests/verify.mjs --oidc` for the signed HTTPS OIDC fixture. Install the Chromium fixture first with `npx playwright install chromium` from `web`.
 
 ## Architecture and scope
 

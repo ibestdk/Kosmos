@@ -2,7 +2,7 @@
 
 ## Health and updates
 
-Use `docker compose ps -a` to check service states. Use `docker compose logs migrate` for schema upgrades and `docker compose logs -f api gateway` for service troubleshooting. The API exposes `/health/live` and `/health/ready`; readiness checks database connectivity and that the migration history matches the image. The Jobs view shows durable ingestion work that reached its retry limit. Check release notes for required configuration changes and downtime.
+Use `docker compose ps -a` to check service states. Use `docker compose logs migrate` for schema upgrades and `docker compose logs -f api gateway` for service troubleshooting. The API exposes `/health/live` and `/health/ready`; readiness checks database connectivity and that the migration history matches the image. The API writes structured RequestAudit records with the route template, result status, duration, trace ID, actor ID and trusted connection IP. Request audit does not include URLs with query strings, headers or bodies. Set `REQUEST_AUDIT_LOG=false` only where equivalent request evidence is collected elsewhere. Apply an appropriate log-driver rotation and off-host collection policy. The Jobs view shows durable ingestion work that reached its retry limit. Check release notes for required configuration changes and downtime.
 
 Run a single production Compose project for this deployment. Keep the project name and volume locations stable between releases. Record the image tag and database backup ID before applying an upgrade. The API can be redeployed independently of the persistent database; migrations run through the dedicated Compose service. In K3s the migration command can run as a Job and the API as a Deployment gated by that Job.
 

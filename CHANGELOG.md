@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.1.1
+
+- Separated the PostgreSQL migration and API roles. The API role cannot modify audit history or migration records directly.
+- Moved audit expiration to a bounded database routine and indexed authentication IP lookups.
+- Added structured API request logs with route templates, status, timing, actor and connection evidence. Gateway runtime logs omit request headers and query values.
+- Added an HTTPS OIDC verification fixture for group mapping and authentication audit evidence.
+- Upgrade from 0.1.0 by retaining the database password and setting a new KOSMOS_APP_DB_PASSWORD. Use the updated Compose file before pulling.
+
 ## v0.1.0
 
 - Added a private GitHub repo with feature PRs, versioned images and release notes.

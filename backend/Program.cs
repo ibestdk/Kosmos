@@ -91,7 +91,10 @@ if (command is "migrate" or "bootstrap-admin")
         var migrations = db.Database.GetMigrations().ToHashSet();
         if ((await db.Database.GetAppliedMigrationsAsync()).Any(m => !migrations.Contains(m)))
             throw new InvalidOperationException("Database is ahead of this image. Restore its matching backup before downgrading.");
+        var rolePassword = config["DB_ROLE_PASSWORD"];
+        if (rolePassword is not null) RuntimeDatabase.ValidatePassword(rolePassword);
         await db.Database.MigrateAsync();
+        if (rolePassword is not null) await RuntimeDatabase.Provision(db, rolePassword);
         return;
     }
     await Bootstrap.Admin(scope.ServiceProvider, config);
@@ -99,6 +102,7 @@ if (command is "migrate" or "bootstrap-admin")
 }
 
 app.UseForwardedHeaders();
+app.UseMiddleware<RequestAudit>();
 app.UseExceptionHandler(branch => branch.Run(c => Results.Problem(statusCode: 500).ExecuteAsync(c)));
 app.Use(async (context, next) =>
 {
