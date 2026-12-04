@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.2
+
+- Look out over a spiral galaxy from the sign-in page and the Overview header. The responsive view works in dark and light appearance.
+- The web image includes the optimized artwork. An upgrade uses the existing database schema.
+
 ## v0.2.1
 
 - Applied the Kosmos visual identity throughout the web app, including the orbital sign-in artwork, wordmark, browser icon, dashboard, and map palette.

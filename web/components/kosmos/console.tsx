@@ -196,15 +196,6 @@ function Login({ onSignIn, query, light, onToggleTheme }: {
   }
   return <main className="login">
     <div className="login-appearance"><AppearanceToggle light={light} onToggle={onToggleTheme} /></div>
-    <div className="login-visual" aria-hidden="true">
-      <div className="login-system">
-        <span className="login-planet" />
-        <span className="login-track login-track-cross" />
-        <span className="login-track" />
-        <span className="login-satellite" />
-        <span className="login-satellite login-satellite-small" />
-      </div>
-    </div>
     <section className="login-box">
       <Brand /><h1>Sign in</h1><p>Security and network operations</p>
       {(error || query.auth) && <State error={error || (query.auth === "denied" ? "Your Authentik account has no assigned Kosmos role." : "Authentik sign-in could not complete.")} />}

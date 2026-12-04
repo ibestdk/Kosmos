@@ -6,9 +6,13 @@ test("sign-in and operations dashboard", async ({ page }) => {
   const username = process.env.KOSMOS_ADMIN_USERNAME;
   const password = process.env.KOSMOS_ADMIN_PASSWORD;
   if (!username || !password) throw new Error("Set KOSMOS_ADMIN_USERNAME and KOSMOS_ADMIN_PASSWORD.");
+  const galaxyResponse = page.waitForResponse(response => /\/galaxy[^/]*\.webp$/.test(new URL(response.url()).pathname));
   await page.goto("/");
   const login = page.getByRole("heading", { name: "Sign in", exact: true });
   await expect(login).toBeVisible();
+  const galaxy = await galaxyResponse;
+  expect(galaxy.ok()).toBe(true);
+  expect(galaxy.headers()["content-type"]).toContain("image/webp");
   const iconUrl = await page.locator('link[rel="icon"]').getAttribute("href");
   expect(iconUrl).toBeTruthy();
   const icon = await page.request.get(iconUrl!);
@@ -25,7 +29,9 @@ test("sign-in and operations dashboard", async ({ page }) => {
   await page.getByLabel("Password").fill(password);
   await page.getByLabel("Device name").fill("Playwright verification");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Operations overview" })).toBeVisible();
+  const overview = page.getByRole("heading", { name: "Operations overview" });
+  await expect(overview).toBeVisible();
+  await expect(page.locator(".overview-heading").filter({ has: overview })).toHaveCSS("background-image", /galaxy[^/]*\.webp/);
   await expect(page.getByRole("button", { name: /Active alerts/ })).toBeVisible();
   await expect(page.getByText("Live updates", { exact: true })).toBeVisible();
   const map = page.getByRole("article", { name: "Connection origins" });
