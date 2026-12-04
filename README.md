@@ -77,7 +77,7 @@ The one-shot migration service waits for PostgreSQL, runs EF migrations with pro
 - Use `feature/<topic>` or `fix/<topic>`, push validated slices, and open a PR to `main`.
 - Build releases on `release/<version>`. Update `VERSION` and `CHANGELOG.md` in the release PR.
 - Tag the merged commit with annotated `vMAJOR.MINOR.PATCH`. GitHub Actions validates the source and migrations, publishes versioned API and web packages, and creates a release with notes and a deploy bundle.
-- Keep `main` releasable. The CI workflow tests the real PostgreSQL migration and app contract. `node tests/verify.mjs --browser` tests the normal deployment, and `node tests/verify.mjs --mock-ai` exercises provider failures and budgets without spending money. Install the Chromium fixture first with `npx playwright install chromium` from `web`.
+- Keep `main` releasable. The CI workflow tests the real PostgreSQL migration and app contract. `node tests/verify.mjs --browser` tests the normal deployment, and `node tests/verify.mjs --mock-ai` exercises provider failures and budgets without spending money. Run `node tests/verify.mjs --oidc` for the signed HTTPS OIDC fixture. Install the Chromium fixture first with `npx playwright install chromium` from `web`.
 
 ## Architecture and scope
 

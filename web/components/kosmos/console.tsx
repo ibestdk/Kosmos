@@ -161,7 +161,7 @@ export function Console() {
         </div>
       </header>
       <main className="workspace-body">
-        <div className="connection" title="Live updates over SignalR"><span className={online ? "online" : ""} />{online ? "Live updates" : "Disconnected · polling"}<span className="timezone">Asia/Bangkok</span></div>
+        <div className="connection" title="Live updates over SignalR"><span className={online ? "online" : ""} /><span role="status">{online ? "Live updates" : "Disconnected · polling"}</span><span className="timezone">Asia/Bangkok</span></div>
         {failed && <State error={failed} retry={loadUser} />}
         {content}
       </main>

@@ -83,6 +83,16 @@ services:
         {
             http_port 8080
             admin off
+            log {
+                format filter {
+                    wrap json
+                    fields {
+                        request>headers delete
+                        resp_headers delete
+                        request>uri regexp "[?].*$" ""
+                    }
+                }
+            }
         }
         {$$KOSMOS_ADDRESS} {
             header {
