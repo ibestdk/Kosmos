@@ -23,11 +23,13 @@ services:
             skip_install_trust
             admin off
         }
-        https://oidc-proxy {
+        https://oidc-proxy, https://localhost {
             tls internal
             reverse_proxy mock-oidc:3000
         }
     command: ['printf "%s\n" "$$FIXTURE_CADDYFILE" >/tmp/OidcCaddyfile; exec caddy run --config /tmp/OidcCaddyfile --adapter caddyfile']
+    ports:
+      - "127.0.0.1:${KOSMOS_IDP_TEST_PORT:-18445}:443"
     volumes:
       - oidc_trust:/oidc-trust
     healthcheck:
@@ -44,6 +46,9 @@ services:
     build:
       context: ./tests
       dockerfile: mock-oidc.Dockerfile
+    environment:
+      FIXTURE_IDP_ORIGIN: https://localhost:${KOSMOS_IDP_TEST_PORT:-18445}
+      FIXTURE_KOSMOS_ORIGIN: ${PUBLIC_ORIGIN:-}
     networks: [core]
 
 volumes:

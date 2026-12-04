@@ -7,22 +7,17 @@ test("OIDC code exchange, mapped role, and signed audit evidence", async ({ brow
   for (const access of ["allow", "deny"]) {
     const context = await browser.newContext({ ignoreHTTPSErrors: true });
     const page = await context.newPage();
-    await page.route("https://oidc-proxy/authorize?**", async route => {
-      const authorization = new URL(route.request().url());
-      const redirect = authorization.searchParams.get("redirect_uri")!;
-      expect(redirect).toBe(baseURL + "/signin-authentik");
-      expect(authorization.searchParams.get("code_challenge_method")).toBe("S256");
-      expect(authorization.searchParams.get("response_type")).toBe("code");
-      const code = Buffer.from(JSON.stringify({
-        nonce: authorization.searchParams.get("nonce"), challenge: authorization.searchParams.get("code_challenge"), redirect, access,
-      })).toString("base64url");
-      const callback = new URL(redirect);
-      callback.searchParams.set("code", code);
-      callback.searchParams.set("state", authorization.searchParams.get("state")!);
-      await route.fulfill({ status: 302, headers: { Location: callback.href } });
-    });
+    const idp = "https://localhost:" + (process.env.KOSMOS_IDP_TEST_PORT || "18445");
+    await context.addCookies([{ name: "kosmos_oidc_fixture", value: access, url: idp, secure: true }]);
+    const outgoing = page.waitForRequest(x => x.url().startsWith(idp + "/authorize?"), { timeout: 10000 });
+    const callback = page.waitForResponse(x => new URL(x.url()).pathname === "/signin-authentik", { timeout: 10000 });
     await page.goto(baseURL);
     await page.getByRole("button", { name: "Continue with Authentik" }).click();
+    const [authorization, received] = await Promise.all([outgoing, callback]);
+    const params = new URL(authorization.url()).searchParams;
+    expect(params.get("redirect_uri")).toBe(baseURL + "/signin-authentik");
+    expect(params.get("code_challenge_method")).toBe("S256");
+    expect(received.status()).toBe(302);
     if (access === "allow") {
       await expect(page.getByRole("heading", { name: "Operations overview" })).toBeVisible();
       const identity = await page.request.get(baseURL + "/api/v1/auth/me");

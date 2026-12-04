@@ -11,9 +11,28 @@ const encode = value => Buffer.from(JSON.stringify(value)).toString("base64url")
 createServer(async (req, res) => {
   res.setHeader("Content-Type", "application/json");
   if (req.url === "/.well-known/openid-configuration") {
-    res.end(JSON.stringify({ issuer, authorization_endpoint: issuer + "authorize", token_endpoint: issuer + "token",
+    res.end(JSON.stringify({ issuer, authorization_endpoint: process.env.FIXTURE_IDP_ORIGIN + "/authorize", token_endpoint: issuer + "token",
       jwks_uri: issuer + "keys", response_types_supported: ["code"], subject_types_supported: ["public"],
       id_token_signing_alg_values_supported: ["RS256"], code_challenge_methods_supported: ["S256"] }));
+    return;
+  }
+  const url = new URL(req.url, issuer);
+  if (url.pathname === "/authorize") {
+    const p = url.searchParams;
+    const redirect = process.env.FIXTURE_KOSMOS_ORIGIN + "/signin-authentik";
+    if (p.get("redirect_uri") !== redirect || p.get("client_id") !== client ||
+        p.get("response_type") !== "code" || p.get("code_challenge_method") !== "S256" ||
+        !p.get("code_challenge") || !p.get("nonce") || !p.get("state")) {
+      res.statusCode = 400;
+      res.end(JSON.stringify({ error: "invalid_request" }));
+      return;
+    }
+    const access = /(?:^|;\s*)kosmos_oidc_fixture=allow(?:;|$)/.test(req.headers.cookie || "") ? "allow" : "deny";
+    const callback = new URL(redirect);
+    callback.searchParams.set("code", encode({ nonce: p.get("nonce"), challenge: p.get("code_challenge"), redirect, access }));
+    callback.searchParams.set("state", p.get("state"));
+    res.writeHead(302, { Location: callback.href });
+    res.end();
     return;
   }
   if (req.url === "/keys") { res.end(JSON.stringify({ keys: [signingKey] })); return; }
