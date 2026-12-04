@@ -54,6 +54,13 @@ public static class Authentik
                 x.ProtocolMessage.RedirectUri = origin.GetLeftPart(UriPartial.Authority) + Callback;
                 return Task.CompletedTask;
             };
+            o.TokenValidationParameters.ValidateIssuerSigningKey = true;
+            o.Events.OnTokenValidated = x =>
+            {
+                if (x.SecurityToken is not System.IdentityModel.Tokens.Jwt.JwtSecurityToken { RawSignature.Length: > 0 })
+                    x.Fail("A signed identity token is required.");
+                return Task.CompletedTask;
+            };
             o.Events.OnTicketReceived = async x =>
             {
                 var principal = x.Principal;
