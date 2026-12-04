@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Added a release recovery workflow for existing tags, with bounded private registry retries and authenticated image pull verification.
+- Added a release recovery workflow for existing tags, with bounded private registry retries and authenticated image pull verification. Already published images are reused only when their source revision matches.
 
 ## v0.1.1
 

@@ -37,6 +37,9 @@ jobs:
       - run: npm run build --prefix web
       - if: matrix.mode == 'browser' || (matrix.mode == 'oidc' && hashFiles('tests/compose.oidc.yaml') != '')
         working-directory: web
-        run: npx playwright install --with-deps chromium
+        run: |
+          if ! timeout 110s npx playwright install --with-deps chromium; then
+            npx playwright install chromium
+          fi
       - if: matrix.mode != 'oidc' || hashFiles('tests/compose.oidc.yaml') != ''
         run: node tests/verify.mjs --${{ matrix.mode }}
