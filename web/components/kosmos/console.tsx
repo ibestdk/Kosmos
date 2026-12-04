@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { Activity, Bell, ChevronDown, Clock3, LayoutDashboard, LogOut, Moon, Orbit, Plug, Search,
+import { Activity, Bell, ChevronDown, Clock3, LayoutDashboard, LogOut, Moon, Plug, Search,
   Server, Settings, Shield, Sun, TriangleAlert } from "lucide-react";
 import { HubConnectionBuilder, LogLevel } from "@microsoft/signalr";
 import { Button } from "@/components/ui/button";
@@ -27,7 +27,14 @@ function readView() {
   return { view, query };
 }
 
-function Brand() { return <div className="brand"><span><Orbit size={24} /></span><strong>Kosmos</strong></div>; }
+function Brand() {
+  return <div className="brand"><span className="brand-mark" aria-hidden="true"><i /></span><strong>Kosmos</strong></div>;
+}
+
+function AppearanceToggle({ light, onToggle }: { light: boolean; onToggle: () => void }) {
+  return <Button type="button" size="icon-sm" variant="outline" aria-label={light ? "Use dark theme" : "Use light theme"}
+    onClick={onToggle}>{light ? <Moon /> : <Sun />}</Button>;
+}
 
 export function Console() {
   const [user, setUser] = useState<User | null>();
@@ -62,7 +69,6 @@ export function Console() {
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", !light);
-    document.documentElement.style.colorScheme = light ? "light" : "dark";
   }, [light]);
 
   useEffect(() => {
@@ -123,7 +129,7 @@ export function Console() {
   }
 
   if (user === undefined) return <div className="splash"><Brand /><State error={failed || undefined} retry={loadUser}>Connecting to Kosmos…</State></div>;
-  if (!user) return <Login onSignIn={loadUser} query={route.query} />;
+  if (!user) return <Login onSignIn={loadUser} query={route.query} light={light} onToggleTheme={theme} />;
   const { view, query } = route;
   const active = ({ alert: "alerts", asset: "noc", incident: "incidents" } as Record<string, string>)[view] || view;
   const page = links.find(x => x.view === active);
@@ -157,7 +163,7 @@ export function Console() {
           <label className="range"><Clock3 size={15} /><select aria-label="Time range" value={query.hours || scope} onChange={e => range(e.target.value)}>
             <option value="1">Last hour</option><option value="24">Last 24 hours</option><option value="72">Last 3 days</option><option value="168">Last 7 days</option>
           </select><ChevronDown size={13} /></label>
-          <Button type="button" size="icon-sm" variant="outline" aria-label={light ? "Use dark theme" : "Use light theme"} onClick={theme}>{light ? <Moon /> : <Sun />}</Button>
+          <AppearanceToggle light={light} onToggle={theme} />
         </div>
       </header>
       <main className="workspace-body">
@@ -169,7 +175,9 @@ export function Console() {
   </div>;
 }
 
-function Login({ onSignIn, query }: { onSignIn: () => Promise<void>; query: Query }) {
+function Login({ onSignIn, query, light, onToggleTheme }: {
+  onSignIn: () => Promise<void>; query: Query; light: boolean; onToggleTheme: () => void;
+}) {
   const [options, setOptions] = useState({ local: true, authentik: false });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -187,8 +195,16 @@ function Login({ onSignIn, query }: { onSignIn: () => Promise<void>; query: Quer
     } finally { setBusy(false); }
   }
   return <main className="login">
-    <div className="login-visual" aria-hidden><span className="orbit orbit-outer" /><span className="orbit orbit-mid" /><span className="orbit orbit-inner" />
-      <span className="orbit-origin"><Orbit size={70} strokeWidth={1.1} /></span><span className="orbit-satellite" /></div>
+    <div className="login-appearance"><AppearanceToggle light={light} onToggle={onToggleTheme} /></div>
+    <div className="login-visual" aria-hidden="true">
+      <div className="login-system">
+        <span className="login-planet" />
+        <span className="login-track login-track-cross" />
+        <span className="login-track" />
+        <span className="login-satellite" />
+        <span className="login-satellite login-satellite-small" />
+      </div>
+    </div>
     <section className="login-box">
       <Brand /><h1>Sign in</h1><p>Security and network operations</p>
       {(error || query.auth) && <State error={error || (query.auth === "denied" ? "Your Authentik account has no assigned Kosmos role." : "Authentik sign-in could not complete.")} />}
