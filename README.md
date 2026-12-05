@@ -1,21 +1,21 @@
 # KOSMOS core
 
-KOSMOS core is a SOC and NOC dashboard for one organization with multiple sites and environments. It accepts normalized Zabbix and Wazuh events from n8n, tracks alerts and incidents, and optionally requests Thai incident analysis through OpenRouter.
+KOSMOS core is a SOC and NOC dashboard for one organization with multiple sites and environments. It accepts normalized Zabbix and Wazuh events from n8n, tracks alerts and incidents, and optionally requests Thai incident analysis through OpenRouter. The project is available under the [MIT License](LICENSE).
 
 [Product website](https://kosmoscore.app/) · [Documentation](https://docs.kosmoscore.app/) · [Website source](https://github.com/ibestdk/KosmosCore-Web)
 
 ## Start with Docker Compose
 
-Authenticate to the private GitHub Container Registry with a GitHub token authorized to read both Kosmos packages. On a host without a credential helper, protect the Docker credential store.
+Download `compose.yaml` and `kosmos.env.example` from the [latest release](https://github.com/ibestdk/Kosmos/releases/latest). They are pinned to that release. The deployment bundle also includes operator runbooks and samples.
 
 ```bash
-printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u YOUR_GITHUB_LOGIN --password-stdin
-cp .env.example .env
+cp kosmos.env.example .env
+# Set the two database passwords in .env before starting Compose.
 docker compose pull
 docker compose up -d
 ```
 
-Set `KOSMOS_DB_PASSWORD` and `KOSMOS_APP_DB_PASSWORD` in `.env` to distinct randomly generated passwords before running Compose. The first is for PostgreSQL and the migrator. The second is for the restricted web API role. For example, on a system with OpenSSL use `openssl rand -hex 32`. On Windows use `[Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))` and copy it into the file. Protect `.env` with your host's filesystem permissions. The first start initializes PostgreSQL and runs EF migrations before the API starts. Open `http://localhost:8080`. The example settings bind to loopback and allow HTTP explicitly for local evaluation.
+Set `KOSMOS_DB_PASSWORD` and `KOSMOS_APP_DB_PASSWORD` in `.env` to distinct randomly generated passwords before running Compose. The first is for PostgreSQL and the migrator. The second is for the restricted web API role. For example, on a system with OpenSSL use `openssl rand -hex 32`. On Windows use `[Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))` and copy it into the file. Protect `.env` with your host's filesystem permissions. If your registry returns an access-denied error, use a GitHub account and token with read access to both GHCR packages, or use the source build below. The first start initializes PostgreSQL and runs EF migrations before the API starts. Open `http://localhost:8080`. The example settings bind to loopback and allow HTTP explicitly for local evaluation.
 
 Build from source using `docker compose -f compose.yaml -f compose.build.yaml up -d --build` in a repository checkout. Node.js 24, .NET 10 SDK, Docker with Compose, and the EF tool manifest are the development toolchain. Docker images contain runtime dependencies. The release bundle includes the default Compose deployment and examples.
 

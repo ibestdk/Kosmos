@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.6.2
+
+- Published the application source under the MIT License and added attribution for the bundled map data.
+- Added standalone Compose and environment template downloads to tagged releases.
+- Continued using the existing database schema.
+
 ## v0.6.1
 
 - Moved landing page and public documentation source to the private KosmosCore-Web repository, with an independent build and release workflow.
