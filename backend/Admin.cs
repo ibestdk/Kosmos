@@ -211,6 +211,9 @@ public sealed class RetentionWorker(IServiceScopeFactory scopes, ILogger<Retenti
                 await db.Deliveries.Where(x => x.State == "Processed" && x.ReceivedAt < raw && x.Payload != "{}")
                     .ExecuteUpdateAsync(s => s.SetProperty(x => x.Payload, "{}"), ct);
                 await db.Metrics.Where(x => x.OccurredAt < metric).ExecuteDeleteAsync(ct);
+                var operationsRetention = now.AddDays(-30);
+                await db.ServiceMinutes.Where(x => x.At < operationsRetention).ExecuteDeleteAsync(ct);
+                await db.OperationsNotices.Where(x => x.At < operationsRetention).ExecuteDeleteAsync(ct);
                 await db.Database.ExecuteSqlRawAsync("SELECT public.kosmos_expire_audit()", ct);
             }
             catch (Exception ex) when (!ct.IsCancellationRequested) { log.LogWarning("Retention run failed ({Type})", ex.GetType().Name); }

@@ -15,7 +15,7 @@ type Notice = { key: string; kind: string; message: string; incidentId?: string;
 type Duty = { hour: number; primary: string; escalation: string; escalateAfter: number };
 type Health = { issues: { key: string; kind: string; message: string; since?: string }[]; lastRestore?: string;
   auditForwarding: boolean; notificationForwarding: boolean; autoTriage: boolean };
-type Dependency = { id: string; name: string };
+type Dependency = { id: string; name: string; status?: string };
 type Service = { service: { id: string; name: string; site: string; target: number; status: string; availability: number | null;
   observed: number; expected: number; burnHour: number | null; burnSixHours: number | null; atRisk: boolean; targetMissed: boolean };
   dependencies: Dependency[] };
@@ -113,7 +113,7 @@ function Services({ query, navigate, revision, user }: ViewProps) {
         <div className="actions"><Pill>{s.status}</Pill>{(s.atRisk || s.targetMissed) && <Pill tone="high">{s.targetMissed ? "Target missed" : "At risk"}</Pill>}</div>
         <Fields entries={[["Site", s.site], ["30-day availability", percent(s.availability)], ["SLO target", percent(s.target)],
           ["Known / expected minutes", s.observed + " / " + s.expected], ["1-hour burn", burn(s.burnHour)], ["6-hour burn", burn(s.burnSixHours)]]} />
-        <div className="mini-list">{dependencies.map(x => <button className="link-button" key={x.id} onClick={() => navigate("asset", { id: x.id })}>{x.name}</button>)}</div>
+        <div className="mini-list">{dependencies.map(x => <button className="link-button" key={x.id} onClick={() => navigate("asset", { id: x.id })}>{x.name}{x.status && <Pill>{x.status}</Pill>}</button>)}</div>
       </article>)}</div>}
   </Panel>
   {canEdit && editing && (editing === "new" || subject) && <ServiceEditor key={editing} data={subject} onClose={() => setEditing(null)}

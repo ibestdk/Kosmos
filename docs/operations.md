@@ -18,7 +18,7 @@ docker compose cp db:/tmp/kosmos.dump ./kosmos.dump
 docker compose exec -T db rm /tmp/kosmos.dump
 ```
 
-Verify the dump by restoring it to a separate PostgreSQL instance and checking application data and health. Establish backup, rotation, encryption and restore testing schedules with the organization.
+Verify the dump by restoring it to a separate PostgreSQL instance and checking application data and health. Establish backup, rotation, encryption and restore testing schedules with the organization. The [operations desk runbook](operations-desk.md#restore-verification) includes an isolated restore check and instructions for recording successful drills.
 
 ## Restore
 

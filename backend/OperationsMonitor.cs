@@ -81,11 +81,6 @@ public sealed class OperationsMonitor(IServiceScopeFactory scopes, IHttpClientFa
             foreach (var id in candidates) await AiApi.Queue(id, db, config, null, ct);
         }
 
-        if (now.Minute == 0)
-        {
-            await db.ServiceMinutes.Where(x => x.At < bucket.AddDays(-30)).ExecuteDeleteAsync(ct);
-            await db.OperationsNotices.Where(x => x.At < now.AddDays(-30)).ExecuteDeleteAsync(ct);
-        }
     }
 
     private static async Task<bool> SampleServices(Store db, DateTimeOffset now, DateTimeOffset bucket, CancellationToken ct)

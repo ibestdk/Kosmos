@@ -180,7 +180,9 @@ export function AssetDetail({ query, navigate, revision, user }: ViewProps) {
 
 export function Incidents({ query, navigate, revision }: ViewProps) {
   const { value, error, refresh } = useRead<Page<Incident>>("/incidents?" + searchString(query), revision);
-  return <><Heading title="Incidents" description="Track investigation, ownership, and resolution" />
+  return <><Heading title="Incidents" description="Track investigation, ownership, and resolution">
+      <Button variant="outline" onClick={() => navigate("operations", { tab: "Triage" })}>Open triage</Button>
+    </Heading>
     <Filters query={query} onApply={q => navigate("incidents", q)}><Field label="Search" name="q" value={query.q} />
       <Choice label="Status" name="status" options={incidentStates} value={query.status} optional="All statuses" /></Filters>
     <Panel title="Incident queue">

@@ -59,9 +59,13 @@ public static partial class Operations
 
     private static async Task<IResult> GetServices(Store db, CancellationToken ct)
     {
-        var services = await ServiceSummaries(db, DateTimeOffset.UtcNow, ct);
+        var now = DateTimeOffset.UtcNow;
+        var services = await ServiceSummaries(db, now, ct);
+        var cutoff = now.AddMinutes(-(double)await Number(db, "StaleMinutes", 15, ct));
         var dependencies = await db.ServiceDependencies.Join(db.Assets, x => x.AssetId, x => x.Id,
-            (x, asset) => new { x.ServiceId, asset.Id, asset.Name }).OrderBy(x => x.Name).ToListAsync(ct);
+            (x, asset) => new { x.ServiceId, asset.Id, asset.Name, asset.StatusAt,
+                Status = asset.StatusAt == null || asset.StatusAt > now ? "Unknown" : asset.StatusAt < cutoff ? "Stale" : asset.Status })
+            .OrderBy(x => x.Name).ToListAsync(ct);
         var byService = dependencies.ToLookup(x => x.ServiceId);
         return Results.Ok(services.Select(service => new { service, dependencies = byService[service.Id] }));
     }
