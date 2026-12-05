@@ -277,6 +277,7 @@ public sealed class DeliveryWorker(IServiceScopeFactory factory, IHubContext<Upd
         var candidates = db.Alerts.Where(x => x.IdentityId == identity.Id && x.GroupKey == key);
         if (!isZabbix) candidates = candidates.Where(x => x.LastSeen >= start && x.FirstSeen <= end);
         var alert = await candidates.OrderByDescending(x => x.LastSeen).FirstOrDefaultAsync(ct);
+        var previousSeverity = alert?.Severity;
         if (alert is null)
         {
             alert = new Alert { Id = Guid.NewGuid(), IdentityId = identity.Id, AssetId = asset.Id, Source = integration.Source,
@@ -314,6 +315,8 @@ public sealed class DeliveryWorker(IServiceScopeFactory factory, IHubContext<Upd
             alert.SourceStatus = recovery ? "Recovered" : "Active";
         }
         job.AlertId = alert.Id;
+        if (!alert.Demo && !recovery && alert.SourceStatus == "Active" && (previousSeverity is null || alert.Severity > previousSeverity))
+            await Notifications.QueueAlerts(db, alert, ct);
     }
 
     private static int Normalize(string severity, int? level) => level switch

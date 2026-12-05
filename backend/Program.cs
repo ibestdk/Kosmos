@@ -86,6 +86,11 @@ builder.Services.AddHttpClient("OperationsForwarding", c => c.Timeout = TimeSpan
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
     .RemoveAllLoggers();
 builder.Services.AddHostedService<OperationsMonitor>();
+builder.Services.AddSingleton<Notifications>();
+builder.Services.AddHostedService<NotificationWorker>();
+builder.Services.AddHttpClient("Notifications", c => c.Timeout = TimeSpan.FromSeconds(12))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
+    .RemoveAllLoggers();
 if (IPAddress.TryParse(config["TRUSTED_PROXY"], out var proxy))
     builder.Services.Configure<ForwardedHeadersOptions>(o =>
     {
@@ -145,6 +150,7 @@ app.MapGet("/health/ready", async (Store db, CancellationToken ct) =>
 });
 app.MapHub<Updates>("/hubs/updates").RequireAuthorization();
 Auth.Map(app);
+FirstRunSetup.Map(app);
 Ingestion.Map(app);
 Operations.Map(app);
 AiApi.Map(app);

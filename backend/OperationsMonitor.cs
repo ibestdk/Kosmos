@@ -63,11 +63,12 @@ public sealed class OperationsMonitor(IServiceScopeFactory scopes, IHttpClientFa
             db.OperationsNotices.Add(new OperationsNotice { Key = prefix + issue.Key, Kind = issue.Kind, Message = issue.Message, At = now });
 
         RouteIncidents(db, unacknowledged, schedule, now);
-        var noticesAdded = db.ChangeTracker.Entries<OperationsNotice>().Any(x => x.State == EntityState.Added);
+        var notices = db.ChangeTracker.Entries<OperationsNotice>().Where(x => x.State == EntityState.Added).Select(x => x.Entity).ToList();
+        await Notifications.QueueOperations(db, notices, ct);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
 
-        if (noticesAdded) await hub.Clients.All.SendAsync("changed", cancellationToken: ct);
+        if (notices.Count > 0) await hub.Clients.All.SendAsync("changed", cancellationToken: ct);
 
         var aiRuntime = await ai.Resolve(db, ct);
         if (aiRuntime.AutoTriage)

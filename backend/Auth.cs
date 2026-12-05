@@ -44,6 +44,7 @@ public static class Auth
 
 public static class Bootstrap
 {
+    internal const string Lock = "SELECT pg_advisory_xact_lock(712904011)";
     public static readonly string[] Roles = ["Admin", "Operator", "Viewer"];
 
     public static async Task Admin(IServiceProvider services, IConfiguration config)
@@ -57,18 +58,29 @@ public static class Bootstrap
         var users = services.GetRequiredService<UserManager<IdentityUser>>();
         var roles = services.GetRequiredService<RoleManager<IdentityRole>>();
         await using var transaction = await db.Database.BeginTransactionAsync();
-        await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(712904011)");
-        foreach (var role in Roles)
-            if (!await roles.RoleExistsAsync(role)) Check(await roles.CreateAsync(new IdentityRole(role)));
+        await db.Database.ExecuteSqlRawAsync(Lock);
         if ((await users.GetUsersInRoleAsync("Admin")).Count != 0)
             throw new InvalidOperationException("An administrator already exists.");
-        var user = new IdentityUser(name);
-        Check(await users.CreateAsync(user, password));
-        Check(await users.AddToRoleAsync(user, "Admin"));
+        Check(await CreateAdministrator(users, roles, name, password));
+        var user = (await users.FindByNameAsync(name))!;
         db.Activities.Add(new Activity { Entity = "User", EntityId = user.Id, Actor = name, Action = "Bootstrap administrator" });
         await db.SaveChangesAsync();
         await transaction.CommitAsync();
         Console.WriteLine("Administrator created.");
+    }
+
+    internal static async Task<IdentityResult> CreateAdministrator(UserManager<IdentityUser> users,
+        RoleManager<IdentityRole> roles, string name, string password)
+    {
+        foreach (var role in Roles)
+            if (!await roles.RoleExistsAsync(role))
+            {
+                var created = await roles.CreateAsync(new IdentityRole(role));
+                if (!created.Succeeded) return created;
+            }
+        var user = new IdentityUser(name);
+        var result = await users.CreateAsync(user, password);
+        return result.Succeeded ? await users.AddToRoleAsync(user, "Admin") : result;
     }
 
     private static void Check(IdentityResult result)

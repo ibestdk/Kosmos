@@ -24,17 +24,18 @@ const env = { ...process.env, ALLOW_INSECURE_HTTP: oidc ? "false" : "true", KOSM
   KOSMOS_VERSION: version, KOSMOS_IMAGE_REPOSITORY: testImagePrefix, ADMIN_USERNAME: "test-admin", ADMIN_PASSWORD: password,
   KOSMOS_ADMIN_USERNAME: "test-admin", KOSMOS_ADMIN_PASSWORD: password, KOSMOS_URL: origin, KOSMOS_COMPOSE_PROJECT: project,
   KOSMOS_EXPECT_UPGRADE: "1", KOSMOS_MOCK_AI: mock ? "1" : "0", KOSMOS_MOCK_AUTO_TRIAGE: mock ? "1" : "0",
+  KOSMOS_SETUP_TOKEN: oidc ? randomBytes(32).toString("hex") : "",
   OPENROUTER_API_KEY: "", OPENROUTER_MODEL: "", AUTHENTIK_AUTHORITY: "", DISABLE_LOCAL_LOGIN: "false",
 };
 const run = (exe, args, input) => execFileSync(exe, args, { env, input, stdio: [input === undefined ? "ignore" : "pipe", "inherit", "inherit"] });
 const compose = (...args) => run("docker", ["compose", "-p", project, ...args]);
 try {
   await mkdir("artifacts", { recursive: true });
-  run("dotnet", ["ef", "migrations", "script", "0", "OperationsDesk", "--project", "backend", "--output", "artifacts/" + project + ".sql"]);
+  run("dotnet", ["ef", "migrations", "script", "0", "OpenRouterGui", "--project", "backend", "--output", "artifacts/" + project + ".sql"]);
   compose("up", "-d", "--wait", "db");
   compose("cp", "artifacts/" + project + ".sql", "db:/tmp/kosmos-baseline.sql");
   compose("exec", "-T", "db", "psql", "-U", "kosmos", "-d", "kosmos", "-v", "ON_ERROR_STOP=1", "-f", "/tmp/kosmos-baseline.sql");
-  run("docker", ["compose", "-p", project, "exec", "-T", "db", "psql", "-U", "kosmos", "-d", "kosmos", "-v", "ON_ERROR_STOP=1"],
+  if (!oidc) run("docker", ["compose", "-p", project, "exec", "-T", "db", "psql", "-U", "kosmos", "-d", "kosmos", "-v", "ON_ERROR_STOP=1"],
     'INSERT INTO "Sites" ("Name","Environment") VALUES (\'upgrade-baseline\',\'Verification\');\n');
   compose("up", "-d", "--build");
   let ca;
@@ -53,7 +54,7 @@ try {
     }).on("error", () => resolve(false)));
     try { return (await fetch(origin + "/health/ready")).ok; } catch { return false; }
   }, 45_000);
-  compose("run", "--rm", "--no-deps", "-e", "ADMIN_USERNAME", "-e", "ADMIN_PASSWORD", "api", "bootstrap-admin");
+  if (!oidc) compose("run", "--rm", "--no-deps", "-e", "ADMIN_USERNAME", "-e", "ADMIN_PASSWORD", "api", "bootstrap-admin");
   if (!oidc) {
     const loginFixture = `INSERT INTO "Activities" ("Entity", "EntityId", "Actor", "Action", "At", "Country", "IpAddress", "Outcome")
       VALUES ('Authentication', 'map-fixture', 'map-fixture', 'Login', CURRENT_TIMESTAMP, 'TH', '192.0.2.123', 'Success');`;
