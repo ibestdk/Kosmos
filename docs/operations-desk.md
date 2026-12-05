@@ -16,7 +16,7 @@ The desk shows the trailing 30-day availability percentage, coverage, and error 
 
 ## AI triage
 
-Configure OpenRouter and approve the existing bounded evidence policy before setting `OPERATIONS_AUTO_TRIAGE=true`. The worker queues one analysis for each high or critical real incident opened within the previous 24 hours while it remains open. It reuses the existing budgets, provider validation and redaction boundaries. An Operator can open the evidence alerts from the result and approve or reject the current analysis recommendations. This creates an audit entry; execution and recovery remain part of the incident workflow.
+Configure OpenRouter and approve the bounded evidence policy before turning on automatic triage in **Settings → OpenRouter**. Deployment-managed installations can use `OPERATIONS_AUTO_TRIAGE=true`. The worker queues one analysis for each high or critical real incident opened within the previous 24 hours while it remains open. It reuses the existing budgets, provider validation and redaction boundaries. An Operator can open the evidence alerts from the result and approve or reject the current analysis recommendations. This creates an audit entry; execution and recovery remain part of the incident workflow.
 
 ## Pipeline and audit
 

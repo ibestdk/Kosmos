@@ -30,7 +30,7 @@ const run = (exe, args, input) => execFileSync(exe, args, { env, input, stdio: [
 const compose = (...args) => run("docker", ["compose", "-p", project, ...args]);
 try {
   await mkdir("artifacts", { recursive: true });
-  run("dotnet", ["ef", "migrations", "script", "0", "LeastPrivilegeAudit", "--project", "backend", "--output", "artifacts/" + project + ".sql"]);
+  run("dotnet", ["ef", "migrations", "script", "0", "OperationsDesk", "--project", "backend", "--output", "artifacts/" + project + ".sql"]);
   compose("up", "-d", "--wait", "db");
   compose("cp", "artifacts/" + project + ".sql", "db:/tmp/kosmos-baseline.sql");
   compose("exec", "-T", "db", "psql", "-U", "kosmos", "-d", "kosmos", "-v", "ON_ERROR_STOP=1", "-f", "/tmp/kosmos-baseline.sql");

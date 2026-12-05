@@ -206,6 +206,59 @@ if (process.env.KOSMOS_MOCK_AI === "1") {
   await operator.request("/incidents/" + other.id + "/analysis", { method: "POST", expected: 202 });
   await eventually(async () => (await viewer.request("/incidents/" + other.id)).analysis?.state === "Failed");
   console.log("PASS mocked provider retry, validated analysis, caching, budget enforcement and independent operations");
+
+  const settingsPath = "/openrouter";
+  const credentialPath = settingsPath + "/credential";
+  const fixtureKey = "sk-or-v1-test-only-kosmos-gui-token";
+  await viewer.request(settingsPath, { expected: 403 });
+  await operator.request(settingsPath + "/models", { expected: 403 });
+  const catalog = await client.request(settingsPath + "/models");
+  assert.deepEqual(catalog.map(x => [x.id, x.free]), [["fixture/free:free", true], ["fixture/paid", false]]);
+  const mainPolicy = { enabled: true, primary: "fixture/free:free", fallback: null, allowPaid: false,
+    requireZdr: true, autoTriage: false, maxPerRequest: 0, dailyBudget: 0, monthlyBudget: 0 };
+  await operator.request(settingsPath, { method: "PUT", body: mainPolicy, expected: 403 });
+  await client.request(settingsPath, { method: "PUT", body: mainPolicy, csrf: false, expected: 400 });
+  await operator.request(credentialPath, { method: "PUT", body: { mode: "Store", apiKey: fixtureKey }, expected: 403 });
+  await client.request(credentialPath, { method: "PUT", body: { mode: "Store", apiKey: "sk-or-v1-fixture-management-key" }, expected: 400 });
+  await client.request(credentialPath, { method: "PUT", body: { mode: "Store", apiKey: fixtureKey }, csrf: false, expected: 400 });
+  await client.request(credentialPath, { method: "PUT", body: { mode: "Store", apiKey: fixtureKey }, expected: 204 });
+  assert.equal((await client.request(settingsPath)).keySource, "Stored");
+  for (const path of ["/ai", settingsPath, "/settings", "/audit?entity=OpenRouter"])
+    assert(!JSON.stringify(await client.request(path)).includes(fixtureKey), path + " exposed a credential");
+  if (process.env.KOSMOS_COMPOSE_PROJECT) {
+    const audit = `SELECT COUNT(*) = 1 FROM "OpenRouterPolicies"
+      WHERE "ProtectedKey" IS NOT NULL AND "ProtectedKey" NOT LIKE '%test-only-kosmos-gui-token%';`;
+    const encrypted = execFileSync("docker", ["compose", "-p", process.env.KOSMOS_COMPOSE_PROJECT, "exec", "-T",
+      "db", "psql", "-U", "kosmos", "-d", "kosmos", "-XAt", "-v", "ON_ERROR_STOP=1", "-c", audit], { encoding: "utf8" });
+    assert.equal(encrypted.trim(), "t");
+    execFileSync("docker", ["compose", "-p", process.env.KOSMOS_COMPOSE_PROJECT, "restart", "api"], { stdio: "inherit" });
+    await eventually(async () => {
+      try { return (await fetch(origin + "/health/ready")).ok; } catch { return false; }
+    });
+    assert.equal((await client.request(settingsPath)).keySource, "Stored");
+  }
+  await client.request(settingsPath, { method: "PUT", body: { ...mainPolicy, fallback: "fixture/paid" }, expected: 400 });
+  await client.request(settingsPath, { method: "PUT", body: { ...mainPolicy, primary: "fixture/unknown" }, expected: 400 });
+  await client.request(settingsPath, { method: "PUT", body: mainPolicy, expected: 204 });
+  assert.equal((await viewer.request("/ai")).available, true);
+  const guiPath = "/incidents/" + other.id + "/analysis";
+  const runAndWait = async () => {
+    const queued = await operator.request(guiPath, { method: "POST", expected: 202 });
+    return eventually(async () => {
+      const { analysis } = await viewer.request("/incidents/" + other.id);
+      return analysis?.id === queued.id && analysis?.state === "Completed" ? analysis : null;
+    });
+  };
+  await runAndWait();
+  const paidPolicy = { ...mainPolicy, primary: "fixture/paid", fallback: "fixture/free:free", allowPaid: true,
+    maxPerRequest: 0.03, dailyBudget: 1, monthlyBudget: 1 };
+  await client.request(settingsPath, { method: "PUT", body: { ...paidPolicy, dailyBudget: 0.01 }, expected: 400 });
+  await client.request(settingsPath, { method: "PUT", body: paidPolicy, expected: 204 });
+  await runAndWait();
+  await client.request(credentialPath, { method: "PUT", body: { mode: "Clear" }, expected: 204 });
+  assert.equal((await client.request(settingsPath)).keySource, "None");
+  await operator.request(guiPath, { method: "POST", expected: 409 });
+  console.log("PASS catalog pricing and filtering, Admin and CSRF protections, encrypted write-only credentials and free/paid routing");
 } else {
   assert.equal(ai.state, "Disabled");
   await operator.request(analysisPath, { method: "POST", expected: 409 });

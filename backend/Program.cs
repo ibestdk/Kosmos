@@ -71,7 +71,15 @@ builder.Services.AddSingleton<GeoIp>();
 if (command is not ("migrate" or "bootstrap-admin")) Authentik.Configure(builder);
 builder.Services.AddSingleton<IngressQuota>();
 builder.Services.AddHostedService<DeliveryWorker>();
-builder.Services.AddHttpClient("OpenRouter", c => c.Timeout = TimeSpan.FromSeconds(30));
+builder.Services.AddHttpClient("OpenRouter", c =>
+    { c.Timeout = TimeSpan.FromSeconds(30); c.MaxResponseContentBufferSize = 512 * 1024; })
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
+    .RemoveAllLoggers();
+builder.Services.AddHttpClient("OpenRouterCatalog", c =>
+    { c.Timeout = TimeSpan.FromSeconds(10); c.MaxResponseContentBufferSize = 8 * 1024 * 1024; })
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
+    .RemoveAllLoggers();
+builder.Services.AddSingleton<OpenRouterSettings>();
 builder.Services.AddHostedService<AiWorker>();
 builder.Services.AddHostedService<RetentionWorker>();
 builder.Services.AddHttpClient("OperationsForwarding", c => c.Timeout = TimeSpan.FromSeconds(8))

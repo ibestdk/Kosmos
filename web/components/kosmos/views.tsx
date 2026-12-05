@@ -198,7 +198,7 @@ export function Incidents({ query, navigate, revision }: ViewProps) {
 export function IncidentDetail({ query, navigate, revision, user }: ViewProps) {
   const id = encodeURIComponent(query.id || "");
   const { value, error, refresh } = useRead<IncidentResponse>("/incidents/" + id, revision);
-  const ai = useRead<{ state: string; primary?: string; maxPerRequest: number }>("/ai");
+  const ai = useRead<{ state: string; available: boolean }>("/ai", revision);
   if (!value) return <State error={error} retry={refresh} />;
   const { incident, alerts, assets, activity, analysis, services, checklistSteps } = value;
   const canEdit = user.role !== "Viewer";
@@ -226,9 +226,9 @@ export function IncidentDetail({ query, navigate, revision, user }: ViewProps) {
           </div>}
         </>}
         {ai.value?.state === "Disabled" && <State>OpenRouter is disabled.</State>}
-        {ai.value?.state === "Configured" && ai.value.maxPerRequest <= 0 && <State>Configure the per-attempt budget before requesting analysis.</State>}
+        {ai.value?.state === "Configured" && !ai.value.available && <State>Configure the per-attempt budget before requesting analysis.</State>}
         {ai.error && <State error={ai.error} retry={ai.refresh} />}
-        {ai.value?.state === "Configured" && ai.value.maxPerRequest > 0 && canEdit && analysis?.state !== "Queued" &&
+        {ai.value?.state === "Configured" && ai.value.available && canEdit && analysis?.state !== "Queued" &&
           <ActionForm submit="Request analysis" onSaved={refresh} onSubmit={() => request("/incidents/" + id + "/analysis", "POST")} />}
       </Panel>
     </div><div className="stack">

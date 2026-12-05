@@ -16,6 +16,7 @@ public sealed partial class Store(DbContextOptions<Store> options) : IdentityDbC
     public DbSet<Incident> Incidents => Set<Incident>();
     public DbSet<IncidentAlert> IncidentAlerts => Set<IncidentAlert>();
     public DbSet<Activity> Activities => Set<Activity>();
+    public DbSet<OpenRouterPolicy> OpenRouterPolicies => Set<OpenRouterPolicy>();
     public DbSet<Analysis> Analyses => Set<Analysis>();
     public DbSet<Usage> Usage => Set<Usage>();
     public DbSet<Setting> Settings => Set<Setting>();
@@ -43,6 +44,7 @@ public sealed partial class Store(DbContextOptions<Store> options) : IdentityDbC
         b.Entity<Activity>().HasIndex(x => new { x.Entity, x.At, x.Id });
         b.Entity<Activity>().HasIndex(x => new { x.Entity, x.IpAddress, x.At });
         b.Entity<Analysis>().HasIndex(x => new { x.IncidentId, x.CacheKey }).IsUnique();
+        b.Entity<OpenRouterPolicy>().Property(x => x.Id).ValueGeneratedNever();
         b.Entity<Usage>().HasIndex(x => x.At);
         b.Entity<Setting>().HasKey(x => x.Key);
         b.Entity<DashboardPreference>().HasKey(x => x.UserId);
@@ -219,6 +221,7 @@ public sealed class Analysis
     public Guid Id { get; set; }
     public Guid IncidentId { get; set; }
     public string CacheKey { get; set; } = "";
+    public string? PolicyKey { get; set; }
     public string Model { get; set; } = "";
     public string State { get; set; } = "Queued";
     public string Context { get; set; } = "";

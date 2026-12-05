@@ -5,11 +5,8 @@ using Microsoft.EntityFrameworkCore;
 namespace Kosmos;
 
 public sealed class OperationsMonitor(IServiceScopeFactory scopes, IHttpClientFactory clients, IConfiguration config,
-    IHubContext<Updates> hub, ILogger<OperationsMonitor> log) : BackgroundService
+    OpenRouterSettings ai, IHubContext<Updates> hub, ILogger<OperationsMonitor> log) : BackgroundService
 {
-    internal static bool AutoTriage(IConfiguration config) => config["OPERATIONS_AUTO_TRIAGE"] == "true" &&
-        AiApi.Configured(config) && AiApi.UpperBound(config) > 0;
-
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(15));
@@ -72,13 +69,14 @@ public sealed class OperationsMonitor(IServiceScopeFactory scopes, IHttpClientFa
 
         if (noticesAdded) await hub.Clients.All.SendAsync("changed", cancellationToken: ct);
 
-        if (AutoTriage(config))
+        var aiRuntime = await ai.Resolve(db, ct);
+        if (aiRuntime.AutoTriage)
         {
             var recent = now.AddDays(-1);
             var candidates = await open.Where(x => x.Priority >= 3 && x.OpenedAt >= recent &&
                 !db.Analyses.Any(y => y.IncidentId == x.Id) && db.IncidentAlerts.Any(y => y.IncidentId == x.Id))
                 .OrderBy(x => x.OpenedAt).Take(10).Select(x => x.Id).ToListAsync(ct);
-            foreach (var id in candidates) await AiApi.Queue(id, db, config, null, ct);
+            foreach (var id in candidates) await AiApi.Queue(id, db, aiRuntime, null, ct);
         }
 
     }

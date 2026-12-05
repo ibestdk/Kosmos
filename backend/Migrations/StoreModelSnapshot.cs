@@ -252,6 +252,9 @@ namespace Kosmos.Api.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<string>("PolicyKey")
+                        .HasColumnType("text");
+
                     b.Property<string>("Result")
                         .HasColumnType("text");
 
@@ -638,6 +641,52 @@ namespace Kosmos.Api.Migrations
                         .IsUnique();
 
                     b.ToTable("MonitoredServices");
+                });
+
+            modelBuilder.Entity("Kosmos.OpenRouterPolicy", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("AllowPaid")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("AutoTriage")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("Enabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Fallback")
+                        .HasColumnType("text");
+
+                    b.Property<bool>("FallbackFree")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("Managed")
+                        .HasColumnType("boolean");
+
+                    b.Property<decimal>("MaxPerRequest")
+                        .HasColumnType("numeric");
+
+                    b.Property<string>("Primary")
+                        .HasColumnType("text");
+
+                    b.Property<bool>("PrimaryFree")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("ProtectedKey")
+                        .HasColumnType("text");
+
+                    b.Property<bool>("RequireZdr")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("UseEnvironmentKey")
+                        .HasColumnType("boolean");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("OpenRouterPolicies");
                 });
 
             modelBuilder.Entity("Kosmos.OperationsNotice", b =>

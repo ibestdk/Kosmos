@@ -123,6 +123,21 @@ test("sign-in and operations dashboard", async ({ page }) => {
   await expect(page.getByRole("checkbox", { name: "Triage evidence" })).toBeChecked();
   await expect(page.getByRole("heading", { name: "Potentially affected services" })).toBeVisible();
   await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.route("**/api/v1/openrouter/models", route => route.fulfill({ json: [
+    { id: "fixture/free:free", name: "Fixture Free", free: true, promptPerMillion: 0, completionPerMillion: 0, perRequest: 0 },
+    { id: "fixture/paid", name: "Fixture Paid", free: false, promptPerMillion: 1, completionPerMillion: 2, perRequest: 0 },
+  ] }));
+  await page.getByRole("button", { name: "OpenRouter", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "OpenRouter model routing" })).toBeVisible();
+  const primaryModel = page.getByLabel("Primary model");
+  await primaryModel.selectOption("fixture/free:free");
+  await expect(page.getByText("Catalog price: free")).toBeVisible();
+  await expect(primaryModel.locator('option[value="fixture/paid"]')).toHaveCount(0);
+  await page.getByRole("checkbox", { name: "Allow paid requests" }).check();
+  await primaryModel.selectOption("fixture/paid");
+  await expect(page.getByText("Output per million tokens", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Reserve per paid attempt")).toBeVisible();
+  await expect(page.getByText("Open Kosmos over HTTPS to enter an API key.")).toBeVisible();
   await page.getByRole("button", { name: "Login audit", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Authentication events" })).toBeVisible();
   await expect(page.getByText("Playwright verification", { exact: true }).first()).toBeVisible();

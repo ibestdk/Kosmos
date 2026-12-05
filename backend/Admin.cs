@@ -16,6 +16,7 @@ public static partial class Operations
     private static void MapAdmin(RouteGroupBuilder admin)
     {
         AuthAudit.Map(admin);
+        OpenRouterSettings.Map(admin);
         admin.MapGet("/audit", (Store db, string? entity, int? page, CancellationToken ct) =>
             Page(db.Activities.Where(x => entity == null || x.Entity == entity).Where(x => x.Entity != "Authentication").OrderByDescending(x => x.At)
                 .ThenByDescending(x => x.Id), page, ct));

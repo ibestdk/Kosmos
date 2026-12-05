@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.4.0
+
+- Admins can select compatible OpenRouter free or paid models and a fallback, set budgets, require Zero Data Retention routing, and control automatic triage in Settings.
+- Added TLS-only, write-only API key storage protected by the API key ring. Existing environment configuration continues to work until changed in the UI.
+- Paid routing now requires explicit approval for GUI-managed settings. Free requests use zero-price provider filters, and paid attempts reserve budget before any provider call.
+- The Compose migration adds OpenRouter settings and AI policy metadata while preserving existing incident and analysis history.
+
 ## v0.3.0
 
 - Added an operations desk for cross-source alert suggestions, daily on-call routing, escalation, and incident acknowledgement and checklists.

@@ -56,11 +56,13 @@ Select **Customize dashboard** to add or remove widgets. Drag a widget by its ha
 
 See [Authentik setup and login audit](docs/authentik.md) for the client, exact callback, group mapping, GeoIP databases, device evidence and log export. See [ISO/IEC 27001 control mapping](docs/iso27001.md) for implemented controls and deployment evidence.
 
-### Enable OpenRouter
+### Configure OpenRouter
 
-Set `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`, and `OPENROUTER_MAX_COST_PER_ATTEMPT_USD` in the API environment. Set `OPENROUTER_FALLBACK_MODEL` if you have a second model. Size the maximum per-attempt reservation using the current pricing of both allowed models and their token caps. The Settings page controls daily and monthly USD limits. The worker serializes attempts, reserves budget durably before sending, records provider-reported usage, and retains the full reservation for attempts with unknown cost. Unknown cost remains visible as Unknown. Review the model and provider limits before setting the ceiling.
+Open **Settings → OpenRouter** as an administrator. Choose a compatible primary model and optional fallback from the live OpenRouter catalog. Filter by pricing and enable paid requests explicitly before selecting a paid model. Free requests have zero-price provider filters. For paid requests Kosmos reserves the per-attempt budget before contacting OpenRouter. Daily and monthly limits use UTC. Give the OpenRouter inference key a separate spending limit on OpenRouter for provider-side enforcement.
 
-Analysis starts from the incident page. Cached results key on normalized evidence, model configuration, and prompt version. Only bounded structured evidence goes to the provider, including alert IDs, source, severity, status, timestamps and counts. The provider receives no raw payloads or event text. The dashboard and ingestion keep running with AI disabled or unavailable.
+Enter an inference key through HTTPS. Kosmos verifies the key without incident evidence and protects the stored value using the persistent API key ring. The UI and API expose key status only. Protect the session-key volume and its backups separately from database backups. A lost key ring requires replacing the stored credential. Switch to **Use deployment API key** to read OPENROUTER_API_KEY from the API environment. A deployment that still manages routing through environment variables can keep OPENROUTER_MODEL, OPENROUTER_FALLBACK_MODEL, OPENROUTER_MAX_COST_PER_ATTEMPT_USD and OPERATIONS_AUTO_TRIAGE. Saving routing settings in the GUI takes precedence without an API restart.
+
+An operator can request analysis from an incident. Automatic high-priority triage is optional. GUI-managed requests ask OpenRouter to deny provider data collection, and Zero Data Retention routing is enabled by default in the GUI. Availability depends on whether a compatible endpoint meets those settings. The evidence payload is limited to alert IDs, source, severity, status, timestamps and counts. Raw payloads and event text stay in Kosmos. See [OpenRouter provider routing](https://openrouter.ai/docs/guides/routing/provider-selection).
 
 ### Operations desk
 
