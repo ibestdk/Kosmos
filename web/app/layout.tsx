@@ -6,8 +6,8 @@ import "./kosmos.css";
 import "./dashboard.css";
 
 export const metadata: Metadata = {
-  title: "Kosmos — Security and Network Operations",
-  applicationName: "Kosmos",
+  title: "KOSMOS core — Security and Network Operations",
+  applicationName: "KOSMOS core",
   description: "Security and infrastructure operations workspace",
 };
 

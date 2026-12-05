@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.6.0
+
+- Renamed the application display name to KOSMOS core and updated sign-in, setup, browser metadata and notification copy.
+- Added the product landing and searchable documentation sites with guided installation, integrations, response and upgrade material.
+- Uses the existing database schema and deployment image names.
+
 ## v0.5.1
 
 - Updated dark appearance with a near-black workspace, neutral panels and controls, and warm accents for primary actions. The Kosmos galaxy remains on sign-in and Overview.

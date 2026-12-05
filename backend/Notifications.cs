@@ -109,7 +109,7 @@ internal sealed class Notifications(IDataProtectionProvider protection, IConfigu
         var now = DateTimeOffset.UtcNow;
         if (await db.NotificationDeliveries.AnyAsync(x => x.ChannelId == id && x.Kind == "Test" && x.CreatedAt > now.AddMinutes(-1), ct))
             return Results.StatusCode(429);
-        var job = NewDelivery(id, $"test:{Guid.NewGuid()}", "Test", "Kosmos notification test", 1, null, now);
+        var job = NewDelivery(id, $"test:{Guid.NewGuid()}", "Test", "KOSMOS core notification test", 1, null, now);
         db.NotificationDeliveries.Add(job);
         Operations.Record(db, c, "Notification", id, "Test notification queued", job.Id.ToString());
         await db.SaveChangesAsync(ct);
@@ -130,7 +130,7 @@ internal sealed class Notifications(IDataProtectionProvider protection, IConfigu
             .Select(x => x.Id).ToListAsync(ct);
         var severity = new[] { "Informational", "Low", "Medium", "High", "Critical" }[alert.Severity];
         db.NotificationDeliveries.AddRange(channels.Select(id =>
-            NewDelivery(id, key, "Alerts", $"Kosmos {severity} {alert.Source.ToUpperInvariant()} alert", alert.Severity, alert.Id, DateTimeOffset.UtcNow)));
+            NewDelivery(id, key, "Alerts", $"KOSMOS core {severity} {alert.Source.ToUpperInvariant()} alert", alert.Severity, alert.Id, DateTimeOffset.UtcNow)));
     }
 
     internal static async Task QueueOperations(Store db, List<OperationsNotice> notices, CancellationToken ct)
@@ -141,7 +141,7 @@ internal sealed class Notifications(IDataProtectionProvider protection, IConfigu
         {
             var kind = notice.IncidentId.HasValue ? "Incidents" : "Health";
             db.NotificationDeliveries.AddRange(channels.Where(x => x.Events.Contains(kind)).Select(channel =>
-                NewDelivery(channel.Id, notice.Key, kind, $"Kosmos · {notice.Kind}", kind == "Incidents" ? 3 : 2, notice.IncidentId, notice.At)));
+                NewDelivery(channel.Id, notice.Key, kind, $"KOSMOS core · {notice.Kind}", kind == "Incidents" ? 3 : 2, notice.IncidentId, notice.At)));
         }
     }
 

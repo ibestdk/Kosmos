@@ -11,7 +11,7 @@ export function BootstrapForm({ onDone, onCancel }: { onDone: () => void; onCanc
   const token = useRef<HTMLInputElement>(null);
   const password = useRef<HTMLInputElement>(null);
   return <>
-    <h1>Set up Kosmos</h1>
+    <h1>Set up KOSMOS core</h1>
     <p>Create the first administrator using the one-time setup token from your installation.</p>
     <ActionForm submit="Create administrator" onSaved={onDone} onSubmit={f => {
       const setupToken = field(f, "token");

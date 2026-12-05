@@ -120,7 +120,7 @@ internal static partial class NotificationTransport
                 routing_key = destination.Secret, event_action = "trigger", dedup_key = $"kosmos:{job.ChannelId}:{job.EventKey}",
                 payload = new { summary = job.Text, source = "Kosmos", severity = job.Severity >= 4 ? "critical" :
                     job.Severity >= 3 ? "error" : job.Severity >= 2 ? "warning" : "info", timestamp = job.CreatedAt },
-                links = link is null ? Array.Empty<object>() : new object[] { new { href = link, text = "Open in Kosmos" } }
+                links = link is null ? Array.Empty<object>() : new object[] { new { href = link, text = "Open in KOSMOS core" } }
             },
             "Webhook" => new { id = job.Id, kind = job.Kind, severity = job.Severity, message = job.Text, link, occurredAt = job.CreatedAt },
             _ => new { text }
@@ -148,7 +148,7 @@ internal static partial class NotificationTransport
         using var client = new SmtpClient(config["KOSMOS_SMTP_HOST"]!, port) { EnableSsl = true, UseDefaultCredentials = false };
         if (config["KOSMOS_SMTP_USERNAME"] is { Length: > 0 } username)
             client.Credentials = new NetworkCredential(username, config["KOSMOS_SMTP_PASSWORD"]);
-        using var message = new MailMessage(config["KOSMOS_SMTP_FROM"]!, target) { Subject = $"Kosmos · {job.Kind}", Body = text };
+        using var message = new MailMessage(config["KOSMOS_SMTP_FROM"]!, target) { Subject = $"KOSMOS core · {job.Kind}", Body = text };
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(TimeSpan.FromSeconds(12));
         await client.SendMailAsync(message, deadline.Token);
