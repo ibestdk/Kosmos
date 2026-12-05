@@ -13,6 +13,17 @@ test("sign-in and operations dashboard", async ({ page }) => {
   const galaxy = await galaxyResponse;
   expect(galaxy.ok()).toBe(true);
   expect(galaxy.headers()["content-type"]).toContain("image/webp");
+  const galaxyScene = page.locator(".login-galaxy");
+  const pauseGalaxy = page.getByRole("button", { name: "Pause galaxy rotation" });
+  await expect(galaxyScene).toHaveCSS("animation-name", "galaxy-rotation");
+  await pauseGalaxy.click();
+  await expect(galaxyScene).toHaveCSS("animation-play-state", "paused");
+  await page.getByRole("button", { name: "Resume galaxy rotation" }).click();
+  await expect(galaxyScene).toHaveCSS("animation-play-state", "running");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(galaxyScene).toHaveCSS("animation-name", "none");
+  await expect(pauseGalaxy).toBeHidden();
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   const iconUrl = await page.locator('link[rel="icon"]').getAttribute("href");
   expect(iconUrl).toBeTruthy();
   const icon = await page.request.get(iconUrl!);

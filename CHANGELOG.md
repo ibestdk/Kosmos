@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.3
+
+- The galaxy on the sign-in screen slowly rotates. Pause or resume it beside the theme switch. The scene stays still when the browser requests reduced motion.
+- This patch uses the existing database schema.
+
 ## v0.2.2
 
 - Look out over a spiral galaxy from the sign-in page and the Overview header. The responsive view works in dark and light appearance.
