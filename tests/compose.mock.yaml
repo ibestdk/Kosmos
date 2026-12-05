@@ -6,11 +6,50 @@ services:
       OPENROUTER_MODEL: test/fixture
       OPENROUTER_MAX_COST_PER_ATTEMPT_USD: "0.01"
       OPENROUTER_TEST_ENDPOINT: http://mock-ai:3000/v1
+      OPERATIONS_AUTO_TRIAGE: "true"
+      OPERATIONS_INSTANCE_ID: kosmos-fixture
+      OPERATIONS_AUDIT_URL: https://forwarding-proxy/audit
+      OPERATIONS_NOTIFY_URL: https://forwarding-proxy/notify
+      OPERATIONS_AUDIT_TOKEN: forwarding-fixture-only
+      OPERATIONS_NOTIFY_TOKEN: forwarding-fixture-only
+      SSL_CERT_FILE: /forwarding-trust/root.crt
+    volumes:
+      - forwarding_trust:/forwarding-trust:ro
+    depends_on:
+      forwarding-proxy:
+        condition: service_healthy
+
+  forwarding-proxy:
+    image: caddy:2.10-alpine
+    entrypoint: ["/bin/sh", "-ec"]
+    environment:
+      FIXTURE_CADDYFILE: |
+        {
+            skip_install_trust
+            admin off
+        }
+        https://forwarding-proxy {
+            tls internal
+            reverse_proxy mock-ai:3000
+        }
+    command: ['printf "%s\n" "$$FIXTURE_CADDYFILE" >/tmp/ForwardingCaddyfile; exec caddy run --config /tmp/ForwardingCaddyfile --adapter caddyfile']
+    volumes:
+      - forwarding_trust:/forwarding-trust
+    healthcheck:
+      test: ["CMD-SHELL", "test -s /data/caddy/pki/authorities/local/root.crt && cp /data/caddy/pki/authorities/local/root.crt /forwarding-trust/root.crt && chmod 0444 /forwarding-trust/root.crt"]
+      interval: 2s
+      timeout: 2s
+      retries: 20
+    networks: [core]
     depends_on:
       mock-ai:
         condition: service_started
+
   mock-ai:
     build:
       context: ./tests
       dockerfile: mock-ai.Dockerfile
     networks: [core]
+
+volumes:
+  forwarding_trust:

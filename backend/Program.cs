@@ -74,6 +74,10 @@ builder.Services.AddHostedService<DeliveryWorker>();
 builder.Services.AddHttpClient("OpenRouter", c => c.Timeout = TimeSpan.FromSeconds(30));
 builder.Services.AddHostedService<AiWorker>();
 builder.Services.AddHostedService<RetentionWorker>();
+builder.Services.AddHttpClient("OperationsForwarding", c => c.Timeout = TimeSpan.FromSeconds(8))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
+    .RemoveAllLoggers();
+builder.Services.AddHostedService<OperationsMonitor>();
 if (IPAddress.TryParse(config["TRUSTED_PROXY"], out var proxy))
     builder.Services.Configure<ForwardedHeadersOptions>(o =>
     {

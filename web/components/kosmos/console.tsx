@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { Activity, Bell, ChevronDown, Clock3, LayoutDashboard, LogOut, Moon, Pause, Play, Plug, Search,
+import { Activity, Bell, ChevronDown, Clock3, LayoutDashboard, LogOut, Moon, RadioTower, Pause, Play, Plug, Search,
   Server, Settings, Shield, Sun, TriangleAlert } from "lucide-react";
 import { HubConnectionBuilder, LogLevel } from "@microsoft/signalr";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ApiError, request, type Query, type User } from "./api";
 import { State } from "./shared";
+import { OperationsDesk } from "./operations";
 import { Overview } from "./overview";
 import { AlertDetail, AlertList, AssetDetail, AssetList, IncidentDetail, Incidents } from "./views";
 import { Integrations, SettingsView } from "./admin";
@@ -17,6 +18,7 @@ const links = [
   { title: "NOC", view: "noc", icon: Server },
   { title: "SOC", view: "soc", icon: Shield },
   { title: "Alerts", view: "alerts", icon: Bell },
+  { title: "Operations desk", view: "operations", icon: RadioTower },
   { title: "Incidents", view: "incidents", icon: TriangleAlert },
   { title: "Integrations", view: "integrations", icon: Plug, admin: true },
   { title: "Settings", view: "settings", icon: Settings, admin: true },
@@ -140,6 +142,7 @@ export function Console() {
     case "asset": content = <AssetDetail {...props} />; break;
     case "soc": case "alerts": content = <AlertList key={view} {...props} source={view === "soc" ? "wazuh" : undefined} />; break;
     case "alert": content = <AlertDetail {...props} />; break;
+    case "operations": content = <OperationsDesk {...props} />; break;
     case "incidents": content = <Incidents {...props} />; break;
     case "incident": content = <IncidentDetail {...props} />; break;
     case "integrations": content = user.role === "Admin" ? <Integrations {...props} /> : <State error="Administrator access required." />; break;

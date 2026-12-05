@@ -1,7 +1,7 @@
 name: kosmos
 
 x-api: &api
-  image: ${KOSMOS_IMAGE_REPOSITORY:-ghcr.io/ibestdk/kosmos}-api:${KOSMOS_VERSION:-0.2.3}
+  image: ${KOSMOS_IMAGE_REPOSITORY:-ghcr.io/ibestdk/kosmos}-api:${KOSMOS_VERSION:-0.3.0}
   environment: &api-env
     ConnectionStrings__Kosmos: Host=db;Database=kosmos;Username=kosmos
     DB_PASSWORD: ${KOSMOS_DB_PASSWORD:-}
@@ -63,13 +63,21 @@ services:
       OPENROUTER_MODEL: ${OPENROUTER_MODEL:-}
       OPENROUTER_FALLBACK_MODEL: ${OPENROUTER_FALLBACK_MODEL:-}
       OPENROUTER_MAX_COST_PER_ATTEMPT_USD: ${OPENROUTER_MAX_COST_PER_ATTEMPT_USD:-}
+      OPERATIONS_AUTO_TRIAGE: ${OPERATIONS_AUTO_TRIAGE:-false}
+      OPERATIONS_INGEST_STALE_MINUTES: ${OPERATIONS_INGEST_STALE_MINUTES:-30}
+      OPERATIONS_RESTORE_INTERVAL_DAYS: ${OPERATIONS_RESTORE_INTERVAL_DAYS:-90}
+      OPERATIONS_INSTANCE_ID: ${OPERATIONS_INSTANCE_ID:-}
+      OPERATIONS_AUDIT_URL: ${OPERATIONS_AUDIT_URL:-}
+      OPERATIONS_AUDIT_TOKEN: ${OPERATIONS_AUDIT_TOKEN:-}
+      OPERATIONS_NOTIFY_URL: ${OPERATIONS_NOTIFY_URL:-}
+      OPERATIONS_NOTIFY_TOKEN: ${OPERATIONS_NOTIFY_TOKEN:-}
     volumes:
       - session_keys:/var/lib/kosmos/keys
       - geoip_data:/geoip:ro
     security_opt: [no-new-privileges:true]
 
   web:
-    image: ${KOSMOS_IMAGE_REPOSITORY:-ghcr.io/ibestdk/kosmos}-web:${KOSMOS_VERSION:-0.2.3}
+    image: ${KOSMOS_IMAGE_REPOSITORY:-ghcr.io/ibestdk/kosmos}-web:${KOSMOS_VERSION:-0.3.0}
     restart: unless-stopped
     networks: [core]
     security_opt: [no-new-privileges:true]

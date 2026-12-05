@@ -34,6 +34,11 @@ public static class AiApi
         if (!Configured(config)) return Results.Conflict(new { error = "AI is disabled. Configure OpenRouter and a model." });
         if (UpperBound(config) <= 0) return Results.Conflict(new { error = "Set the maximum per-attempt cost before enabling AI calls." });
         if (!await db.Incidents.AnyAsync(x => x.Id == id, ct)) return Results.NotFound();
+        return await Queue(id, db, config, c, ct);
+    }
+
+    internal static async Task<IResult> Queue(Guid id, Store db, IConfiguration config, HttpContext? actor, CancellationToken ct)
+    {
         var evidence = await db.IncidentAlerts.Where(x => x.IncidentId == id)
             .Join(db.Alerts, x => x.AlertId, x => x.Id, (_, a) => a).OrderByDescending(a => a.LastSeen).ThenBy(a => a.Id)
             .Take(12).Select(a => new { a.Id, a.Source, a.Severity, a.SourceStatus, a.RuleLevel, a.FirstSeen, a.LastSeen, a.Occurrences })
@@ -44,6 +49,7 @@ public static class AiApi
         var cache = Ingestion.Hash(PromptVersion + "\n" + model + "\n" + config["OPENROUTER_FALLBACK_MODEL"] + "\n" + context);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(712904014)", ct);
+        if (actor is null && await db.Analyses.AnyAsync(x => x.IncidentId == id, ct)) return Results.NoContent();
         var existing = await db.Analyses.SingleOrDefaultAsync(x => x.IncidentId == id && x.CacheKey == cache, ct);
         if (existing is { State: "Completed" or "Queued" }) return Results.Ok(new { existing.Id, existing.State });
         var run = existing ?? new Analysis { Id = Guid.NewGuid(), IncidentId = id, CacheKey = cache, Model = model, Context = context };
@@ -51,7 +57,10 @@ public static class AiApi
         run.State = "Queued";
         run.Error = null;
         run.CreatedAt = DateTimeOffset.UtcNow;
-        Operations.Record(db, c, "Incident", id, "AI analysis requested", run.Id.ToString());
+        if (actor is null)
+            db.Activities.Add(new Activity { Entity = "Incident", EntityId = id.ToString(), Actor = "system",
+                Action = "Automatic AI triage queued", Detail = run.Id.ToString() });
+        else Operations.Record(db, actor, "Incident", id, "AI analysis requested", run.Id.ToString());
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return Results.Json(new { run.Id, run.State }, statusCode: 202);
