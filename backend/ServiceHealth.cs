@@ -170,13 +170,13 @@ public static partial class Operations
 
     internal sealed record PipelineIssue(string Key, string Kind, string Message, DateTimeOffset? Since);
 
-    private static async Task<IResult> GetPipelineHealth(Store db, IConfiguration config, CancellationToken ct) =>
+    private static async Task<IResult> GetPipelineHealth(Store db, IConfiguration config, OpenRouterSettings ai, CancellationToken ct) =>
         Results.Ok(new
         {
             issues = await PipelineIssues(db, config, DateTimeOffset.UtcNow, ct),
             lastRestore = await LastRestore(db, ct),
             auditForwarding = OperationsForwarding.Enabled(config, "OPERATIONS_AUDIT"),
             notificationForwarding = OperationsForwarding.Enabled(config, "OPERATIONS_NOTIFY"),
-            autoTriage = OperationsMonitor.AutoTriage(config)
+            autoTriage = (await ai.Resolve(db, ct)).AutoTriage
         });
 }

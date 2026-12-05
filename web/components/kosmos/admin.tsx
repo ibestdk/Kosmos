@@ -1,3 +1,4 @@
+import { OpenRouterSettings } from "./openrouter";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { request, useRead, date, searchString, type Activity, type Integration, type Page } from "./api";
@@ -8,7 +9,6 @@ type Job = { id: string; integrationId: string; externalEventId: string; eventTy
 type Account = { id: string; userName: string; roles: string[] };
 type Site = { name: string; environment: string };
 type Setting = { key: string; value: string };
-type Ai = { state: string; primary?: string; fallback?: string; dailyBudget: number; monthlyBudget: number; maxPerRequest: number };
 
 export function Integrations({ query, navigate, revision }: ViewProps) {
   const data = useRead<Integration[]>("/integrations", revision);
@@ -82,8 +82,6 @@ const settingLabels = [
   ["RawRetentionDays", "Raw event retention (days)", "30"],
   ["MetricRetentionDays", "Metric retention (days)", "30"],
   ["AuditRetentionDays", "Audit retention (days)", "365"],
-  ["AiDailyBudget", "Daily AI budget (USD)", "1"],
-  ["AiMonthlyBudget", "Monthly AI budget (USD)", "10"],
 ];
 
 export function SettingsView(props: ViewProps) {
@@ -91,11 +89,11 @@ export function SettingsView(props: ViewProps) {
   const tab = query.tab || "system";
   return <><div className="page-heading"><div><h1>Settings</h1><p>Access, operations policy and audit evidence</p></div></div>
     <div className="actions" aria-label="Settings sections">
-      {[["system", "System"], ["users", "Users"], ["auth", "Login audit"], ["audit", "Activity audit"]].map(([key, label]) =>
+      {[["system", "System"], ["openrouter", "OpenRouter"], ["users", "Users"], ["auth", "Login audit"], ["audit", "Activity audit"]].map(([key, label]) =>
         <Button key={key} size="sm" variant={tab === key ? "default" : "outline"} onClick={() => navigate("settings", { tab: key })}>{label}</Button>)}
     </div>
     {tab === "auth" || tab === "audit" ? <Audit key={tab} {...props} auth={tab === "auth"} /> :
-      tab === "users" ? <Users {...props} /> : <SystemSettings />}
+      tab === "users" ? <Users {...props} /> : tab === "openrouter" ? <OpenRouterSettings /> : <SystemSettings />}
   </>;
 }
 
@@ -121,7 +119,6 @@ function Users({ query, navigate }: ViewProps) {
 function SystemSettings() {
   const sites = useRead<Site[]>("/sites");
   const settings = useRead<Setting[]>("/settings");
-  const ai = useRead<Ai>("/ai");
   const [confirm, setConfirm] = useState(false);
   return <div className="stack">
     <Panel title="Sites and environments">
@@ -131,10 +128,10 @@ function SystemSettings() {
         onSubmit={f => request("/sites", "POST", { name: field(f, "name"), environment: field(f, "environment") })}>
         <Field label="Site" name="name" required /><Field label="Environment" name="environment" required /></ActionForm>
     </Panel>
-    <Panel title="Grouping, freshness, retention and budgets">
+    <Panel title="Grouping, freshness and retention">
       {!settings.value ? <State error={settings.error} retry={settings.refresh} /> : <div className="mini-list">
         {settingLabels.map(([key, label, defaultValue]) => <div key={key}>
-          <ActionForm submit="Save" onSaved={() => { settings.refresh(); ai.refresh(); }}
+          <ActionForm submit="Save" onSaved={settings.refresh}
             onSubmit={f => request("/settings", "POST", { key, value: Number(field(f, "value")) })}>
             <label className="field"><span>{label}</span><input className="setting-input" type="number" name="value" step="any"
               defaultValue={settings.value?.find(s => s.key === key)?.value || defaultValue} required /></label>
@@ -147,11 +144,6 @@ function SystemSettings() {
       })}><Choice label="Source" name="source" options={["zabbix", "wazuh"]} /><Field label="Original severity" name="original" required />
         <Choice label="Normalized severity" name="value" options={[["0", "Informational"], ["1", "Low"], ["2", "Medium"], ["3", "High"], ["4", "Critical"]]} /></ActionForm>
       <div className="mini-list">{settings.value?.filter(x => x.key.startsWith("Severity:")).map(x => <div key={x.key}>{x.key}<span>{x.value}</span></div>)}</div>
-    </Panel>
-    <Panel title="OpenRouter">
-      {ai.value ? <Fields entries={[["Status", ai.value.state], ["Primary model", ai.value.primary || "—"], ["Fallback model", ai.value.fallback || "—"],
-        ["Reserved per attempt", ai.value.maxPerRequest > 0 ? "$" + ai.value.maxPerRequest : "Unset"], ["Daily budget", "$" + ai.value.dailyBudget],
-        ["Monthly budget", "$" + ai.value.monthlyBudget]]} /> : <State error={ai.error} retry={ai.refresh} />}
     </Panel>
     <Panel title="Demo data"><p className="description">Reset removes demo sites, integrations, assets, alerts and incidents.</p>
       {!confirm ? <Button variant="outline" onClick={() => setConfirm(true)}>Reset demo data</Button> :
