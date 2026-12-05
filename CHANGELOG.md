@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.6.1
+
+- Moved landing page and public documentation source to the private KosmosCore-Web repository, with an independent build and release workflow.
+- The application continues to publish its Docker deployment and operator runbooks from this repository.
+
 ## v0.6.0
 
 - Renamed the application display name to KOSMOS core and updated sign-in, setup, browser metadata and notification copy.
