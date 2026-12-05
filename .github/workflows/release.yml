@@ -74,7 +74,7 @@ jobs:
           awk -v heading="## $TAG" '$0==heading {on=1; next} on && /^## / {exit} on {print}' CHANGELOG.md > "$RUNNER_TEMP/patch.md"
           grep -q '[[:graph:]]' "$RUNNER_TEMP/patch.md"
           printf 'IMAGE=ghcr.io/%s\n' "${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
-      - name: Sign in to the private registry
+      - name: Sign in to GitHub Container Registry
         shell: bash
         run: printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
       - name: Publish verified versioned images
@@ -83,6 +83,8 @@ jobs:
           set -euo pipefail
           released=false
           if gh release view "$TAG" >/dev/null 2>&1; then released=true; fi
+          license_labels=()
+          if [[ -f LICENSE ]]; then license_labels=(--label "org.opencontainers.image.licenses=MIT"); fi
           for part in api web; do
             path="$part"
             if [[ "$part" == api ]]; then path=backend; fi
@@ -104,6 +106,7 @@ jobs:
               --build-arg "VERSION=$VERSION" \
               --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
               --label "org.opencontainers.image.version=$VERSION" \
+              "${license_labels[@]}" \
               --label "org.opencontainers.image.revision=$COMMIT" -t "$image" "$path"
             for attempt in 1 2 3; do
               if docker push "$image"; then break; fi
@@ -117,12 +120,21 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          tar -czf "kosmos-$VERSION-deploy.tar.gz" compose.yaml .env.example README.md CHANGELOG.md VERSION ops docs contracts examples scripts
+          bundle=(compose.yaml .env.example README.md CHANGELOG.md VERSION ops docs contracts examples scripts)
+          for notice in LICENSE THIRD_PARTY_NOTICES.md; do
+            if [[ -f "$notice" ]]; then bundle+=("$notice"); fi
+          done
+          tar -czf "kosmos-$VERSION-deploy.tar.gz" "${bundle[@]}"
+          cp .env.example kosmos.env.example
+          assets=("kosmos-$VERSION-deploy.tar.gz" compose.yaml kosmos.env.example)
           if gh release view "$TAG" >/dev/null 2>&1; then
-            if ! gh release view "$TAG" --json assets --jq '.assets[].name' | grep -Fxq "kosmos-$VERSION-deploy.tar.gz"; then
-              gh release upload "$TAG" "kosmos-$VERSION-deploy.tar.gz"
-            fi
+            uploaded="$(gh release view "$TAG" --json assets --jq '.assets[].name')"
+            for asset in "${assets[@]}"; do
+              if ! grep -Fxq "$asset" <<<"$uploaded"; then
+                gh release upload "$TAG" "$asset"
+              fi
+            done
           else
             gh release create "$TAG" --verify-tag --title "KOSMOS core $VERSION" --latest="$LATEST" \
-              --notes-file "$RUNNER_TEMP/patch.md" "kosmos-$VERSION-deploy.tar.gz"
+              --notes-file "$RUNNER_TEMP/patch.md" "${assets[@]}"
           fi
