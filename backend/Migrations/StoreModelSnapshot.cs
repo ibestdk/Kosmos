@@ -216,6 +216,8 @@ namespace Kosmos.Api.Migrations
 
                     b.HasIndex("Source", "LastSeen");
 
+                    b.HasIndex("AssetId", "Source", "LastSeen");
+
                     b.HasIndex("IdentityId", "GroupKey", "LastSeen");
 
                     b.HasIndex("SourceStatus", "Severity", "LastSeen");
@@ -343,6 +345,19 @@ namespace Kosmos.Api.Migrations
                     b.ToTable("Identities");
                 });
 
+            modelBuilder.Entity("Kosmos.AuditReceipt", b =>
+                {
+                    b.Property<long>("ActivityId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("ActivityId");
+
+                    b.ToTable("AuditReceipts");
+                });
+
             modelBuilder.Entity("Kosmos.DashboardPreference", b =>
                 {
                     b.Property<string>("UserId")
@@ -413,11 +428,48 @@ namespace Kosmos.Api.Migrations
                     b.ToTable("Deliveries");
                 });
 
+            modelBuilder.Entity("Kosmos.DutyHour", b =>
+                {
+                    b.Property<int>("Hour")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("EscalateAfter")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Escalation")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Primary")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Hour");
+
+                    b.ToTable("DutyHours");
+                });
+
             modelBuilder.Entity("Kosmos.Incident", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("AcknowledgedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("AcknowledgedBy")
+                        .HasColumnType("text");
+
+                    b.Property<string>("AnalysisDecision")
+                        .HasColumnType("text");
+
+                    b.Property<string>("AnalysisReviewedBy")
+                        .HasColumnType("text");
+
+                    b.PrimitiveCollection<string[]>("Checklist")
+                        .IsRequired()
+                        .HasColumnType("text[]");
 
                     b.Property<DateTimeOffset?>("ClosedAt")
                         .HasColumnType("timestamp with time zone");
@@ -426,6 +478,15 @@ namespace Kosmos.Api.Migrations
                         .HasColumnType("boolean");
 
                     b.Property<string>("Description")
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset?>("DutyDueAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("DutyEscalatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DutyEscalation")
                         .HasColumnType("text");
 
                     b.Property<DateTimeOffset>("OpenedAt")
@@ -439,6 +500,9 @@ namespace Kosmos.Api.Migrations
 
                     b.Property<string>("Resolution")
                         .HasColumnType("text");
+
+                    b.Property<Guid?>("ReviewedAnalysisId")
+                        .HasColumnType("uuid");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -546,6 +610,104 @@ namespace Kosmos.Api.Migrations
                     b.HasIndex("AssetId", "OccurredAt");
 
                     b.ToTable("Metrics");
+                });
+
+            modelBuilder.Entity("Kosmos.MonitoredService", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Site")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<decimal>("Target")
+                        .HasColumnType("numeric");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Site", "Name")
+                        .IsUnique();
+
+                    b.ToTable("MonitoredServices");
+                });
+
+            modelBuilder.Entity("Kosmos.OperationsNotice", b =>
+                {
+                    b.Property<string>("Key")
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("ForwardedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("IncidentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Recipient")
+                        .HasColumnType("text");
+
+                    b.HasKey("Key");
+
+                    b.HasIndex("At");
+
+                    b.HasIndex("IncidentId");
+
+                    b.HasIndex("ForwardedAt", "At");
+
+                    b.ToTable("OperationsNotices");
+                });
+
+            modelBuilder.Entity("Kosmos.ServiceDependency", b =>
+                {
+                    b.Property<Guid>("ServiceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AssetId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("ServiceId", "AssetId");
+
+                    b.HasIndex("AssetId");
+
+                    b.ToTable("ServiceDependencies");
+                });
+
+            modelBuilder.Entity("Kosmos.ServiceMinute", b =>
+                {
+                    b.Property<Guid>("ServiceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("ServiceId", "At");
+
+                    b.HasIndex("At");
+
+                    b.ToTable("ServiceMinutes");
                 });
 
             modelBuilder.Entity("Kosmos.Setting", b =>
@@ -812,6 +974,15 @@ namespace Kosmos.Api.Migrations
                     b.ToTable("AspNetUserTokens", (string)null);
                 });
 
+            modelBuilder.Entity("Kosmos.AuditReceipt", b =>
+                {
+                    b.HasOne("Kosmos.Activity", null)
+                        .WithOne()
+                        .HasForeignKey("Kosmos.AuditReceipt", "ActivityId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Kosmos.DashboardPreference", b =>
                 {
                     b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser", null)
@@ -832,6 +1003,46 @@ namespace Kosmos.Api.Migrations
                     b.HasOne("Kosmos.Incident", null)
                         .WithMany()
                         .HasForeignKey("IncidentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Kosmos.MonitoredService", b =>
+                {
+                    b.HasOne("Kosmos.Site", null)
+                        .WithMany()
+                        .HasForeignKey("Site")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Kosmos.OperationsNotice", b =>
+                {
+                    b.HasOne("Kosmos.Incident", null)
+                        .WithMany()
+                        .HasForeignKey("IncidentId");
+                });
+
+            modelBuilder.Entity("Kosmos.ServiceDependency", b =>
+                {
+                    b.HasOne("Kosmos.Asset", null)
+                        .WithMany()
+                        .HasForeignKey("AssetId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Kosmos.MonitoredService", null)
+                        .WithMany()
+                        .HasForeignKey("ServiceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Kosmos.ServiceMinute", b =>
+                {
+                    b.HasOne("Kosmos.MonitoredService", null)
+                        .WithMany()
+                        .HasForeignKey("ServiceId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

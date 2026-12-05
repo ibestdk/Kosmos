@@ -4,13 +4,16 @@ import { request, useRead, searchString, date, levels, teamStates, incidentState
   type User, type Alert, type Asset, type Incident, type Metrics, type Activity, type Page } from "./api";
 import { ActionForm, Back, Choice, Field, Fields, Paging, Panel, Pill, State, Timeline, field, optional } from "./shared";
 
+import { IncidentServices, IncidentWorkflow, type AffectedService } from "./operations";
+
 export type ViewProps = { query: Query; navigate: Navigate; revision: number; user: User };
 type AlertResponse = { alert: Alert; asset?: Asset; activity: Activity[]; incidents: Incident[];
   deliveries: { id: string; occurredAt: string; receivedAt: string; eventType: string; rawPayload?: unknown }[] };
 type AssetResponse = { asset: Asset; status: string; identities: { id: string; source: string; instance: string; externalId: string }[];
   alerts: Alert[]; incidents: Incident[]; metrics: Metrics[] };
 type IncidentResponse = { incident: Incident; alerts: Alert[]; assets: Asset[]; activity: Activity[];
-  analysis?: { state: string; error?: string; model: string; result?: string } };
+  services: AffectedService[]; checklistSteps: string[];
+  analysis?: { id: string; state: string; error?: string; model: string; result?: string } };
 
 function Filters({ query, onApply, children }: { query: Query; onApply: (query: Query) => void; children: ReactNode }) {
   function submit(e: FormEvent<HTMLFormElement>) {
@@ -177,7 +180,9 @@ export function AssetDetail({ query, navigate, revision, user }: ViewProps) {
 
 export function Incidents({ query, navigate, revision }: ViewProps) {
   const { value, error, refresh } = useRead<Page<Incident>>("/incidents?" + searchString(query), revision);
-  return <><Heading title="Incidents" description="Track investigation, ownership, and resolution" />
+  return <><Heading title="Incidents" description="Track investigation, ownership, and resolution">
+      <Button variant="outline" onClick={() => navigate("operations", { tab: "Triage" })}>Open triage</Button>
+    </Heading>
     <Filters query={query} onApply={q => navigate("incidents", q)}><Field label="Search" name="q" value={query.q} />
       <Choice label="Status" name="status" options={incidentStates} value={query.status} optional="All statuses" /></Filters>
     <Panel title="Incident queue">
@@ -195,7 +200,7 @@ export function IncidentDetail({ query, navigate, revision, user }: ViewProps) {
   const { value, error, refresh } = useRead<IncidentResponse>("/incidents/" + id, revision);
   const ai = useRead<{ state: string; primary?: string; maxPerRequest: number }>("/ai");
   if (!value) return <State error={error} retry={refresh} />;
-  const { incident, alerts, assets, activity, analysis } = value;
+  const { incident, alerts, assets, activity, analysis, services, checklistSteps } = value;
   const canEdit = user.role !== "Viewer";
   return <><Back onClick={() => navigate("incidents")}>Back to incidents</Back>
     <Heading title={incident.title} description={"Opened " + date(incident.openedAt)}><Pill>{incident.status}</Pill></Heading>
@@ -209,9 +214,17 @@ export function IncidentDetail({ query, navigate, revision, user }: ViewProps) {
           alertIds: field(f, "alerts").split(/[\s,]+/).filter(Boolean),
         })}><Field label="Alert IDs (comma-separated)" name="alerts" required /></ActionForm>}</Panel>
       <Panel title="Affected assets">{assets.length ? <div className="mini-list">{assets.map(x => <button key={x.id} onClick={() => navigate("asset", { id: x.id })}>{x.name}</button>)}</div> : <State>No affected assets.</State>}</Panel>
+      <IncidentServices services={services ?? []} navigate={navigate} />
       <Panel title="AI analysis" action={analysis && <Pill>{analysis.state}</Pill>}>
         {analysis?.error && <State error={analysis.error} />}
-        {analysis?.result && <AnalysisResult result={analysis.result} />}
+        {analysis?.result && <AnalysisResult result={analysis.result} navigate={navigate} />}
+        {analysis?.state === "Completed" && <>
+          {incident.reviewedAnalysisId === analysis.id && <p>{incident.analysisDecision} by {incident.analysisReviewedBy}</p>}
+          {canEdit && <div className="actions">{["Approved", "Rejected"].map(decision =>
+            <ActionForm key={decision} submit={decision === "Approved" ? "Approve recommendations" : "Reject recommendations"} onSaved={refresh}
+              onSubmit={() => request("/incidents/" + id + "/analysis-review", "POST", { analysisId: analysis.id, decision })} />)}
+          </div>}
+        </>}
         {ai.value?.state === "Disabled" && <State>OpenRouter is disabled.</State>}
         {ai.value?.state === "Configured" && ai.value.maxPerRequest <= 0 && <State>Configure the per-attempt budget before requesting analysis.</State>}
         {ai.error && <State error={ai.error} retry={ai.refresh} />}
@@ -219,6 +232,7 @@ export function IncidentDetail({ query, navigate, revision, user }: ViewProps) {
           <ActionForm submit="Request analysis" onSaved={refresh} onSubmit={() => request("/incidents/" + id + "/analysis", "POST")} />}
       </Panel>
     </div><div className="stack">
+      <IncidentWorkflow incident={incident} steps={checklistSteps ?? []} canEdit={canEdit} refresh={refresh} />
       {canEdit && <Panel title="Investigation">
         <ActionForm key={incident.status + incident.owner} submit="Save changes" onSaved={refresh} onSubmit={f => request("/incidents/" + id, "POST", {
           status: field(f, "status"), owner: optional(f, "owner"), clearOwner: !field(f, "owner"),
@@ -233,13 +247,15 @@ export function IncidentDetail({ query, navigate, revision, user }: ViewProps) {
     </div></div></>;
 }
 
-function AnalysisResult({ result }: { result: string }) {
+function AnalysisResult({ result, navigate }: { result: string; navigate: Navigate }) {
   const parsed = JSON.parse(result) as { summary: string; impact: string; observedFacts: string[]; hypotheses: string[];
     recommendedChecks: string[]; alertIds: string[] };
   return <div className="stack" lang="th">
     <p>{parsed.summary}</p><p>{parsed.impact}</p>
     <Fields entries={[["Observed facts", parsed.observedFacts.join("\n")], ["Hypotheses", parsed.hypotheses.join("\n")],
-      ["Recommended checks", parsed.recommendedChecks.join("\n")], ["Evidence alert IDs", parsed.alertIds.join(", ")]]} />
+      ["Recommended checks", parsed.recommendedChecks.join("\n")]]} />
+    {parsed.alertIds.length > 0 && <div className="mini-list" aria-label="Evidence alerts">{parsed.alertIds.map(id =>
+      <button key={id} className="link-button" onClick={() => navigate("alert", { id })}>Evidence · {id}</button>)}</div>}
   </div>;
 }
 

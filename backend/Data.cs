@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Kosmos;
 
-public sealed class Store(DbContextOptions<Store> options) : IdentityDbContext<IdentityUser>(options)
+public sealed partial class Store(DbContextOptions<Store> options) : IdentityDbContext<IdentityUser>(options)
 {
     public DbSet<Site> Sites => Set<Site>();
     public DbSet<Integration> Integrations => Set<Integration>();
@@ -24,6 +24,7 @@ public sealed class Store(DbContextOptions<Store> options) : IdentityDbContext<I
     protected override void OnModelCreating(ModelBuilder b)
     {
         base.OnModelCreating(b);
+        ConfigureOperations(b);
         b.Entity<Site>().HasKey(x => x.Name);
         b.Entity<Integration>().HasIndex(x => x.KeyHash).IsUnique();
         b.Entity<Delivery>().HasIndex(x => new { x.IntegrationId, x.ExternalEventId, x.EventType }).IsUnique();
@@ -166,6 +167,15 @@ public sealed class Incident
     public bool Demo { get; set; }
     public DateTimeOffset OpenedAt { get; set; }
     public DateTimeOffset? ClosedAt { get; set; }
+    public DateTimeOffset? DutyDueAt { get; set; }
+    public DateTimeOffset? DutyEscalatedAt { get; set; }
+    public string? DutyEscalation { get; set; }
+    public DateTimeOffset? AcknowledgedAt { get; set; }
+    public string? AcknowledgedBy { get; set; }
+    public string[] Checklist { get; set; } = [];
+    public Guid? ReviewedAnalysisId { get; set; }
+    public string? AnalysisDecision { get; set; }
+    public string? AnalysisReviewedBy { get; set; }
 }
 
 public sealed class IncidentAlert

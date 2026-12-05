@@ -56,7 +56,9 @@ export type Metrics = { occurredAt: string; cpu?: number | null; ram?: number | 
 export type Asset = { id: string; name: string; site: string; environment: string; group?: string; tags: string[];
   status: string; statusAt?: string; lastSeen: string; demo: boolean; metrics?: Metrics };
 export type Incident = { id: string; title: string; description?: string; status: string; priority: number;
-  owner?: string; resolution?: string; openedAt: string; closedAt?: string; demo: boolean };
+  owner?: string; resolution?: string; openedAt: string; closedAt?: string; demo: boolean;
+  acknowledgedAt?: string; acknowledgedBy?: string; checklist?: string[]; reviewedAnalysisId?: string;
+  analysisDecision?: "Approved" | "Rejected"; analysisReviewedBy?: string };
 export type Activity = { id: number; at: string; action: string; actor: string; detail?: string; entity?: string; entityId?: string;
   ipAddress?: string; userAgent?: string; outcome?: string; authenticationMethod?: string; country?: string; region?: string;
   city?: string; deviceName?: string; deviceSource?: string; platform?: string; asn?: number; network?: string;

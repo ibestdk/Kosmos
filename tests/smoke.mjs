@@ -135,23 +135,68 @@ await viewer.request("/alerts/edit", { method: "POST", body: { ids: [zabbix.id],
 await operator.request("/alerts/edit", { method: "POST", body: { ids: [zabbix.id], status: "Acknowledged", owner: "operator-" + suffix,
   comment: "Investigation recorded" }, expected: 204 });
 assert((await viewer.request("/alerts/" + zabbix.id)).activity.some(x => x.action === "Owner changed"));
-const incident = await operator.request("/incidents", { method: "POST", body: { title: "Verification incident " + suffix,
-  priority: 3, alertIds: [zabbix.id, wazuh.id] }, expected: 201 });
+const correlation = { zabbixId: zabbix.id, wazuhId: wazuh.id };
+await operator.request("/operations/correlations", { method: "POST", body: correlation, expected: 409 });
+const sourceIdentity = (await client.request("/assets/" + wazuh.assetId)).identities[0];
+const serviceInput = { name: "Verification service " + suffix, site, target: 99.9, assetIds: [wazuh.assetId] };
+await viewer.request("/operations/services", { method: "POST", body: serviceInput, expected: 403 });
+const service = await client.request("/operations/services", { method: "POST", body: serviceInput });
+await client.request("/identities/" + sourceIdentity.id + "/link", { method: "POST", body: { targetAssetId: zabbix.assetId }, expected: 204 });
+assert((await viewer.request("/operations/correlations")).some(x => x.id === zabbix.id && x.wazuhId === wazuh.id));
+await viewer.request("/operations/correlations", { method: "POST", body: correlation, expected: 403 });
+const duty = { fromUtc: 0, untilUtc: 0, primary: "operator-" + suffix, escalation: user, escalateAfter: 1 };
+await operator.request("/operations/duty", { method: "PUT", body: duty, expected: 403 });
+await client.request("/operations/duty", { method: "PUT", body: duty, expected: 204 });
+assert.equal((await operator.request("/operations/duty")).length, 24);
+const incident = await operator.request("/operations/correlations", { method: "POST", body: correlation, expected: 201 });
+await operator.request("/operations/correlations", { method: "POST", body: correlation, expected: 409 });
+assert((await viewer.request("/operations/correlations")).every(x => x.wazuhId !== wazuh.id));
+await eventually(async () => (await operator.request("/operations/notices")).some(x => x.incidentId === incident.id), 40_000);
+if (process.env.KOSMOS_COMPOSE_PROJECT) {
+  const expire = `UPDATE "Incidents" SET "DutyDueAt" = CURRENT_TIMESTAMP - INTERVAL '1 minute' WHERE "Id" = '${incident.id}';`;
+  execFileSync("docker", ["compose", "-p", process.env.KOSMOS_COMPOSE_PROJECT,
+    "exec", "-T", "db", "psql", "-U", "kosmos", "-d", "kosmos", "-v", "ON_ERROR_STOP=1", "-c", expire], { stdio: "inherit" });
+  await eventually(async () => (await client.request("/operations/notices"))
+    .some(x => x.incidentId === incident.id && x.kind === "Incident acknowledgement overdue" && x.recipient === user), 40_000);
+}
+await viewer.request("/operations/health", { expected: 403 });
+await client.request("/operations/restore-drills", { method: "POST", body: { reference: "CI restore evidence" }, expected: 204 });
+assert((await operator.request("/operations/health")).lastRestore);
+const workflow = "/incidents/" + incident.id + "/workflow";
+await viewer.request(workflow, { method: "POST", body: { acknowledge: true }, expected: 403 });
+await operator.request(workflow, { method: "POST", body: { acknowledge: true, checklist: ["Triage evidence"] }, expected: 204 });
+const status = await eventually(async () => {
+  const listed = (await viewer.request("/operations/services")).find(x => x.service.id === service.id);
+  return listed?.service.status === "Healthy" ? listed : null;
+}, 80_000);
+assert(status.dependencies.some(x => x.id === zabbix.assetId));
+console.log("PASS correlation validation and deduplication, on-call routing, escalation, restore evidence and service sampling");
+if (process.env.KOSMOS_MOCK_AUTO_TRIAGE === "1") {
+  await eventually(async () => (await viewer.request("/incidents/" + incident.id)).analysis?.state === "Completed", 40_000);
+  assert((await viewer.request("/incidents/" + incident.id)).activity.some(x => x.action === "Automatic AI triage queued"));
+}
 await operator.request("/incidents/" + incident.id, { method: "POST", body: { status: "Resolved", resolution: "Verified outcome",
   comment: "Evidence reviewed" }, expected: 204 });
 const incidentDetail = await viewer.request("/incidents/" + incident.id);
 assert.equal(incidentDetail.alerts.length, 2);
+assert(incidentDetail.incident.acknowledgedAt && incidentDetail.incident.checklist.includes("Triage evidence"));
+assert(incidentDetail.services.some(x => x.id === service.id));
 assert(incidentDetail.incident.closedAt && incidentDetail.activity.some(x => x.action === "Resolution updated"));
 
 const ai = await client.request("/ai");
 const analysisPath = "/incidents/" + incident.id + "/analysis";
 if (process.env.KOSMOS_MOCK_AI === "1") {
-  await operator.request(analysisPath, { method: "POST", expected: 202 });
+  if (process.env.KOSMOS_MOCK_AUTO_TRIAGE !== "1") await operator.request(analysisPath, { method: "POST", expected: 202 });
   const result = await eventually(async () => {
     const { analysis } = await viewer.request("/incidents/" + incident.id);
     return analysis?.state === "Completed" ? analysis : null;
   });
   assert(JSON.parse(result.result).alertIds.length);
+  await viewer.request("/incidents/" + incident.id + "/analysis-review",
+    { method: "POST", body: { analysisId: result.id, decision: "Approved" }, expected: 403 });
+  await operator.request("/incidents/" + incident.id + "/analysis-review",
+    { method: "POST", body: { analysisId: result.id, decision: "Approved" }, expected: 204 });
+  assert.equal((await viewer.request("/incidents/" + incident.id)).incident.analysisDecision, "Approved");
   const cached = await operator.request(analysisPath, { method: "POST" });
   assert.equal(cached.state, "Completed");
   await client.request("/settings", { method: "POST", body: { key: "AiDailyBudget", value: 0 }, expected: 204 });

@@ -23,7 +23,7 @@ const env = { ...process.env, ALLOW_INSECURE_HTTP: oidc ? "false" : "true", KOSM
   KOSMOS_DB_PASSWORD: randomBytes(32).toString("hex"), KOSMOS_APP_DB_PASSWORD: randomBytes(32).toString("hex"), COMPOSE_FILE: files,
   KOSMOS_VERSION: version, KOSMOS_IMAGE_REPOSITORY: testImagePrefix, ADMIN_USERNAME: "test-admin", ADMIN_PASSWORD: password,
   KOSMOS_ADMIN_USERNAME: "test-admin", KOSMOS_ADMIN_PASSWORD: password, KOSMOS_URL: origin, KOSMOS_COMPOSE_PROJECT: project,
-  KOSMOS_EXPECT_UPGRADE: "1", KOSMOS_MOCK_AI: mock ? "1" : "0",
+  KOSMOS_EXPECT_UPGRADE: "1", KOSMOS_MOCK_AI: mock ? "1" : "0", KOSMOS_MOCK_AUTO_TRIAGE: mock ? "1" : "0",
   OPENROUTER_API_KEY: "", OPENROUTER_MODEL: "", AUTHENTIK_AUTHORITY: "", DISABLE_LOCAL_LOGIN: "false",
 };
 const run = (exe, args, input) => execFileSync(exe, args, { env, input, stdio: [input === undefined ? "ignore" : "pipe", "inherit", "inherit"] });
@@ -71,6 +71,21 @@ try {
   $verify$;`;
   compose("exec", "-T", "db", "psql", "-U", "kosmos", "-d", "kosmos", "-v", "ON_ERROR_STOP=1", "-c", grants);
   console.log("PASS least-privilege PostgreSQL role");
+  if (mock) {
+    compose("exec", "-T", "db", "psql", "-U", "kosmos", "-d", "kosmos", "-v", "ON_ERROR_STOP=1", "-c",
+      `DO $forwarded$ BEGIN
+        IF NOT EXISTS (SELECT 1 FROM "AuditReceipts") OR NOT EXISTS
+          (SELECT 1 FROM "OperationsNotices" WHERE "ForwardedAt" IS NOT NULL AND "Kind" = 'Incident awaiting acknowledgement')
+        THEN RAISE EXCEPTION 'HTTPS forwarding did not record successful delivery'; END IF;
+      END $forwarded$;`);
+    console.log("PASS HTTPS audit and notification delivery");
+  }
+  if (process.argv.includes("--browser")) {
+    compose("exec", "-T", "db", "pg_dump", "-U", "kosmos", "-d", "kosmos", "-Fc", "-f", "/tmp/kosmos-test.dump");
+    const dump = "artifacts/" + project + ".dump";
+    compose("cp", "db:/tmp/kosmos-test.dump", dump);
+    run(process.execPath, ["scripts/verify-restore.mjs", dump]);
+  }
   if (oidc || process.argv.includes("--browser"))
     run(process.execPath, ["web/node_modules/@playwright/test/cli.js", "test",
       oidc ? "web/tests/oidc.spec.ts" : "web/tests/ui.spec.ts", "--output", "artifacts/playwright"]);

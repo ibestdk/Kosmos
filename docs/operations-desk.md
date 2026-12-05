@@ -1,0 +1,35 @@
+# Operations desk
+
+## Triage and on-call routing
+
+Triage suggests Zabbix and Wazuh alerts seen within 30 minutes on the same registered asset. The list considers the last 24 hours, excludes suppressed or already linked alerts, and shows up to 50 pairs. Identical hostnames at separate sites are independent. When sources create separate identities for one host, link the identities in the asset detail as an administrator. An Operator confirms the pair to create an incident. Temporal proximity is a lead for investigation; use the source events to establish cause.
+
+An administrator sets recurring UTC coverage by the hour. The start is inclusive and the end is exclusive. Equal times cover all 24 hours. A shift requires different primary and escalation accounts with Operator or Admin access. Replacing a time range overrides existing slots. High and critical incidents are routed when a shift is active. A preassigned owner takes precedence. If the incident is unacknowledged when the configured timer expires, the escalation contact receives a notice. The times and contacts attached to already routed incidents are kept when the coverage schedule changes. Operators acknowledge explicitly and work through the response checklist on the incident page.
+
+In-app notices are available without an external service. Configure `OPERATIONS_INSTANCE_ID`, `OPERATIONS_NOTIFY_URL`, and `OPERATIONS_NOTIFY_TOKEN` to route notifications through a trusted HTTPS collector such as a private n8n workflow. The webhook receives `{ instance, notices }` and each item includes `key`, `kind`, `message`, `recipient`, `incidentId`, and `at`. Route notices with a recipient to the named duty account and shared health notices to the operations channel. Accept a batch with a 2xx response only after storing or enqueueing it durably. Deduplicate by `instance + key`, and limit membership of the destination to the appropriate personnel. Unsent retained notices can be delivered when the integration is enabled.
+
+## Service dependencies and availability
+
+An administrator registers a service and selects required assets at one site. Send regular `heartbeat` events with Healthy, Problem, or Unknown per monitored asset. A minute is Problem if a required dependency has a fresh Problem status, Healthy if every dependency has a fresh Healthy status, and Unknown otherwise. The StaleMinutes setting controls freshness. Availability divides healthy minutes by known minutes. Unknown and uncollected minutes reduce coverage and are visible alongside availability. This estimates dependency health and should be paired with an end-to-end heartbeat for user-facing service checks.
+
+The desk shows the trailing 30-day availability percentage, coverage, and error budget consumption over one hour and six hours. Sustained burn at 6× across both windows requires at least 80% of their minutes to be known. A missed trailing target requires at least 60 elapsed minutes and 80% coverage. Samples start when monitoring is configured. Changing the dependency list restarts sampling history. Incidents list the services whose registered dependencies are affected.
+
+## AI triage
+
+Configure OpenRouter and approve the existing bounded evidence policy before setting `OPERATIONS_AUTO_TRIAGE=true`. The worker queues one analysis for each high or critical real incident opened within the previous 24 hours while it remains open. It reuses the existing budgets, provider validation and redaction boundaries. An Operator can open the evidence alerts from the result and approve or reject the current analysis recommendations. This creates an audit entry; execution and recovery remain part of the incident workflow.
+
+## Pipeline and audit
+
+Send periodic heartbeats from Zabbix and Wazuh for continuous ingestion coverage. `OPERATIONS_INGEST_STALE_MINUTES` defaults to 30. Integrations without recent deliveries, failed deliveries or an old queue, forwarding lag, and overdue restore drills appear under Pipeline health. Active issues produce an in-app notice at most once per UTC day per condition. Keep an external monitor on Kosmos's `/health/ready` endpoint to detect a complete outage.
+
+Use a stable, unique `OPERATIONS_INSTANCE_ID`, `OPERATIONS_AUDIT_URL`, and `OPERATIONS_AUDIT_TOKEN` for an independently controlled HTTPS audit collector with standard certificate validation. It receives `{ instance, records }` with existing Activity records, including authentication metadata. Authorize access and retention for those fields before enabling forwarding. Return 2xx only after durable receipt and deduplicate by `instance + record.id`. Kosmos retries records without receipts, including retained history on first activation. Local audit records remain subject to configured retention. Use the Docker log driver or an off-host log shipper for structured API request and gateway logs, which use a separate stream.
+
+## Restore verification
+
+Use the backup procedure in the [operator runbook](operations.md). Schedule the following command with the deployment's job runner against a custom-format dump. It creates an isolated disposable PostgreSQL 17 container without network access or published ports and checks that the restored schema and core records are readable.
+
+```bash
+node scripts/verify-restore.mjs /backups/kosmos.dump
+```
+
+After a successful check, an administrator records the evidence in Pipeline health. To record automatically, set `KOSMOS_URL`, `KOSMOS_ADMIN_USERNAME`, and `KOSMOS_ADMIN_PASSWORD` from a protected secret source and pass `--record "backup-archive-reference"`. The scheduling and credentials belong to the deployment. `OPERATIONS_RESTORE_INTERVAL_DAYS` defaults to 90.

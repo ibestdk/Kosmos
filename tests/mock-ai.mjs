@@ -6,6 +6,17 @@ createServer(async (request, response) => {
     const texts = [];
     for await (const part of request) texts.push(part);
     const input = JSON.parse(Buffer.concat(texts).toString());
+    if (request.url === "/audit" || request.url === "/notify") {
+      const audit = request.url === "/audit";
+      const rows = audit ? input.records : input.notices;
+      const valid = request.headers.authorization === "Bearer forwarding-fixture-only" &&
+        input.instance === "kosmos-fixture" && Array.isArray(rows) && rows.length > 0 &&
+        rows.every(row => audit ? Number.isInteger(row.id) && typeof row.action === "string" :
+          typeof row.key === "string" && typeof row.kind === "string");
+      response.statusCode = valid ? 204 : 400;
+      response.end();
+      return;
+    }
     const evidence = JSON.parse(input.messages[1].content);
     calls++;
     if (calls !== 2) {

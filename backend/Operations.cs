@@ -17,6 +17,7 @@ public static partial class Operations
     public static void Map(WebApplication app)
     {
         var api = app.MapGroup("/api/v1").RequireAuthorization();
+        MapDesk(api);
         api.MapGet("/overview", Overview);
         Dashboard.Map(api);
         api.MapGet("/alerts", Alerts);
@@ -195,6 +196,12 @@ public static partial class Operations
         await db.Alerts.Where(x => x.IdentityId == id).ExecuteUpdateAsync(s => s.SetProperty(x => x.AssetId, target.Id), ct);
         if (onlyIdentity)
         {
+            await db.Database.ExecuteSqlRawAsync(MonitorLock, ct);
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO "ServiceDependencies" ("ServiceId","AssetId")
+                SELECT "ServiceId", {target.Id} FROM "ServiceDependencies" WHERE "AssetId" = {origin.Id}
+                ON CONFLICT ("ServiceId","AssetId") DO NOTHING
+                """, ct);
             await db.Metrics.Where(x => x.AssetId == origin.Id).ExecuteUpdateAsync(s => s.SetProperty(x => x.AssetId, target.Id), ct);
             await db.Deliveries.Where(x => x.AssetId == origin.Id).ExecuteUpdateAsync(s => s.SetProperty(x => x.AssetId, target.Id), ct);
             if (target.StatusAt is null || origin.StatusAt > target.StatusAt) { target.Status = origin.Status; target.StatusAt = origin.StatusAt; }
@@ -220,6 +227,8 @@ public static partial class Operations
         if (!Ingestion.Required(input.Title, 240) || input.Description?.Length > 8000 || input.Priority is < 0 or > 4 ||
             input.AlertIds is not { Length: > 0 and <= 100 } || !await ValidOwner(input.Owner, users)) return Results.BadRequest();
         var ids = input.AlertIds.Distinct().ToArray();
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await db.Database.ExecuteSqlRawAsync(IncidentLinkLock, ct);
         var alerts = await db.Alerts.Where(x => ids.Contains(x.Id)).ToListAsync(ct);
         if (alerts.Count != ids.Length || alerts.Select(x => x.Demo).Distinct().Count() != 1) return Results.BadRequest();
         var incident = new Incident { Id = Guid.NewGuid(), Title = SafeData.Text(input.Title)!, Description = SafeData.Text(input.Description),
@@ -228,6 +237,7 @@ public static partial class Operations
         db.IncidentAlerts.AddRange(ids.Select(id => new IncidentAlert { IncidentId = incident.Id, AlertId = id }));
         Record(db, c, "Incident", incident.Id, "Created", $"{ids.Length} linked alerts");
         await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
         return Results.Created($"/api/v1/incidents/{incident.Id}", incident);
     }
 
@@ -240,10 +250,11 @@ public static partial class Operations
         var assets = alerts.Select(x => x.AssetId).Distinct().ToArray();
         return Results.Ok(new
         {
-            incident, alerts,
+            incident, alerts, checklistSteps = ChecklistSteps,
+            services = await AffectedServices(db, assets, ct),
             assets = await db.Assets.Where(x => assets.Contains(x.Id)).ToListAsync(ct),
             activity = await Timeline(db, "Incident", id, ct),
-            analysis = await db.Analyses.Where(x => x.IncidentId == id).OrderByDescending(x => x.CreatedAt)
+            analysis = await db.Analyses.Where(x => x.IncidentId == id).OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.Id)
                 .Select(x => new { x.Id, x.Model, x.State, x.Result, x.Error, x.CreatedAt }).FirstOrDefaultAsync(ct)
         });
     }
@@ -253,6 +264,7 @@ public static partial class Operations
         if (input.Status is { } status && !IncidentStates.Contains(status) || input.Resolution?.Length > 8000 ||
             input.Comment?.Length > 4000 || input.AlertIds?.Length > 100 || !await ValidOwner(input.Owner, users)) return Results.BadRequest();
         await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await db.Database.ExecuteSqlRawAsync(IncidentLinkLock, ct);
         var incident = await db.Incidents.FromSqlInterpolated($"SELECT * FROM \"Incidents\" WHERE \"Id\" = {id} FOR UPDATE").SingleOrDefaultAsync(ct);
         if (incident is null) return Results.NotFound();
         if (input.Status is not null && input.Status != incident.Status)

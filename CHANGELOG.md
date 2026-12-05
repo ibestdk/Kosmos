@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.3.0
+
+- Added an operations desk for cross-source alert suggestions, daily on-call routing, escalation, and incident acknowledgement and checklists.
+- Added asset dependencies, estimated service availability with observed-minute coverage, SLO burn, and links from affected incidents to services.
+- Added optional budgeted high-priority AI triage, source-alert links, and recorded Operator decisions on recommendations.
+- Added pipeline and restore monitoring, optional HTTPS forwarding for notifications and audit records, and an isolated backup restore verifier.
+- The Compose migration adds operations records and preserves existing incidents. Use the updated Compose file to configure the new optional integrations.
+
 ## v0.2.3
 
 - The galaxy on the sign-in screen slowly rotates. Pause or resume it beside the theme switch. The scene stays still when the browser requests reduced motion.
