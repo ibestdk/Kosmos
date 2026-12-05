@@ -1,7 +1,7 @@
 x-build: &build
   context: ./backend
   args:
-    VERSION: ${KOSMOS_VERSION:-0.5.0}
+    VERSION: ${KOSMOS_VERSION:-0.5.1}
 
 services:
   migrate:

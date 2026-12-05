@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.5.1
+
+- Updated dark appearance with a near-black workspace, neutral panels and controls, and warm accents for primary actions. The Kosmos galaxy remains on sign-in and Overview.
+- Retained theme preferences and the existing database schema.
+
 ## v0.5.0
 
 - Added one-time HTTPS first-administrator setup and a guided installation checklist for sites, integrations and notifications.
