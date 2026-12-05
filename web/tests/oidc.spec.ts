@@ -8,7 +8,7 @@ test("OIDC code exchange, mapped role, and signed audit evidence", async ({ brow
   const first = await browser.newContext({ ignoreHTTPSErrors: true });
   const setup = await first.newPage();
   await setup.goto(baseURL);
-  await setup.getByRole("button", { name: "Set up Kosmos" }).click();
+  await setup.getByRole("button", { name: "Set up KOSMOS core" }).click();
   const csrfResponse = await setup.request.get("/api/v1/auth/csrf");
   const csrf = (await csrfResponse.json()).token;
   const setupPath = "/api/v1/setup/administrator";
@@ -97,7 +97,7 @@ test("OIDC code exchange, mapped role, and signed audit evidence", async ({ brow
       expect((await identity.json()).role).toBe("Viewer");
       expect((await page.request.get(baseURL + "/api/v1/auth-audit")).status()).toBe(403);
     } else {
-      await expect(page.getByText("Your Authentik account has no assigned Kosmos role.")).toBeVisible();
+      await expect(page.getByText("Your Authentik account has no assigned KOSMOS core role.")).toBeVisible();
       expect((await page.request.get(baseURL + "/api/v1/auth/me")).status()).toBe(401);
     }
     await context.close();

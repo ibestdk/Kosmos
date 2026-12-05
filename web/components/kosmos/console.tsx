@@ -31,7 +31,7 @@ function readView() {
 }
 
 function Brand() {
-  return <div className="brand"><span className="brand-mark" aria-hidden="true"><i /></span><strong>Kosmos</strong></div>;
+  return <div className="brand"><span className="brand-mark" aria-hidden="true"><i /></span><strong>KOSMOS <span>core</span></strong></div>;
 }
 
 function AppearanceToggle({ light, onToggle }: { light: boolean; onToggle: () => void }) {
@@ -68,7 +68,7 @@ export function Console() {
     }
     catch (e) {
       if (e instanceof ApiError && e.status === 401) { setUser(null); setFailed(""); }
-      else setFailed("Cannot reach the Kosmos API.");
+      else setFailed("Cannot reach the KOSMOS core API.");
     }
   }, [navigate]);
 
@@ -139,7 +139,7 @@ export function Console() {
     setLight(x => !x);
   }
 
-  if (user === undefined) return <div className="splash"><Brand /><State error={failed || undefined} retry={loadUser}>Connecting to Kosmos…</State></div>;
+  if (user === undefined) return <div className="splash"><Brand /><State error={failed || undefined} retry={loadUser}>Connecting to KOSMOS core…</State></div>;
   if (!user) return <Login onSignIn={loadUser} query={route.query} light={light} onToggleTheme={theme} />;
   const { view, query } = route;
   const active = ({ alert: "alerts", asset: "noc", incident: "incidents" } as Record<string, string>)[view] || view;
@@ -225,7 +225,7 @@ function Login({ onSignIn, query, light, onToggleTheme }: {
     <section className="login-box">
       <Brand />{setup ? <BootstrapForm onCancel={() => setSetup(false)} onDone={() => { setSetup(false); setSetupAvailable(false); }} /> : <>
       <h1>Sign in</h1><p>Security and network operations</p>
-      {(error || query.auth) && <State error={error || (query.auth === "denied" ? "Your Authentik account has no assigned Kosmos role." : "Authentik sign-in could not complete.")} />}
+      {(error || query.auth) && <State error={error || (query.auth === "denied" ? "Your Authentik account has no assigned KOSMOS core role." : "Authentik sign-in could not complete.")} />}
       {options.local && <form onSubmit={submit}>
         <label className="field"><span>Username</span><Input name="username" autoComplete="username" maxLength={100} required /></label>
         <label className="field"><span>Password</span><Input name="password" type="password" maxLength={256} autoComplete="current-password" required /></label>
@@ -233,7 +233,7 @@ function Login({ onSignIn, query, light, onToggleTheme }: {
         <Button type="submit" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</Button>
       </form>}
       {options.authentik && <Button className="sso" variant="outline" render={<a href="/api/v1/auth/authentik" /> } nativeButton={false}><Shield />Continue with Authentik</Button>}
-      {setupAvailable && <Button type="button" variant="outline" onClick={() => setSetup(true)}>Set up Kosmos</Button>}
+      {setupAvailable && <Button type="button" variant="outline" onClick={() => setSetup(true)}>Set up KOSMOS core</Button>}
       </>}
     </section>
   </main>;

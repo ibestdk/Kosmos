@@ -1,6 +1,8 @@
-# Kosmos
+# KOSMOS core
 
-Kosmos is a SOC and NOC dashboard for one organization with multiple sites and environments. It accepts normalized Zabbix and Wazuh events from n8n, tracks alerts and incidents, and optionally requests Thai incident analysis through OpenRouter.
+KOSMOS core is a SOC and NOC dashboard for one organization with multiple sites and environments. It accepts normalized Zabbix and Wazuh events from n8n, tracks alerts and incidents, and optionally requests Thai incident analysis through OpenRouter.
+
+[Product website](https://kosmoscore.app/) · [Documentation](https://docs.kosmoscore.app/)
 
 ## Start with Docker Compose
 

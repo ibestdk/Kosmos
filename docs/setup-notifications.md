@@ -2,7 +2,7 @@
 
 ## Initialize a new deployment
 
-Configure both PostgreSQL passwords and HTTPS as described in the README. Generate a random setup token with at least 32 characters and set it as `KOSMOS_SETUP_TOKEN` in the deployment's protected environment file. Start Compose and open its HTTPS URL. Choose **Set up Kosmos** on the sign-in page, enter the setup token, and create the first administrator. The setup route closes once a user account exists. Remove `KOSMOS_SETUP_TOKEN` from the deployment environment and recreate the API after initial setup.
+Configure both PostgreSQL passwords and HTTPS as described in the README. Generate a random setup token with at least 32 characters and set it as `KOSMOS_SETUP_TOKEN` in the deployment's protected environment file. Start Compose and open its HTTPS URL. Choose **Set up KOSMOS core** on the sign-in page, enter the setup token, and create the first administrator. The setup route closes once a user account exists. Remove `KOSMOS_SETUP_TOKEN` from the deployment environment and recreate the API after initial setup.
 
 Sign in and follow **Settings → Setup** to create the first site and review the alert-source and notification sections. Connecting a source and configuring external notifications can be completed later. Existing deployments with a configured site can open the wizard from Settings. The existing CLI `bootstrap-admin` remains available for deployments without browser HTTPS setup.
 

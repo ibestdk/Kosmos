@@ -123,6 +123,6 @@ jobs:
               gh release upload "$TAG" "kosmos-$VERSION-deploy.tar.gz"
             fi
           else
-            gh release create "$TAG" --verify-tag --title "Kosmos $VERSION" --latest="$LATEST" \
+            gh release create "$TAG" --verify-tag --title "KOSMOS core $VERSION" --latest="$LATEST" \
               --notes-file "$RUNNER_TEMP/patch.md" "kosmos-$VERSION-deploy.tar.gz"
           fi
