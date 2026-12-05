@@ -73,11 +73,11 @@ try {
   console.log("PASS least-privilege PostgreSQL role");
   if (mock) {
     compose("exec", "-T", "db", "psql", "-U", "kosmos", "-d", "kosmos", "-v", "ON_ERROR_STOP=1", "-c",
-      `DO $ BEGIN
+      `DO $forwarded$ BEGIN
         IF NOT EXISTS (SELECT 1 FROM "AuditReceipts") OR NOT EXISTS
           (SELECT 1 FROM "OperationsNotices" WHERE "ForwardedAt" IS NOT NULL AND "Kind" = 'Incident awaiting acknowledgement')
         THEN RAISE EXCEPTION 'HTTPS forwarding did not record successful delivery'; END IF;
-      END $;`);
+      END $forwarded$;`);
     console.log("PASS HTTPS audit and notification delivery");
   }
   if (process.argv.includes("--browser")) {
