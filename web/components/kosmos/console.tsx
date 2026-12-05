@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { Activity, Bell, ChevronDown, Clock3, LayoutDashboard, LogOut, Moon, Plug, Search,
+import { Activity, Bell, ChevronDown, Clock3, LayoutDashboard, LogOut, Moon, Pause, Play, Plug, Search,
   Server, Settings, Shield, Sun, TriangleAlert } from "lucide-react";
 import { HubConnectionBuilder, LogLevel } from "@microsoft/signalr";
 import { Button } from "@/components/ui/button";
@@ -181,6 +181,7 @@ function Login({ onSignIn, query, light, onToggleTheme }: {
   const [options, setOptions] = useState({ local: true, authentik: false });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [motionPaused, setMotionPaused] = useState(false);
   useEffect(() => { request<typeof options>("/auth/options").then(setOptions).catch(() => {}); }, []);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -195,7 +196,14 @@ function Login({ onSignIn, query, light, onToggleTheme }: {
     } finally { setBusy(false); }
   }
   return <main className="login">
-    <div className="login-appearance"><AppearanceToggle light={light} onToggle={onToggleTheme} /></div>
+    <div className="login-scene" aria-hidden="true"><div className="login-galaxy" data-paused={motionPaused} /></div>
+    <div className="login-appearance">
+      <Button className="login-motion" type="button" size="icon-sm" variant="outline"
+        aria-label={motionPaused ? "Resume galaxy rotation" : "Pause galaxy rotation"}
+        title={motionPaused ? "Resume galaxy rotation" : "Pause galaxy rotation"}
+        onClick={() => setMotionPaused(paused => !paused)}>{motionPaused ? <Play /> : <Pause />}</Button>
+      <AppearanceToggle light={light} onToggle={onToggleTheme} />
+    </div>
     <section className="login-box">
       <Brand /><h1>Sign in</h1><p>Security and network operations</p>
       {(error || query.auth) && <State error={error || (query.auth === "denied" ? "Your Authentik account has no assigned Kosmos role." : "Authentik sign-in could not complete.")} />}
