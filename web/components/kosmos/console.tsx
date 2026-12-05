@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Activity, Bell, ChevronDown, Clock3, LayoutDashboard, LogOut, Moon, RadioTower, Pause, Play, Plug, Search,
   Server, Settings, Shield, Sun, TriangleAlert } from "lucide-react";
 import { HubConnectionBuilder, LogLevel } from "@microsoft/signalr";
@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ApiError, request, type Query, type User } from "./api";
 import { State } from "./shared";
+import { BootstrapForm } from "./setup";
 import { OperationsDesk } from "./operations";
 import { Overview } from "./overview";
 import { AlertDetail, AlertList, AssetDetail, AssetList, IncidentDetail, Incidents } from "./views";
@@ -49,13 +50,27 @@ export function Console() {
   const [demo, setDemo] = useState(false);
   const [scope, setScope] = useState("24");
 
-  async function loadUser() {
-    try { setUser(await request<User>("/auth/me")); setFailed(""); }
+  const navigate = useCallback((view: string, query: Query = {}) => {
+    const params = new URLSearchParams(Object.entries({ view, ...query }).filter(([, value]) => value));
+    window.history.pushState(null, "", "/?" + params);
+    setRoute({ view, query });
+  }, []);
+
+  const loadUser = useCallback(async () => {
+    try {
+      const account = await request<User>("/auth/me");
+      setUser(account);
+      setFailed("");
+      if (account.role === "Admin" && !window.location.search.includes("view=")) {
+        const setup = await request<{ needsSetup: boolean }>("/setup/wizard").catch(() => undefined);
+        if (setup?.needsSetup && !window.location.search.includes("view=")) navigate("settings", { tab: "setup" });
+      }
+    }
     catch (e) {
       if (e instanceof ApiError && e.status === 401) { setUser(null); setFailed(""); }
       else setFailed("Cannot reach the Kosmos API.");
     }
-  }
+  }, [navigate]);
 
   useEffect(() => {
     const update = () => setRoute(readView());
@@ -67,7 +82,7 @@ export function Console() {
       setScope(localStorage.getItem("kosmos.hours") || "24");
     });
     return () => window.removeEventListener("popstate", update);
-  }, []);
+  }, [loadUser]);
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", !light);
@@ -93,7 +108,7 @@ export function Console() {
     void start();
     const poll = window.setInterval(() => { void start(); bump(x => x + 1); void loadUser(); }, 30_000);
     return () => { active = false; window.clearInterval(poll); void connection.stop(); };
-  }, [username]); // The hub follows the signed-in account, not each session refresh.
+  }, [username, loadUser]); // The hub follows the signed-in account, not each session refresh.
 
   useEffect(() => {
     if (!username) return;
@@ -101,12 +116,6 @@ export function Console() {
     request<{ demo: boolean }>("/overview?hours=1").then(x => { if (active) setDemo(x.demo); }).catch(() => {});
     return () => { active = false; };
   }, [realtime, username]);
-
-  function navigate(view: string, query: Query = {}) {
-    const params = new URLSearchParams(Object.entries({ view, ...query }).filter(([, value]) => value));
-    window.history.pushState(null, "", "/?" + params);
-    setRoute({ view, query });
-  }
 
   function search(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -185,6 +194,12 @@ function Login({ onSignIn, query, light, onToggleTheme }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [motionPaused, setMotionPaused] = useState(false);
+  const [setupAvailable, setSetupAvailable] = useState(false);
+  const [setup, setSetup] = useState(false);
+  useEffect(() => {
+    if (window.location.protocol !== "https:") return;
+    request<{ available: boolean }>("/setup/status").then(data => setSetupAvailable(data.available)).catch(() => {});
+  }, []);
   useEffect(() => { request<typeof options>("/auth/options").then(setOptions).catch(() => {}); }, []);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -208,7 +223,8 @@ function Login({ onSignIn, query, light, onToggleTheme }: {
       <AppearanceToggle light={light} onToggle={onToggleTheme} />
     </div>
     <section className="login-box">
-      <Brand /><h1>Sign in</h1><p>Security and network operations</p>
+      <Brand />{setup ? <BootstrapForm onCancel={() => setSetup(false)} onDone={() => { setSetup(false); setSetupAvailable(false); }} /> : <>
+      <h1>Sign in</h1><p>Security and network operations</p>
       {(error || query.auth) && <State error={error || (query.auth === "denied" ? "Your Authentik account has no assigned Kosmos role." : "Authentik sign-in could not complete.")} />}
       {options.local && <form onSubmit={submit}>
         <label className="field"><span>Username</span><Input name="username" autoComplete="username" maxLength={100} required /></label>
@@ -217,6 +233,8 @@ function Login({ onSignIn, query, light, onToggleTheme }: {
         <Button type="submit" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</Button>
       </form>}
       {options.authentik && <Button className="sso" variant="outline" render={<a href="/api/v1/auth/authentik" /> } nativeButton={false}><Shield />Continue with Authentik</Button>}
+      {setupAvailable && <Button type="button" variant="outline" onClick={() => setSetup(true)}>Set up Kosmos</Button>}
+      </>}
     </section>
   </main>;
 }

@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.5.0
+
+- Added one-time HTTPS first-administrator setup and a guided installation checklist for sites, integrations and notifications.
+- Added administrator-managed destinations for SMTP email, Microsoft Teams Workflows, Slack, LINE Messaging API, Discord, Telegram, Google Chat, PagerDuty and signed HTTPS webhooks.
+- Added encrypted destination credentials, paused-by-default channels, explicit test sends, severity and event filters, and durable delivery history with retry.
+- The Compose migration adds notification records and preserves existing deployments. Use the updated Compose file to configure setup tokens, SMTP, and approved webhook hosts.
+
 ## v0.4.0
 
 - Admins can select compatible OpenRouter free or paid models and a fallback, set budgets, require Zero Data Retention routing, and control automatic triage in Settings.

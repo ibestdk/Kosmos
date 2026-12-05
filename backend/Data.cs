@@ -26,6 +26,7 @@ public sealed partial class Store(DbContextOptions<Store> options) : IdentityDbC
     {
         base.OnModelCreating(b);
         ConfigureOperations(b);
+        ConfigureNotifications(b);
         b.Entity<Site>().HasKey(x => x.Name);
         b.Entity<Integration>().HasIndex(x => x.KeyHash).IsUnique();
         b.Entity<Delivery>().HasIndex(x => new { x.IntegrationId, x.ExternalEventId, x.EventType }).IsUnique();

@@ -17,6 +17,7 @@ public static partial class Operations
     {
         AuthAudit.Map(admin);
         OpenRouterSettings.Map(admin);
+        Notifications.Map(admin);
         admin.MapGet("/audit", (Store db, string? entity, int? page, CancellationToken ct) =>
             Page(db.Activities.Where(x => entity == null || x.Entity == entity).Where(x => x.Entity != "Authentication").OrderByDescending(x => x.At)
                 .ThenByDescending(x => x.Id), page, ct));
@@ -214,6 +215,7 @@ public sealed class RetentionWorker(IServiceScopeFactory scopes, ILogger<Retenti
                 await db.Metrics.Where(x => x.OccurredAt < metric).ExecuteDeleteAsync(ct);
                 var operationsRetention = now.AddDays(-30);
                 await db.ServiceMinutes.Where(x => x.At < operationsRetention).ExecuteDeleteAsync(ct);
+                await db.NotificationDeliveries.Where(x => x.CreatedAt < operationsRetention).ExecuteDeleteAsync(ct);
                 await db.OperationsNotices.Where(x => x.At < operationsRetention).ExecuteDeleteAsync(ct);
                 await db.Database.ExecuteSqlRawAsync("SELECT public.kosmos_expire_audit()", ct);
             }

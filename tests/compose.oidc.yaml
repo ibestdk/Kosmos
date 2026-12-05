@@ -1,6 +1,7 @@
 services:
   api:
     environment:
+      KOSMOS_NOTIFICATION_WEBHOOK_HOSTS: oidc-proxy
       AUTHENTIK_AUTHORITY: https://oidc-proxy/
       AUTHENTIK_CLIENT_ID: kosmos-fixture
       AUTHENTIK_CLIENT_SECRET: oidc-test-fixture-only

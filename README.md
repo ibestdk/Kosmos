@@ -19,6 +19,8 @@ Build from source using `docker compose -f compose.yaml -f compose.build.yaml up
 
 ### Initial administrator
 
+For HTTPS deployments, set an installation token and open the browser setup wizard to create the first administrator, site, and notification channels. See [first setup and notifications](docs/setup-notifications.md). The CLI below is available for headless and local deployments.
+
 Use a strong, unique password. Pass it to a single bootstrap invocation from your shell environment. The command refuses to create a second initial administrator.
 
 ```bash

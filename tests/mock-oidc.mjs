@@ -1,4 +1,4 @@
-import { createHash, generateKeyPairSync, sign } from "node:crypto";
+import { createHash, createHmac, generateKeyPairSync, sign } from "node:crypto";
 import { createServer } from "node:http";
 
 const issuer = "https://oidc-proxy/";
@@ -10,6 +10,18 @@ const encode = value => Buffer.from(JSON.stringify(value)).toString("base64url")
 
 createServer(async (req, res) => {
   res.setHeader("Content-Type", "application/json");
+  if (req.url === "/test-notifications" && req.method === "POST") {
+    const payload = [];
+    for await (const part of req) payload.push(part);
+    const bytes = Buffer.concat(payload);
+    const parsed = JSON.parse(bytes);
+    const wanted = "sha256=" + createHmac("sha256", "notification-fixture-signing-secret").update(bytes).digest("hex");
+    const valid = req.headers["x-kosmos-signature"] === wanted && req.headers["x-kosmos-delivery"] === parsed.id &&
+      ["Test", "Alerts"].includes(parsed.kind) && Object.keys(parsed).every(key =>
+        ["id", "kind", "severity", "message", "link", "occurredAt"].includes(key));
+    res.writeHead(valid ? 204 : 400); res.end();
+    return;
+  }
   if (req.url === "/.well-known/openid-configuration") {
     res.end(JSON.stringify({ issuer, authorization_endpoint: process.env.FIXTURE_IDP_ORIGIN + "/authorize", token_endpoint: issuer + "token",
       jwks_uri: issuer + "keys", response_types_supported: ["code"], subject_types_supported: ["public"],
