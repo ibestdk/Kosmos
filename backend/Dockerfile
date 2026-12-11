@@ -3,7 +3,7 @@ WORKDIR /src
 COPY Kosmos.Api.csproj ./
 RUN dotnet restore
 COPY . ./
-ARG VERSION=0.6.2
+ARG VERSION=0.7.0
 RUN dotnet publish --configuration Release --no-restore -p:Version=$VERSION -o /out
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0

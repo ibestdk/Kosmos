@@ -1,0 +1,18 @@
+services:
+  api:
+    environment:
+      OPNSENSE_SYSLOG_ENABLED: "true"
+      OPNSENSE_SYSLOG_FIREWALL: ${KOSMOS_OPNSENSE_FIREWALL:?Set KOSMOS_OPNSENSE_FIREWALL}
+      OPNSENSE_SYSLOG_CLIENT_SHA256: ${KOSMOS_OPNSENSE_CLIENT_SHA256:?Set KOSMOS_OPNSENSE_CLIENT_SHA256}
+    ports:
+      - target: 6514
+        published: "${KOSMOS_OPNSENSE_PORT:-6514}"
+        host_ip: "${KOSMOS_OPNSENSE_BIND:?Set KOSMOS_OPNSENSE_BIND to the private Docker host address}"
+        protocol: tcp
+    volumes:
+      - type: bind
+        source: ${KOSMOS_OPNSENSE_CERT_DIR:?Set KOSMOS_OPNSENSE_CERT_DIR}
+        target: /run/opnsense-tls
+        read_only: true
+        bind:
+          create_host_path: false

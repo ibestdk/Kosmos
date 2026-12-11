@@ -21,12 +21,15 @@ public sealed partial class Store(DbContextOptions<Store> options) : IdentityDbC
     public DbSet<Usage> Usage => Set<Usage>();
     public DbSet<Setting> Settings => Set<Setting>();
     public DbSet<DashboardPreference> DashboardPreferences => Set<DashboardPreference>();
+    public DbSet<FirewallEvent> FirewallEvents => Set<FirewallEvent>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
         base.OnModelCreating(b);
         ConfigureOperations(b);
         ConfigureNotifications(b);
+        b.Entity<FirewallEvent>().HasIndex(x => x.ReceivedAt);
+        b.Entity<FirewallEvent>().HasIndex(x => new { x.SourceIp, x.ReceivedAt });
         b.Entity<Site>().HasKey(x => x.Name);
         b.Entity<Integration>().HasIndex(x => x.KeyHash).IsUnique();
         b.Entity<Delivery>().HasIndex(x => new { x.IntegrationId, x.ExternalEventId, x.EventType }).IsUnique();

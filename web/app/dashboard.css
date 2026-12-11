@@ -49,3 +49,39 @@
   .dashboard-tile-content .metric-card{padding:.5rem}
   .dashboard-tile-content .panel-head,.dashboard-tile-content .panel-body{padding:.4rem .5rem}
 }
+.opnsense-ranks {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 1rem;
+  margin-block: 1rem;
+}
+
+.opnsense-ranks h3, .opnsense-recent h3 {
+  margin: 0 0 .4rem;
+  font-size: .875rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.opnsense-recent {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: .5rem;
+}
+
+.opnsense-ranks .mini-list span, .opnsense-event span, .opnsense-event small {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.mini-list .opnsense-event {
+  align-items: flex-start;
+  flex-direction: column;
+  gap: .25rem;
+}
+
+.opnsense-ranks [aria-pressed="true"] {
+  outline: 1px solid currentColor;
+  outline-offset: -1px;
+}

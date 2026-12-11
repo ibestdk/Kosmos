@@ -60,6 +60,10 @@ test("sign-in and operations dashboard", async ({ page }) => {
   await page.getByRole("button", { name: "Add widget" }).click();
   await expect(page.getByRole("article", { name: "AI usage today (UTC)", exact: true })).toBeAttached();
   await page.getByRole("button", { name: "Remove Asset health", exact: true }).click();
+  if (process.env.KOSMOS_OPNSENSE_FIREWALL) {
+    await page.getByLabel("Widget to add").selectOption("firewall");
+    await page.getByRole("button", { name: "Add widget" }).click();
+  }
 
   await map.scrollIntoViewIfNeeded();
   const original = (await map.boundingBox())!;
@@ -87,6 +91,14 @@ test("sign-in and operations dashboard", async ({ page }) => {
   await page.reload();
   await expect(map).toBeVisible();
   await expect(page.getByRole("article", { name: "Asset health", exact: true })).toHaveCount(0);
+  if (process.env.KOSMOS_OPNSENSE_FIREWALL) {
+    const firewall = page.getByRole("article", { name: "OPNsense firewall", exact: true });
+    await expect(firewall.getByRole("heading", { name: "Top blocked inbound sources" })).toBeVisible();
+    await firewall.getByRole("button", { name: /192\.0\.2\.3/ }).first().click();
+    await expect(firewall.getByRole("heading", { name: "Recent events · 192.0.2.3" })).toBeVisible();
+    await expect(firewall.getByText(/Synthetic verification alert/)).toBeVisible();
+    await firewall.getByRole("button", { name: "Clear IP filter" }).click();
+  }
 
   await page.setViewportSize({ width: 390, height: 804 });
   await page.getByRole("button", { name: "Customize dashboard" }).click();
