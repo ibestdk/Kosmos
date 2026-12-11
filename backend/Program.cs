@@ -82,6 +82,8 @@ builder.Services.AddHttpClient("OpenRouterCatalog", c =>
 builder.Services.AddSingleton<OpenRouterSettings>();
 builder.Services.AddHostedService<AiWorker>();
 builder.Services.AddHostedService<RetentionWorker>();
+if (config.GetValue<bool>("OPNSENSE_SYSLOG_ENABLED"))
+    builder.Services.AddHostedService<OpnsenseSyslog>();
 builder.Services.AddHttpClient("OperationsForwarding", c => c.Timeout = TimeSpan.FromSeconds(8))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
     .RemoveAllLoggers();

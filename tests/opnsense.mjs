@@ -1,0 +1,95 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { X509Certificate } from "node:crypto";
+import { mkdir, readFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { connect } from "node:tls";
+import { Client, eventually } from "../scripts/client.mjs";
+
+export async function createSyslogFixture(path) {
+  const dir = resolve(path);
+  const server = join(dir, "server");
+  const trusted = join(dir, "firewall-client");
+  const unknown = join(dir, "unknown-client");
+  await mkdir(server, { recursive: true });
+  const make = async (prefix, cn, usage, san = []) => {
+    execFileSync(process.env.KOSMOS_TEST_OPENSSL || "openssl", [
+      "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=" + cn,
+      "-addext", "extendedKeyUsage=" + usage, ...san, "-keyout", prefix + ".key", "-out", prefix + ".crt",
+    ], { stdio: "ignore", env: { ...process.env, MSYS2_ARG_CONV_EXCL: "*" } });
+    return { cert: await readFile(prefix + ".crt"), key: await readFile(prefix + ".key") };
+  };
+  const serverCert = await make(join(server, "server"), "localhost", "serverAuth", ["-addext", "subjectAltName=IP:127.0.0.1"]);
+  // The one-day server key is a fixture for the non-root API container.
+  if (process.platform !== "win32") {
+    const { chmod } = await import("node:fs/promises");
+    await chmod(join(server, "server.key"), 0o644);
+  }
+  const client = await make(trusted, "firewall", "clientAuth");
+  const other = await make(unknown, "unknown", "clientAuth");
+  const port = process.env.KOSMOS_TEST_SYSLOG_PORT || "16514";
+  return { port: Number(port), ca: serverCert.cert, client, other, env: {
+    KOSMOS_OPNSENSE_BIND: "127.0.0.1",
+    KOSMOS_OPNSENSE_FIREWALL: "firewall-test",
+    KOSMOS_OPNSENSE_PORT: port,
+    KOSMOS_OPNSENSE_CERT_DIR: server,
+    KOSMOS_OPNSENSE_CLIENT_SHA256: new X509Certificate(client.cert).fingerprint256,
+  } };
+}
+
+function send(fixture, credentials, chunks) {
+  return new Promise((resolve, reject) => {
+    const socket = connect({ host: "127.0.0.1", port: fixture.port, ca: fixture.ca, ...credentials });
+    socket.setTimeout(5000, () => socket.destroy(new Error("Syslog test timed out")));
+    socket.on("error", reject);
+    socket.on("close", resolve);
+    socket.on("secureConnect", async () => {
+      for (const chunk of chunks) {
+        socket.write(chunk);
+        await new Promise(resolve => setTimeout(resolve, 30));
+      }
+      socket.end();
+    });
+  });
+}
+
+export async function verifySyslog(fixture, origin, username, password) {
+  const stamp = new Date().toISOString();
+  const filter = "<134>1 " + stamp + ' untrusted-name filterlog 101 - [meta sequenceId="2"] ';
+  const inboundBlock = "90,,,primary-rule,igb1,match,block,in,4,0x0,,63,55562,0,DF,6,tcp,60,192.0.2.3,203.0.113.4,40423,443,0";
+  const passed6 = "<134>Dec 11 10:11:12 untrusted-name filterlog[101]: " +
+    "12,,,0,igb0,match,pass,in,6,0x00,0x00000,64,UDP,17,80,2001:db8::3,2001:db8::4,48443,53,20";
+  const eve = "<134>1 " + stamp + " untrusted-name suricata 101 - - " + JSON.stringify({
+    event_type: "alert", src_ip: "192.0.2.3", dest_ip: "203.0.113.4", dest_port: 443, proto: "TCP",
+    alert: { signature_id: 987654, signature: "Synthetic verification alert", action: "allowed" },
+    payload: "sensitive-test-payload",
+  });
+  const framed = Buffer.byteLength(eve) + " " + eve;
+  // The TLS 1.3 client can see secureConnect before the server rejects its certificate.
+  const rejected = filter + inboundBlock.replace("192.0.2.3", "192.0.2.254") + "\n";
+  await send(fixture, {}, [rejected]).catch(() => {});
+  await send(fixture, fixture.other, [rejected]).catch(() => {});
+  await send(fixture, fixture.client, [filter.slice(0, 12), filter.slice(12) + inboundBlock + "\n" +
+    filter + inboundBlock.replace(",block,", ",pass,") + "\n" + passed6 + "\n",
+    filter + "malformed\n" + framed.slice(0, 1), framed.slice(1)]);
+
+  const admin = new Client(origin);
+  await admin.login(username, password);
+  const stats = await eventually(async () => {
+    const value = await admin.request("/overview/firewall?hours=1");
+    return value.recent.length >= 4 && value;
+  });
+  assert.equal(stats.recent.length, 4);
+  assert.equal(stats.enabled, true);
+  assert.equal(stats.blockedCount, 1);
+  assert.equal(stats.idsCount, 1);
+  assert.deepEqual(stats.blocked[0], { ip: "192.0.2.3", count: 2, blocked: 1 });
+  assert.deepEqual(stats.repeated, stats.blocked);
+  assert(stats.recent.every(event => event.firewall === "firewall-test"));
+  assert(stats.recent.some(event => event.sourceIp === "2001:db8::3" && event.destinationPort === 53));
+  assert(stats.recent.some(event => event.rule === "primary-rule" && event.destinationPort === 443 && event.action === "Blocked"));
+  assert(stats.recent.some(event => event.signature === "Synthetic verification alert" && event.action === "Detected"));
+  assert(!JSON.stringify(stats).includes("sensitive-test-payload"));
+  assert.equal((await admin.request("/overview/firewall?hours=1&ip=192.0.2.3")).recent.length, 3);
+  console.log("PASS direct OPNsense mutual TLS, IPv4/IPv6 filterlog, EVE framing, source rankings and IP filter");
+}

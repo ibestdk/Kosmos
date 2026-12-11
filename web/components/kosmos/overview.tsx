@@ -5,6 +5,7 @@ import { type Incident, type Integration, type Navigate, date, levels, useRead }
 import { ConnectionsMap } from "./connections-map";
 import { CustomDashboard } from "./custom-dashboard";
 import { type DashboardLayout, type WidgetId, widgetTitles } from "./dashboard-layout";
+import { FirewallWidget } from "./firewall";
 import { Panel, Pill, State } from "./shared";
 
 type OverviewData = { now: string; freshness: string; hours: number; active: number; assets: number;
@@ -14,8 +15,8 @@ type OverviewData = { now: string; freshness: string; hours: number; active: num
   top: { id: string; name: string; count: number }[]; recentIncidents: Incident[];
   integrations: Integration[]; ai: { calls: number; cost: number | null } };
 
-export function Overview({ hours, revision, navigate, admin }: {
-  hours: string; revision: number; navigate: Navigate; admin: boolean;
+export function Overview({ hours, revision, navigate, admin, operate }: {
+  hours: string; revision: number; navigate: Navigate; admin: boolean; operate: boolean;
 }) {
   const { value: data, error, refresh } = useRead<OverviewData>("/overview?hours=" + encodeURIComponent(hours), revision);
   const preferences = useRead<DashboardLayout | null>("/overview/layout");
@@ -23,6 +24,8 @@ export function Overview({ hours, revision, navigate, admin }: {
   if (preferences.value === undefined) return <State error={preferences.error} retry={preferences.refresh}>Loading dashboard layout…</State>;
 
   const widgets: Record<WidgetId, ReactNode> = {
+    firewall: operate ? <FirewallWidget hours={data.hours} revision={revision} /> :
+      <Panel title={widgetTitles.firewall}><State>Available to operators and administrators.</State></Panel>,
     incidents: <Metric id="incidents" value={data.openIncidents} icon={AlertTriangle} onClick={() => navigate("incidents")} />,
     "active-alerts": <Metric id="active-alerts" value={data.active} icon={Activity} onClick={() => navigate("alerts", { status: "Active" })} />,
     assets: <Metric id="assets" value={data.assets} icon={Server} onClick={() => navigate("noc")} />,

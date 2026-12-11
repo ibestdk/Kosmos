@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.7.0
+
+- Added optional direct OPNsense syslog over mutual TLS for firewall records and Suricata EVE alerts.
+- Added an Overview widget for firewall blocks, repeated inbound IPs, and recent activity filtered by source IP.
+- Added an automatic PostgreSQL migration for normalized firewall events and a 30-day retention policy.
+- Included the optional `compose.opnsense.yaml` in the release assets and deployment bundle.
+
 ## v0.6.2
 
 - Published the application source under the MIT License and added attribution for the bundled map data.

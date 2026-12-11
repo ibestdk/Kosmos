@@ -3,19 +3,23 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { get } from "node:https";
 import { execFileSync } from "node:child_process";
 import { eventually } from "../scripts/client.mjs";
+import { createSyslogFixture, verifySyslog } from "./opnsense.mjs";
 
 const suffix = randomUUID().slice(0, 7);
 const project = "kosmos-test-" + suffix;
 const mock = process.argv.includes("--mock-ai");
 const oidc = process.argv.includes("--oidc");
+const firewall = process.argv.includes("--browser");
 const proxyPort = process.env.KOSMOS_TEST_PORT || "18080";
 const tlsPort = process.env.KOSMOS_TEST_TLS_PORT || "18443";
 const origin = oidc ? "https://localhost:" + tlsPort : "http://localhost:" + proxyPort;
 const files = ["compose.yaml", "compose.build.yaml", ...(mock ? ["tests/compose.mock.yaml"] : []),
-  ...(oidc ? ["tests/compose.oidc.yaml"] : [])].join(process.platform === "win32" ? ";" : ":");
+  ...(oidc ? ["tests/compose.oidc.yaml"] : []), ...(firewall ? ["compose.opnsense.yaml"] : [])]
+  .join(process.platform === "win32" ? ";" : ":");
 const version = (await readFile(new URL("../VERSION", import.meta.url), "utf8")).trim();
 const testImagePrefix = "kosmos-local/" + project;
 const password = "Aa1_" + randomBytes(20).toString("hex");
+const syslog = firewall ? await createSyslogFixture("artifacts/" + project + "-syslog") : null;
 const env = { ...process.env, ALLOW_INSECURE_HTTP: oidc ? "false" : "true", KOSMOS_PORT: proxyPort, KOSMOS_TLS_PORT: tlsPort,
   KOSMOS_ADDRESS: oidc ? "https://localhost" : "http://:8080", PUBLIC_ORIGIN: oidc ? origin : "",
   KOSMOS_PROXY_IP: process.env.TEST_PROXY_IP || "172.29.89.2", KOSMOS_SUBNET: process.env.TEST_SUBNET || "172.29.89.0/24",
@@ -26,6 +30,7 @@ const env = { ...process.env, ALLOW_INSECURE_HTTP: oidc ? "false" : "true", KOSM
   KOSMOS_EXPECT_UPGRADE: "1", KOSMOS_MOCK_AI: mock ? "1" : "0", KOSMOS_MOCK_AUTO_TRIAGE: mock ? "1" : "0",
   KOSMOS_SETUP_TOKEN: oidc ? randomBytes(32).toString("hex") : "",
   OPENROUTER_API_KEY: "", OPENROUTER_MODEL: "", AUTHENTIK_AUTHORITY: "", DISABLE_LOCAL_LOGIN: "false",
+  ...syslog?.env,
 };
 const run = (exe, args, input) => execFileSync(exe, args, { env, input, stdio: [input === undefined ? "ignore" : "pipe", "inherit", "inherit"] });
 const compose = (...args) => run("docker", ["compose", "-p", project, ...args]);
@@ -61,6 +66,7 @@ try {
     compose("exec", "-T", "db", "psql", "-U", "kosmos", "-d", "kosmos", "-v", "ON_ERROR_STOP=1", "-c", loginFixture);
     run(process.execPath, ["tests/smoke.mjs"]);
   }
+  if (syslog) await verifySyslog(syslog, origin, env.ADMIN_USERNAME, password);
   const grants = `DO $verify$
   BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kosmos_app' AND NOT rolsuper AND NOT rolcreaterole AND NOT rolcreatedb)

@@ -54,6 +54,10 @@ Set the sample's `sourceInstance` to the configured instance and use a new `exte
 
 Select **Customize dashboard** to add or remove widgets. Drag a widget by its handle and resize it from a corner. The handle also accepts arrow keys for movement and Shift + arrow keys for resizing. Desktop and mobile positions and dimensions are saved separately to your Kosmos account. Adding or removing a widget applies to both layouts. Select **Save layout** to apply changes, or **Reset to default** to restore the original arrangement in the draft.
 
+### Connect OPNsense directly
+
+The optional TLS syslog receiver accepts OPNsense firewall logs and Suricata EVE alerts. Add **OPNsense firewall** in **Overview → Customize dashboard** to see blocked and repeated inbound sources and drill into recent events. See [Direct OPNsense syslog](docs/opnsense.md) for the Compose overlay and certificate setup.
+
 **Connection origins** displays country totals for Wazuh alert groups by their source IP and the selected time range. Administrators can switch to **Sign-ins** to see login attempts grouped by the country recorded in the audit log. Configure the local GeoIP database to locate IP addresses. Unmapped sources count toward **Unknown origin**. For Wazuh, addresses outside the 1,000 most common source addresses in the period also count toward Unknown. Locations represent IP-based country estimates, so VPNs and proxies can affect them. The map uses bundled Natural Earth boundaries and the dashboard API returns aggregate counts.
 
 ### Authentik and audit

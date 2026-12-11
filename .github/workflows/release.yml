@@ -124,9 +124,13 @@ jobs:
           for notice in LICENSE THIRD_PARTY_NOTICES.md; do
             if [[ -f "$notice" ]]; then bundle+=("$notice"); fi
           done
+          assets=("kosmos-$VERSION-deploy.tar.gz" compose.yaml kosmos.env.example)
+          if [[ -f compose.opnsense.yaml ]]; then
+            bundle+=(compose.opnsense.yaml)
+            assets+=(compose.opnsense.yaml)
+          fi
           tar -czf "kosmos-$VERSION-deploy.tar.gz" "${bundle[@]}"
           cp .env.example kosmos.env.example
-          assets=("kosmos-$VERSION-deploy.tar.gz" compose.yaml kosmos.env.example)
           if gh release view "$TAG" >/dev/null 2>&1; then
             uploaded="$(gh release view "$TAG" --json assets --jq '.assets[].name')"
             for asset in "${assets[@]}"; do

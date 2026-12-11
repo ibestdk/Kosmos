@@ -58,6 +58,9 @@ await client.request(dashboardPath, { method: "PUT", body: {
   ...mapSettings, desktop: [...mapSettings.desktop, { id: "health", x: 4, y: 5, w: 6, h: 6 }],
 }, expected: 400 });
 await viewer.request("/overview/connections?source=sign-ins", { expected: 403 });
+await viewer.request("/overview/firewall", { expected: 403 });
+await guest.request("/overview/firewall", { expected: 401 });
+assert.equal(typeof (await operator.request("/overview/firewall")).enabled, "boolean");
 const signIns = await client.request("/overview/connections?source=sign-ins&hours=24");
 if (process.env.KOSMOS_EXPECT_UPGRADE === "1") assert(signIns.countries.some(x => x.country === "TH" && x.count >= 1));
 assert(!JSON.stringify(signIns).includes("192.0.2.123"));

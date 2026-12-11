@@ -12,6 +12,7 @@ const titles = {
   "recent-incidents": "Recent incidents",
   integrations: "Integration health",
   ai: "AI usage today (UTC)",
+  firewall: "OPNsense firewall",
 } as const;
 
 export type WidgetId = keyof typeof titles;
@@ -72,7 +73,9 @@ export function fits(widget: Widget, layout: Widget[], width: number) {
 }
 
 export function findPlace(id: WidgetId, layout: Widget[], breakpoint: Breakpoint) {
-  const template = defaultLayout[breakpoint].find(widget => widget.id === id)!;
+  const template = id === "firewall"
+    ? { id, x: 0, y: breakpoint === "desktop" ? 58 : 99, w: columns[breakpoint], h: 18 }
+    : defaultLayout[breakpoint].find(widget => widget.id === id)!;
   if (fits(template, layout, columns[breakpoint])) return template;
   for (let y = 0; y <= maxRows - template.h; y++) {
     for (let x = 0; x <= columns[breakpoint] - template.w; x++) {
