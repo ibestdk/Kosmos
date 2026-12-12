@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.8.0
+
+- Added the HAProxy traffic widget for standard HTTP access logs over OPNsense syslog.
+- Added optional firewall block-burst and multi-port notices, with configurable thresholds and notification routing.
+- Added a database migration for sanitized HAProxy event metadata.
+
 ## v0.7.0
 
 - Added optional direct OPNsense syslog over mutual TLS for firewall records and Suricata EVE alerts.

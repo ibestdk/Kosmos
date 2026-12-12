@@ -13,6 +13,7 @@ const titles = {
   integrations: "Integration health",
   ai: "AI usage today (UTC)",
   firewall: "OPNsense firewall",
+  haproxy: "HAProxy traffic",
 } as const;
 
 export type WidgetId = keyof typeof titles;
@@ -73,7 +74,7 @@ export function fits(widget: Widget, layout: Widget[], width: number) {
 }
 
 export function findPlace(id: WidgetId, layout: Widget[], breakpoint: Breakpoint) {
-  const template = id === "firewall"
+  const template = id === "firewall" || id === "haproxy"
     ? { id, x: 0, y: breakpoint === "desktop" ? 58 : 99, w: columns[breakpoint], h: 18 }
     : defaultLayout[breakpoint].find(widget => widget.id === id)!;
   if (fits(template, layout, columns[breakpoint])) return template;

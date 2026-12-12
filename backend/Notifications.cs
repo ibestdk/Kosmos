@@ -8,7 +8,7 @@ namespace Kosmos;
 internal sealed class Notifications(IDataProtectionProvider protection, IConfiguration config)
 {
     internal static readonly string[] Providers = ["Email", "Teams", "Slack", "LINE", "Discord", "Telegram", "GoogleChat", "PagerDuty", "Webhook"];
-    internal static readonly string[] EventKinds = ["Alerts", "Incidents", "Health"];
+    internal static readonly string[] EventKinds = ["Alerts", "Incidents", "Health", "Network"];
     private readonly IConfiguration configuration = config;
     private readonly IDataProtector protector = protection.CreateProtector("Kosmos.NotificationDestination.v1");
 
@@ -43,7 +43,8 @@ internal sealed class Notifications(IDataProtectionProvider protection, IConfigu
     {
         var name = SafeData.Text(input.Name?.Trim());
         if (!Ingestion.Required(name, 120) || !Providers.Contains(input.Provider) || input.MinSeverity is < 0 or > 4 ||
-            input.Events is not { Length: >= 1 and <= 3 } || input.Events.Any(x => !EventKinds.Contains(x))) return Results.BadRequest();
+            input.Events is not { Length: >= 1 } || input.Events.Length > EventKinds.Length ||
+            input.Events.Any(x => !EventKinds.Contains(x))) return Results.BadRequest();
         var suppliesDestination = !string.IsNullOrWhiteSpace(input.Target) || !string.IsNullOrWhiteSpace(input.Secret);
         if (suppliesDestination && !c.Request.IsHttps)
             return Results.BadRequest(new { error = "Use the HTTPS version of Kosmos to configure a notification destination." });
@@ -139,7 +140,8 @@ internal sealed class Notifications(IDataProtectionProvider protection, IConfigu
         var channels = await db.NotificationChannels.Where(x => x.Enabled).ToListAsync(ct);
         foreach (var notice in notices)
         {
-            var kind = notice.IncidentId.HasValue ? "Incidents" : "Health";
+            var kind = notice.Key.StartsWith("firewall:", StringComparison.Ordinal) ? "Network" :
+                notice.IncidentId.HasValue ? "Incidents" : "Health";
             db.NotificationDeliveries.AddRange(channels.Where(x => x.Events.Contains(kind)).Select(channel =>
                 NewDelivery(channel.Id, notice.Key, kind, $"KOSMOS core · {notice.Kind}", kind == "Incidents" ? 3 : 2, notice.IncidentId, notice.At)));
         }

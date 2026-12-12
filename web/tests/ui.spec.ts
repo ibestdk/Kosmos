@@ -63,6 +63,8 @@ test("sign-in and operations dashboard", async ({ page }) => {
   if (process.env.KOSMOS_OPNSENSE_FIREWALL) {
     await page.getByLabel("Widget to add").selectOption("firewall");
     await page.getByRole("button", { name: "Add widget" }).click();
+    await page.getByLabel("Widget to add").selectOption("haproxy");
+    await page.getByRole("button", { name: "Add widget" }).click();
   }
 
   await map.scrollIntoViewIfNeeded();
@@ -98,6 +100,10 @@ test("sign-in and operations dashboard", async ({ page }) => {
     await expect(firewall.getByRole("heading", { name: "Recent events · 192.0.2.3" })).toBeVisible();
     await expect(firewall.getByText(/Synthetic verification alert/)).toBeVisible();
     await firewall.getByRole("button", { name: "Clear IP filter" }).click();
+    const proxy = page.getByRole("article", { name: "HAProxy traffic", exact: true });
+    await proxy.getByRole("button", { name: /^shop / }).click();
+    await expect(proxy.getByRole("heading", { name: "Recent HTTP requests · shop" })).toBeVisible();
+    await expect(proxy.getByText(/shop\/app1/)).toBeVisible();
   }
 
   await page.setViewportSize({ width: 390, height: 804 });

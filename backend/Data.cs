@@ -29,6 +29,7 @@ public sealed partial class Store(DbContextOptions<Store> options) : IdentityDbC
         ConfigureOperations(b);
         ConfigureNotifications(b);
         b.Entity<FirewallEvent>().HasIndex(x => x.ReceivedAt);
+        b.Entity<FirewallEvent>().HasIndex(x => new { x.Kind, x.ReceivedAt });
         b.Entity<FirewallEvent>().HasIndex(x => new { x.SourceIp, x.ReceivedAt });
         b.Entity<Site>().HasKey(x => x.Name);
         b.Entity<Integration>().HasIndex(x => x.KeyHash).IsUnique();

@@ -6,6 +6,7 @@ import { ConnectionsMap } from "./connections-map";
 import { CustomDashboard } from "./custom-dashboard";
 import { type DashboardLayout, type WidgetId, widgetTitles } from "./dashboard-layout";
 import { FirewallWidget } from "./firewall";
+import { ProxyWidget } from "./haproxy";
 import { Panel, Pill, State } from "./shared";
 
 type OverviewData = { now: string; freshness: string; hours: number; active: number; assets: number;
@@ -26,6 +27,8 @@ export function Overview({ hours, revision, navigate, admin, operate }: {
   const widgets: Record<WidgetId, ReactNode> = {
     firewall: operate ? <FirewallWidget hours={data.hours} revision={revision} /> :
       <Panel title={widgetTitles.firewall}><State>Available to operators and administrators.</State></Panel>,
+    haproxy: operate ? <ProxyWidget hours={data.hours} revision={revision} /> :
+      <Panel title={widgetTitles.haproxy}><State>Available to operators and administrators.</State></Panel>,
     incidents: <Metric id="incidents" value={data.openIncidents} icon={AlertTriangle} onClick={() => navigate("incidents")} />,
     "active-alerts": <Metric id="active-alerts" value={data.active} icon={Activity} onClick={() => navigate("alerts", { status: "Active" })} />,
     assets: <Metric id="assets" value={data.assets} icon={Server} onClick={() => navigate("noc")} />,

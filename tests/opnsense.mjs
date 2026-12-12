@@ -34,6 +34,10 @@ export async function createSyslogFixture(path) {
     KOSMOS_OPNSENSE_PORT: port,
     KOSMOS_OPNSENSE_CERT_DIR: server,
     KOSMOS_OPNSENSE_CLIENT_SHA256: new X509Certificate(client.cert).fingerprint256,
+    KOSMOS_OPNSENSE_BURST_ALERTS: "true",
+    KOSMOS_OPNSENSE_SCAN_PORTS: "2",
+    KOSMOS_OPNSENSE_BLOCK_THRESHOLD: "3",
+    KOSMOS_OPNSENSE_ALERT_INTERFACES: "wan-test",
   } };
 }
 
@@ -65,6 +69,8 @@ export async function verifySyslog(fixture, origin, username, password) {
     payload: "sensitive-test-payload",
   });
   const framed = Buffer.byteLength(eve) + " " + eve;
+  const proxy = "<134>1 " + stamp + " opnsense haproxy 101 - - ";
+  const proxyBody = '[13/Dec/2026:08:00:00.101] web~ shop/app1 0/0/1/6/17 503 123 - - ---- 1/1/0/0/0 0/0 "GET /orders?token=proxy-test-secret HTTP/1.1"';
   // The TLS 1.3 client can see secureConnect before the server rejects its certificate.
   const rejected = filter + inboundBlock.replace("192.0.2.3", "192.0.2.254") + "\n";
   await send(fixture, {}, [rejected]).catch(() => {});
@@ -72,6 +78,11 @@ export async function verifySyslog(fixture, origin, username, password) {
   await send(fixture, fixture.client, [filter.slice(0, 12), filter.slice(12) + inboundBlock + "\n" +
     filter + inboundBlock.replace(",block,", ",pass,") + "\n" + passed6 + "\n",
     filter + "malformed\n" + framed.slice(0, 1), framed.slice(1)]);
+  await send(fixture, fixture.client, [
+    proxy + "192.0.2.35:62001 " + proxyBody + "\n",
+    proxy + "2001:db8::35:62001 " + proxyBody.replace("shop/app1", "api/app2").replace("/17 503", "/+17 404") + "\n",
+    proxy + "malformed\n",
+  ]);
 
   const admin = new Client(origin);
   await admin.login(username, password);
@@ -91,5 +102,18 @@ export async function verifySyslog(fixture, origin, username, password) {
   assert(stats.recent.some(event => event.signature === "Synthetic verification alert" && event.action === "Detected"));
   assert(!JSON.stringify(stats).includes("sensitive-test-payload"));
   assert.equal((await admin.request("/overview/firewall?hours=1&ip=192.0.2.3")).recent.length, 3);
+  const traffic = await eventually(async () => {
+    const result = await admin.request("/overview/haproxy?hours=1");
+    return result.summary.requests === 2 && result;
+  });
+  assert.deepEqual(traffic.summary, { requests: 2, clientErrors: 1, serverErrors: 1, p95Ms: 17 });
+  assert.deepEqual(traffic.backends.find(x => x.backend === "api"),
+    { backend: "api", requests: 1, serverErrors: 0, p95Ms: null });
+  assert(traffic.recent.some(event => event.sourceIp === "2001:db8::35" && event.httpStatus === 404));
+  assert(!JSON.stringify(traffic).includes("proxy-test-secret"));
+  const filtered = await admin.request("/overview/haproxy?hours=1&backend=shop");
+  assert.deepEqual(filtered.recent.map(x => x.backendServer), ["app1"]);
   console.log("PASS direct OPNsense mutual TLS, IPv4/IPv6 filterlog, EVE framing, source rankings and IP filter");
+  console.log("PASS HAProxy status, IPv6 peer, p95, backend filter and request redaction");
+  return admin;
 }
