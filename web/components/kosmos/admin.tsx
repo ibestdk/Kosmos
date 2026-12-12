@@ -156,7 +156,8 @@ function SystemSettings() {
 }
 
 function Audit({ query, navigate, auth }: ViewProps & { auth: boolean }) {
-  const { value, error, refresh } = useRead<Page<Activity>>((auth ? "/auth-audit?" : "/audit?") + searchString(query));
+  const { value, error, refresh } = useRead<Page<Activity> & { dbIpAttribution?: boolean }>(
+    (auth ? "/auth-audit?" : "/audit?") + searchString(query));
   return <Panel title={auth ? "Authentication events" : "Operational activity"} action={auth && <a href="/api/v1/auth-audit/export">Export JSON</a>}>
     {auth && <form key={searchString(query)} className="filters" onSubmit={e => {
       e.preventDefault(); const f = new FormData(e.currentTarget);
@@ -178,5 +179,6 @@ function Audit({ query, navigate, auth }: ViewProps & { auth: boolean }) {
             ["Subject", x.providerSubject], ["Authentication factors", x.authenticationFactors], ["Assurance", x.assurance], ["Detail", x.detail]]} /></details></td>
         </tr>)}</tbody></table></div>}
     {value && <Paging data={value} onPage={page => navigate("settings", { ...query, tab: auth ? "auth" : "audit", page: String(page) })} />}
+    {auth && value?.dbIpAttribution && <p className="muted"><a href="https://db-ip.com/">IP Geolocation by DB-IP</a></p>}
   </Panel>;
 }

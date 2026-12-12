@@ -14,23 +14,32 @@ const sphere = { type: "Sphere" } as const;
 const graticule = geoGraticule10();
 const countryNames = new Intl.DisplayNames(["en"], { type: "region" });
 type Country = { country: string; count: number };
-type Origins = { countries: Country[]; total: number; unknown: number; geoIpConfigured: boolean };
-type Source = "wazuh" | "sign-ins";
+type Origins = { countries: Country[]; total: number; unknown: number; geoIpConfigured: boolean; dbIpAttribution: boolean };
+type Source = "wazuh" | "sign-ins" | "opnsense";
 
-export function ConnectionsMap({ hours, revision, admin }: { hours: string; revision: number; admin: boolean }) {
+export function ConnectionsMap({ hours, revision, admin, operate }: { hours: string; revision: number; admin: boolean; operate: boolean }) {
   const [source, setSource] = useState<Source>("wazuh");
   const [selected, setSelected] = useState<string | null>(null);
-  const activeSource = admin ? source : "wazuh";
+  const tabs: { id: Source; label: string; noun: string }[] = [
+    { id: "wazuh", label: "Wazuh", noun: "Wazuh alert groups" },
+  ];
+  if (operate) tabs.push({ id: "opnsense", label: "OPNsense", noun: "inbound firewall records" });
+  if (admin) tabs.push({ id: "sign-ins", label: "Sign-ins", noun: "sign-in attempts" });
+  const active = tabs.find(tab => tab.id === source) ?? tabs[0];
   const { value, error, refresh } = useRead<Origins>(
-    "/overview/connections?" + new URLSearchParams({ source: activeSource, hours }), revision,
+    "/overview/connections?" + new URLSearchParams({ source: active.id, hours }), revision,
   );
+  useEffect(() => {
+    if (active.id !== "opnsense") return;
+    const timer = window.setInterval(refresh, 30_000);
+    return () => window.clearInterval(timer);
+  }, [active.id, refresh]);
   const countries = value?.countries;
   const mapped = useMemo(() => new Map((countries ?? []).flatMap(country => {
     const id = alpha2ToNumeric(country.country);
     return id ? [[id, country] as const] : [];
   })), [countries]);
   const current = countries?.find(row => row.country === selected);
-  const noun = activeSource === "sign-ins" ? "sign-in attempts" : "Wazuh alert groups";
   const largest = countries?.[0]?.count || 1;
 
   function changeSource(next: Source) {
@@ -42,21 +51,21 @@ export function ConnectionsMap({ hours, revision, admin }: { hours: string; revi
     <div className="connections-map">
       <div className="connection-map-toolbar">
         <div className="connection-map-filters" aria-label="Connection data sources">
-          {admin ? <>
-            <Button size="sm" variant={activeSource === "wazuh" ? "secondary" : "ghost"} aria-pressed={activeSource === "wazuh"}
-              onClick={() => changeSource("wazuh")}>Wazuh</Button>
-            <Button size="sm" variant={activeSource === "sign-ins" ? "secondary" : "ghost"} aria-pressed={activeSource === "sign-ins"}
-              onClick={() => changeSource("sign-ins")}>Sign-ins</Button>
-          </> : <span className="muted">Wazuh source IPs</span>}
+          {tabs.length > 1 ? tabs.map(tab =>
+            <Button key={tab.id} size="sm" variant={active.id === tab.id ? "secondary" : "ghost"}
+              aria-pressed={active.id === tab.id} onClick={() => changeSource(tab.id)}>{tab.label}</Button>
+          ) : <span className="muted">Wazuh source IPs</span>}
         </div>
-        {value && <span className="connection-map-total"><strong>{value.total.toLocaleString()}</strong> {noun}</span>}
+        {value && <span className="connection-map-total"><strong>{value.total.toLocaleString()}</strong> {active.noun}</span>}
       </div>
       {error ? <State error={error} retry={refresh} /> : <div className="connection-map-grid">
         <div className="connection-map-visual">
           <WorldMap mapped={mapped} selected={selected} onSelect={setSelected} />
           <div className="connection-map-caption">
             <span>{current ? countryName(current.country) + " · " + current.count.toLocaleString() : "Country totals from source IPs"}</span>
-            <span className="muted">Natural Earth</span>
+            <span className="muted">{value?.dbIpAttribution && <>
+              <a href="https://db-ip.com/">IP Geolocation by DB-IP</a> · </>
+            }Natural Earth</span>
           </div>
         </div>
         <div className="connection-map-ranking">

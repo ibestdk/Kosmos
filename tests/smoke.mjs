@@ -58,6 +58,8 @@ await client.request(dashboardPath, { method: "PUT", body: {
   ...mapSettings, desktop: [...mapSettings.desktop, { id: "health", x: 4, y: 5, w: 6, h: 6 }],
 }, expected: 400 });
 await viewer.request("/overview/connections?source=sign-ins", { expected: 403 });
+await viewer.request("/overview/connections?source=opnsense", { expected: 403 });
+assert.equal(typeof (await operator.request("/overview/connections?source=opnsense")).total, "number");
 await viewer.request("/overview/firewall", { expected: 403 });
 await viewer.request("/overview/haproxy", { expected: 403 });
 await guest.request("/overview/firewall", { expected: 401 });

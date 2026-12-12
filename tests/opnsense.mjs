@@ -113,6 +113,10 @@ export async function verifySyslog(fixture, origin, username, password) {
   assert(!JSON.stringify(traffic).includes("proxy-test-secret"));
   const filtered = await admin.request("/overview/haproxy?hours=1&backend=shop");
   assert.deepEqual(filtered.recent.map(x => x.backendServer), ["app1"]);
+  const origins = await admin.request("/overview/connections?source=opnsense&hours=1");
+  assert.equal(origins.total, 3, "Only inbound filterlog records count on the OPNsense map");
+  assert.equal(origins.total, origins.unknown + origins.countries.reduce((sum, row) => sum + row.count, 0));
+  assert(!JSON.stringify(origins).includes("192.0.2.3"), "The origin API exposes aggregate counts only");
   console.log("PASS direct OPNsense mutual TLS, IPv4/IPv6 filterlog, EVE framing, source rankings and IP filter");
   console.log("PASS HAProxy status, IPv6 peer, p95, backend filter and request redaction");
   return admin;
