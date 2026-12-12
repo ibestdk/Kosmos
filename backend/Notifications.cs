@@ -43,7 +43,8 @@ internal sealed class Notifications(IDataProtectionProvider protection, IConfigu
     {
         var name = SafeData.Text(input.Name?.Trim());
         if (!Ingestion.Required(name, 120) || !Providers.Contains(input.Provider) || input.MinSeverity is < 0 or > 4 ||
-            input.Events is not { Length: >= 1 and <= 3 } || input.Events.Any(x => !EventKinds.Contains(x))) return Results.BadRequest();
+            input.Events is not { Length: >= 1 } || input.Events.Length > EventKinds.Length ||
+            input.Events.Any(x => !EventKinds.Contains(x))) return Results.BadRequest();
         var suppliesDestination = !string.IsNullOrWhiteSpace(input.Target) || !string.IsNullOrWhiteSpace(input.Secret);
         if (suppliesDestination && !c.Request.IsHttps)
             return Results.BadRequest(new { error = "Use the HTTPS version of Kosmos to configure a notification destination." });

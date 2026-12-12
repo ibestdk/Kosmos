@@ -41,6 +41,8 @@ test("OIDC code exchange, mapped role, and signed audit evidence", async ({ brow
   await setup.getByRole("button", { name: "Add channel" }).click();
   await setup.getByLabel("Channel name").fill("Signed fixture webhook");
   await setup.getByLabel("Provider").selectOption("Webhook");
+  await setup.getByRole("checkbox", { name: "Health", exact: true }).check();
+  await setup.getByRole("checkbox", { name: "Network", exact: true }).check();
   const fixtureUrl = "https://oidc-proxy/test-notifications";
   const fixtureSecret = "notification-fixture-signing-secret";
   await setup.getByLabel("Webhook URL").fill("https://127.0.0.1/internal");
@@ -52,6 +54,7 @@ test("OIDC code exchange, mapped role, and signed audit evidence", async ({ brow
   await setup.getByRole("button", { name: "Save channel" }).click();
   await expect(setup.getByRole("heading", { name: "Signed fixture webhook" })).toBeVisible();
   const channels = await (await setup.request.get("/api/v1/notifications")).json();
+  expect(channels.channels[0].events).toEqual(expect.arrayContaining(["Alerts", "Incidents", "Health", "Network"]));
   expect(JSON.stringify(channels)).not.toContain(fixtureSecret);
   expect(JSON.stringify(channels)).not.toContain(fixtureUrl);
   await setup.getByRole("button", { name: "Send test" }).click();
