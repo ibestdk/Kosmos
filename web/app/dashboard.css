@@ -85,3 +85,12 @@
   outline: 1px solid currentColor;
   outline-offset: -1px;
 }
+
+.proxy-backends {
+  margin-block: 1rem;
+}
+
+.proxy-backends [aria-pressed="true"] {
+  outline: 1px solid currentColor;
+  outline-offset: -1px;
+}

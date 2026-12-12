@@ -8,7 +8,7 @@ namespace Kosmos;
 internal sealed class Notifications(IDataProtectionProvider protection, IConfiguration config)
 {
     internal static readonly string[] Providers = ["Email", "Teams", "Slack", "LINE", "Discord", "Telegram", "GoogleChat", "PagerDuty", "Webhook"];
-    internal static readonly string[] EventKinds = ["Alerts", "Incidents", "Health"];
+    internal static readonly string[] EventKinds = ["Alerts", "Incidents", "Health", "Network"];
     private readonly IConfiguration configuration = config;
     private readonly IDataProtector protector = protection.CreateProtector("Kosmos.NotificationDestination.v1");
 
@@ -139,7 +139,8 @@ internal sealed class Notifications(IDataProtectionProvider protection, IConfigu
         var channels = await db.NotificationChannels.Where(x => x.Enabled).ToListAsync(ct);
         foreach (var notice in notices)
         {
-            var kind = notice.IncidentId.HasValue ? "Incidents" : "Health";
+            var kind = notice.Key.StartsWith("firewall:", StringComparison.Ordinal) ? "Network" :
+                notice.IncidentId.HasValue ? "Incidents" : "Health";
             db.NotificationDeliveries.AddRange(channels.Where(x => x.Events.Contains(kind)).Select(channel =>
                 NewDelivery(channel.Id, notice.Key, kind, $"KOSMOS core · {notice.Kind}", kind == "Incidents" ? 3 : 2, notice.IncidentId, notice.At)));
         }

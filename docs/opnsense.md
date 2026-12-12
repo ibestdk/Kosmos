@@ -9,7 +9,7 @@ OPNsense sends firewall records and Suricata EVE alerts directly to KOSMOS core 
 3. Import the server issuer into OPNsense's trust store. Import a dedicated TLS client certificate and its private key into OPNsense and select that certificate on the logging target. Get the leaf certificate fingerprint with `openssl x509 -in opnsense-client.crt -noout -fingerprint -sha256`. Keep the client private key in OPNsense.
 4. Set `KOSMOS_OPNSENSE_BIND` to the private Docker host address reachable from OPNsense. Set `KOSMOS_OPNSENSE_FIREWALL` to a label for the appliance, `KOSMOS_OPNSENSE_CLIENT_SHA256` to the fingerprint value without its label, and `KOSMOS_OPNSENSE_CERT_DIR` to the host directory containing the server certificate and key. The host port defaults to `6514`. Allow TCP to that port only from the firewall or its management network. To renew the pinned client certificate, update the fingerprint and recreate the API container.
 
-For an existing installation, set `KOSMOS_VERSION=0.7.0` or the version of your downloaded files before pulling. When upgrading, retain the original database passwords and volumes.
+For an existing installation, set `KOSMOS_VERSION` to the version of your downloaded files before pulling. When upgrading, retain the original database passwords and volumes.
 
 ```sh
 docker compose -f compose.yaml -f compose.opnsense.yaml pull
@@ -24,6 +24,16 @@ In **System → Settings → Logging → Targets**, add a target using TLS, the 
 
 Open **Overview → Customize dashboard**, add **OPNsense firewall**, and save the layout as an Admin or Operator. Select an IP in either ranking to filter recent events. The top sources show inbound firewall records within the selected period. Repeated sources have more than one such record, and the same connection can generate multiple records. The direct receiver uses receipt time for ranking and retention. It stores normalized event fields for 30 days. Unrecognized applications and non-alert EVE records are ignored, and packet payloads and original log lines are discarded.
 
-For heavy traffic, forward selected logged rules or retain high-volume logs in a dedicated collector. The KOSMOS receiver buffers a limited number of events in memory and applies backpressure, so it is unsuitable as the only durable raw log archive. CrowdSec decisions, HAProxy logs and other plugin formats require additional adapters. A firewall block recorded here reports a matched packet, and an active CrowdSec ban is a separate concept.
+For heavy traffic, forward selected logged rules or retain high-volume logs in a dedicated collector. The KOSMOS receiver buffers a limited number of events in memory and applies backpressure, so it is unsuitable as the only durable raw log archive. A recorded firewall block reports a matched packet. CrowdSec active bans require a separate data source.
+
+## Firewall notifications
+
+Set `KOSMOS_OPNSENSE_BURST_ALERTS=true` in the existing `.env` and apply the Compose overlay again. The monitor evaluates the last completed five-minute window. It raises an Operations desk notice when a source is blocked on at least `KOSMOS_OPNSENSE_SCAN_PORTS` distinct destination ports on an interface (default 10), or when an interface records at least `KOSMOS_OPNSENSE_BLOCK_THRESHOLD` inbound blocks (default 300). Restrict evaluation to selected interface identifiers with a comma-separated `KOSMOS_OPNSENSE_ALERT_INTERFACES` such as `igb0,igb1`. Link-local IPv4 and IPv6 sources are excluded from these notices. An IP or interface can produce at most one notice of each applicable type per window. Open **Settings → Notifications** and enable the **Network** event on a destination to forward the notice type.
+
+## Suricata and HAProxy
+
+- For Suricata, enable **EVE syslog output** and include `suricata` alongside `filterlog` in the existing TLS target. Include the `info` level if filtering by severity. Check **Suricata alerts** in the **OPNsense firewall** widget once OPNsense produces an EVE alert.
+- For HAProxy, enable syslog logging and the **Detailed Logging** option for the HTTP public service (frontend). The OPNsense HAProxy plugin emits the standard `httplog` format for a detailed HTTP frontend. Leave normal request logging enabled for complete request and error counts. Add `haproxy` to the existing TLS target. In **Overview → Customize dashboard**, add **HAProxy traffic** and save the layout.
+- The HAProxy widget shows observed HTTP requests, 4xx and 5xx counts, p95 request duration, backend breakdowns and recent records with the source IP, frontend, backend and server. The source IP is the address logged by HAProxy and can be an upstream proxy. p95 uses completed duration samples only. KOSMOS discards URL paths, query strings, headers, cookies and original log lines. TCP passthrough, custom log formats and backend health-check messages need separate inputs.
 
 See the OPNsense [remote logging](https://docs.opnsense.org/manual/settingsmenu.html#logging) and [Intrusion Detection](https://docs.opnsense.org/manual/ips.html) documentation.

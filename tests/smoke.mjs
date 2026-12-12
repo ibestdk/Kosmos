@@ -59,6 +59,7 @@ await client.request(dashboardPath, { method: "PUT", body: {
 }, expected: 400 });
 await viewer.request("/overview/connections?source=sign-ins", { expected: 403 });
 await viewer.request("/overview/firewall", { expected: 403 });
+await viewer.request("/overview/haproxy", { expected: 403 });
 await guest.request("/overview/firewall", { expected: 401 });
 assert.equal(typeof (await operator.request("/overview/firewall")).enabled, "boolean");
 const signIns = await client.request("/overview/connections?source=sign-ins&hours=24");

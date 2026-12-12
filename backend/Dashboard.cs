@@ -19,7 +19,7 @@ internal static class Dashboard
     private static readonly HashSet<string> WidgetIds = new(StringComparer.Ordinal)
     {
         "incidents", "active-alerts", "assets", "availability", "security-alerts", "map",
-        "trend", "severity", "health", "affected-assets", "recent-incidents", "integrations", "ai", "firewall"
+        "trend", "severity", "health", "affected-assets", "recent-incidents", "integrations", "ai", "firewall", "haproxy"
     };
 
     internal sealed record Widget(string Id, int X, int Y, int W, int H);
@@ -34,6 +34,7 @@ internal static class Dashboard
         api.MapDelete("/overview/layout", ResetLayout);
         api.MapGet("/overview/connections", GetConnections);
         api.MapGet("/overview/firewall", FirewallDashboard.Get).RequireAuthorization("Operate");
+        api.MapGet("/overview/haproxy", FirewallDashboard.GetProxy).RequireAuthorization("Operate");
     }
 
     private static async Task<IResult> GetLayout(HttpContext c, Store db, CancellationToken ct)

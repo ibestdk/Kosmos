@@ -63,6 +63,7 @@ public sealed class OperationsMonitor(IServiceScopeFactory scopes, IHttpClientFa
             db.OperationsNotices.Add(new OperationsNotice { Key = prefix + issue.Key, Kind = issue.Kind, Message = issue.Message, At = now });
 
         RouteIncidents(db, unacknowledged, schedule, now);
+        await FirewallAlerts.Queue(db, config, now, ct);
         var notices = db.ChangeTracker.Entries<OperationsNotice>().Where(x => x.State == EntityState.Added).Select(x => x.Entity).ToList();
         await Notifications.QueueOperations(db, notices, ct);
         await db.SaveChangesAsync(ct);

@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { mkdir, readFile } from "node:fs/promises";
 import { randomBytes, randomUUID } from "node:crypto";
 import { get } from "node:https";
@@ -66,7 +67,26 @@ try {
     compose("exec", "-T", "db", "psql", "-U", "kosmos", "-d", "kosmos", "-v", "ON_ERROR_STOP=1", "-c", loginFixture);
     run(process.execPath, ["tests/smoke.mjs"]);
   }
-  if (syslog) await verifySyslog(syslog, origin, env.ADMIN_USERNAME, password);
+  if (syslog) {
+    const admin = await verifySyslog(syslog, origin, env.ADMIN_USERNAME, password);
+    compose("exec", "-T", "db", "psql", "-U", "kosmos", "-d", "kosmos", "-v", "ON_ERROR_STOP=1", "-c", `
+      INSERT INTO "FirewallEvents" ("Id", "ReceivedAt", "Firewall", "Kind", "Action", "SourceIp",
+        "DestinationIp", "DestinationPort", "Interface", "Direction", "Protocol", "Rule")
+      SELECT gen_random_uuid(), date_bin('5 minutes', CURRENT_TIMESTAMP, TIMESTAMPTZ 'epoch') + period,
+        'firewall-test', 'Firewall', 'Blocked', source, '203.0.113.4', port, iface, 'in', 'TCP', 'notice-test'
+      FROM unnest(ARRAY[INTERVAL '-1 minute', INTERVAL '1 second']) period
+      CROSS JOIN (VALUES ('192.0.2.77', 'wan-test'), ('fe80::77', 'wan-test'), ('192.0.2.88', 'lan-test')) v(source, iface)
+      CROSS JOIN generate_series(8300, 8302) port;
+    `);
+    const notices = await eventually(async () => {
+      const result = (await admin.request("/operations/notices")).filter(x => x.key.startsWith("firewall:"));
+      return result.length >= 2 && result;
+    });
+    assert(notices.some(x => x.kind === "Firewall block burst" && x.message.includes("3 inbound blocks on wan-test")));
+    assert(notices.some(x => x.kind === "Firewall multi-port blocks" && x.message.includes("192.0.2.77")));
+    assert(notices.every(x => !x.message.includes("fe80::") && !x.message.includes("lan-test")));
+    console.log("PASS firewall notices use five-minute thresholds and exclude link-local and unselected interfaces");
+  }
   const grants = `DO $verify$
   BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kosmos_app' AND NOT rolsuper AND NOT rolcreaterole AND NOT rolcreatedb)

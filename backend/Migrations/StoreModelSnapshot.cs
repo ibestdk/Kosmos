@@ -462,6 +462,12 @@ namespace Kosmos.Api.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<string>("Backend")
+                        .HasColumnType("text");
+
+                    b.Property<string>("BackendServer")
+                        .HasColumnType("text");
+
                     b.Property<string>("DestinationIp")
                         .IsRequired()
                         .HasColumnType("text");
@@ -473,9 +479,18 @@ namespace Kosmos.Api.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<int?>("DurationMs")
+                        .HasColumnType("integer");
+
                     b.Property<string>("Firewall")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<string>("Frontend")
+                        .HasColumnType("text");
+
+                    b.Property<int?>("HttpStatus")
+                        .HasColumnType("integer");
 
                     b.Property<string>("Interface")
                         .IsRequired()
@@ -509,6 +524,8 @@ namespace Kosmos.Api.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("ReceivedAt");
+
+                    b.HasIndex("Kind", "ReceivedAt");
 
                     b.HasIndex("SourceIp", "ReceivedAt");
 

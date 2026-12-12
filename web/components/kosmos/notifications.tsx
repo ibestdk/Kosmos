@@ -83,7 +83,7 @@ function ChannelEditor({ list, channel, https, close, save }: {
       <Choice label="Minimum alert severity" name="severity" value={String(channel?.minSeverity ?? 3)}
         options={levels.map((label, index) => [String(index), label])} />
       <fieldset className="ops-fieldset wide"><legend>Events to send</legend><div className="ops-choices">
-        {["Alerts", "Incidents", "Health"].map(event => <label key={event}><input type="checkbox" name="event" value={event}
+        {["Alerts", "Incidents", "Health", "Network"].map(event => <label key={event}><input type="checkbox" name="event" value={event}
           defaultChecked={(channel?.events ?? ["Alerts", "Incidents"]).includes(event)} />{event}</label>)}
       </div></fieldset>
       {!channel && <small className="wide">New channels start paused. Send a test before enabling them.</small>}

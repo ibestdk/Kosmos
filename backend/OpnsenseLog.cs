@@ -12,9 +12,13 @@ internal static partial class OpnsenseLog
         RegexOptions.NonBacktracking)]
     private static partial Regex Modern();
 
-    [GeneratedRegex(@"^<[0-9]{1,3}>[A-Za-z]{3} +[0-9]{1,2} [0-9]{2}:[0-9]{2}:[0-9]{2} \S+ (?<app>filterlog|suricata)(?:\[[0-9]+\])?: *(?<body>.*)$",
+    [GeneratedRegex(@"^<[0-9]{1,3}>[A-Za-z]{3} +[0-9]{1,2} [0-9]{2}:[0-9]{2}:[0-9]{2} \S+ (?<app>filterlog|suricata|haproxy)(?:\[[0-9]+\])?: *(?<body>.*)$",
         RegexOptions.NonBacktracking)]
     private static partial Regex Legacy();
+
+    [GeneratedRegex(@"^(?<peer>\S+) +\[[^\]]+\] +(?<frontend>\S+) +(?<backend>[^/ ]+)/(?<server>\S+) +(?:-?[0-9]+/){4}(?<duration>\+?-?[0-9]+) +(?<status>[1-5][0-9]{2}) +[+]?[0-9]+(?: |$)",
+        RegexOptions.NonBacktracking)]
+    private static partial Regex HttpLog();
 
     public static FirewallEvent? Parse(string frame, string firewall, DateTimeOffset receivedAt)
     {
@@ -27,6 +31,7 @@ internal static partial class OpnsenseLog
         {
             "filterlog" => FilterLog(body),
             "suricata" => Eve(body),
+            "haproxy" => Proxy(body),
             _ => null
         };
         if (result is null) return null;
@@ -34,6 +39,28 @@ internal static partial class OpnsenseLog
         result.ReceivedAt = receivedAt;
         result.OccurredAt ??= time;
         return result;
+    }
+
+    private static FirewallEvent? Proxy(string body)
+    {
+        var match = HttpLog().Match(body);
+        if (!match.Success) return null;
+        var peer = match.Groups["peer"].Value;
+        var delimiter = peer.LastIndexOf(':');
+        if (delimiter < 1 || !ushort.TryParse(peer.AsSpan(delimiter + 1), NumberStyles.None, CultureInfo.InvariantCulture, out _) ||
+            Address(peer[..delimiter].Trim('[', ']')) is not { } source) return null;
+        return new FirewallEvent
+        {
+            Kind = "HAProxy",
+            Protocol = "HTTP",
+            SourceIp = source,
+            Frontend = Clean(match.Groups["frontend"].Value, 128),
+            Backend = Clean(match.Groups["backend"].Value, 128),
+            BackendServer = Clean(match.Groups["server"].Value, 128),
+            HttpStatus = int.Parse(match.Groups["status"].Value, CultureInfo.InvariantCulture),
+            DurationMs = int.TryParse(match.Groups["duration"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var duration)
+                ? duration : null
+        };
     }
 
     private static FirewallEvent? FilterLog(string body)
