@@ -115,7 +115,8 @@ assert.equal(await client.request(dashboardPath), null);
 const alerts = await eventually(async () => {
   const page = await viewer.request("/alerts?site=" + site);
   return page.total === 3 && page.items.some(x => x.occurrences === 3 && x.sourceStatus === "Recovered") &&
-    page.items.some(x => x.occurrences === 2 && x.source === "wazuh") ? page.items : null;
+    page.items.some(x => x.occurrences === 2 && x.source === "wazuh") &&
+    page.items.some(x => x.title === "Recovery delivered first") ? page.items : null;
 });
 const wazuhOrigins = await viewer.request("/overview/connections?source=wazuh&hours=24");
 assert(wazuhOrigins.total >= 1);
