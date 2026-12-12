@@ -31,6 +31,11 @@ public sealed class GeoIp : IDisposable
     }
 
     public bool HasCountryDatabase => country is not null;
+    public bool CountryUsesDbIp => UsesDbIp(country);
+    public bool AuditUsesDbIp => CountryUsesDbIp || UsesDbIp(asn);
+
+    private static bool UsesDbIp(DatabaseReader? database) =>
+        database?.Metadata.DatabaseType.StartsWith("DBIP", StringComparison.OrdinalIgnoreCase) == true;
 
     public string? CountryCode(IPAddress ip)
     {
@@ -122,12 +127,12 @@ public static class AuthAudit
 
     internal static void Map(RouteGroupBuilder admin)
     {
-        admin.MapGet("/auth-audit", async (HttpContext c, Store db, string? actor, string? outcome, string? country,
+        admin.MapGet("/auth-audit", async (HttpContext c, Store db, GeoIp geo, string? actor, string? outcome, string? country,
             string? ip, DateTimeOffset? after, DateTimeOffset? before, int? page, CancellationToken ct) =>
         {
-            var data = await Operations.Page(Query(db, actor, outcome, country, ip, after, before), page, ct);
+            var data = await Operations.GetPage(Query(db, actor, outcome, country, ip, after, before), page, ct);
             await Write(c, c.User.FindFirstValue("kosmos_auth_method") ?? "session", "Read authentication audit", "Success");
-            return data;
+            return Results.Ok(new { data.Items, data.Total, data.Page, data.PageSize, dbIpAttribution = geo.AuditUsesDbIp });
         });
         admin.MapGet("/auth-audit/export", async (HttpContext c, Store db, DateTimeOffset? after, DateTimeOffset? before, long? cursor, CancellationToken ct) =>
         {

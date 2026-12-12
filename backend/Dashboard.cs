@@ -110,15 +110,22 @@ internal static class Dashboard
                 .ToListAsync(ct);
             var countries = new Dictionary<string, long>(StringComparer.Ordinal);
             foreach (var group in loginStats) Add(countries, group.Country, group.Count);
-            return MapResult(countries, loginStats.Sum(x => x.Count), geo.HasCountryDatabase);
+            return MapResult(countries, loginStats.Sum(x => x.Count), geo);
         }
 
-        if (source is not (null or "wazuh")) return Results.BadRequest();
+        if (source is not (null or "wazuh" or "opnsense")) return Results.BadRequest();
+        var opnsense = source == "opnsense";
+        if (opnsense && !c.User.IsInRole("Admin") && !c.User.IsInRole("Operator")) return Results.Forbid();
         var origins = await db.Database.SqlQuery<AddressCount>($"""
             WITH origins AS (
                 SELECT "SourceIp" AS "Ip", COUNT(*) AS "Count"
                 FROM "Alerts"
-                WHERE "Source" = 'wazuh' AND "LastSeen" >= {start}
+                WHERE NOT {opnsense} AND "Source" = 'wazuh' AND "LastSeen" >= {start}
+                GROUP BY "SourceIp"
+                UNION ALL
+                SELECT "SourceIp" AS "Ip", COUNT(*) AS "Count"
+                FROM "FirewallEvents"
+                WHERE {opnsense} AND "Kind" = 'Firewall' AND "Direction" = 'in' AND "ReceivedAt" >= {start}
                 GROUP BY "SourceIp"
             )
             SELECT "Ip", "Count", SUM("Count") OVER ()::bigint AS "Total"
@@ -130,7 +137,7 @@ internal static class Dashboard
             if (IPAddress.TryParse(row.Ip, out var address))
                 Add(sourceCountries, geo.CountryCode(address), row.Count);
         }
-        return MapResult(sourceCountries, origins.FirstOrDefault()?.Total ?? 0, geo.HasCountryDatabase);
+        return MapResult(sourceCountries, origins.FirstOrDefault()?.Total ?? 0, geo);
     }
 
     private static void Add(Dictionary<string, long> countries, string? country, long count)
@@ -139,10 +146,11 @@ internal static class Dashboard
             countries[country] = countries.GetValueOrDefault(country) + count;
     }
 
-    private static IResult MapResult(Dictionary<string, long> countries, long total, bool geoIpConfigured)
+    private static IResult MapResult(Dictionary<string, long> countries, long total, GeoIp geo)
     {
         var mapped = countries.Select(x => new CountryCount(x.Key, x.Value))
             .OrderByDescending(x => x.Count).ThenBy(x => x.Country).ToArray();
-        return Results.Ok(new { countries = mapped, total, unknown = total - mapped.Sum(x => x.Count), geoIpConfigured });
+        return Results.Ok(new { countries = mapped, total, unknown = total - mapped.Sum(x => x.Count),
+            geoIpConfigured = geo.HasCountryDatabase, dbIpAttribution = geo.CountryUsesDbIp });
     }
 }

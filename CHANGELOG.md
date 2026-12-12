@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.9.0
+
+- Added an OPNsense source to the Connection origins map for inbound firewall records.
+- Added linked DB-IP attribution on the map and Login Audit when a DB-IP database is loaded.
+- Uses the existing database schema and reads previously received firewall events.
+
 ## v0.8.0
 
 - Added the HAProxy traffic widget for standard HTTP access logs over OPNsense syslog.

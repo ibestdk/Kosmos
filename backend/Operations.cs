@@ -299,12 +299,17 @@ public static partial class Operations
         return Results.NoContent();
     }
 
-    internal static async Task<IResult> Page<T>(IQueryable<T> rows, int? page, CancellationToken ct)
+    internal sealed record PageData<T>(List<T> Items, int Total, int Page, int PageSize);
+
+    internal static async Task<IResult> Page<T>(IQueryable<T> rows, int? page, CancellationToken ct) =>
+        Results.Ok(await GetPage(rows, page, ct));
+
+    internal static async Task<PageData<T>> GetPage<T>(IQueryable<T> rows, int? page, CancellationToken ct)
     {
         var number = PageNumber(page);
         const int size = 25;
-        return Results.Ok(new { items = await rows.Skip((number - 1) * size).Take(size).ToListAsync(ct),
-            total = await rows.CountAsync(ct), page = number, pageSize = size });
+        return new(await rows.Skip((number - 1) * size).Take(size).ToListAsync(ct),
+            await rows.CountAsync(ct), number, size);
     }
 
     private static int PageNumber(int? page) => Math.Clamp(page ?? 1, 1, 10000);

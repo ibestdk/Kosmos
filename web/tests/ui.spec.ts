@@ -47,6 +47,12 @@ test("sign-in and operations dashboard", async ({ page }) => {
   await expect(page.getByText("Live updates", { exact: true })).toBeVisible();
   const map = page.getByRole("article", { name: "Connection origins" });
   await expect(map.getByRole("img", { name: "World map of connection origins by country" })).toBeVisible();
+  if (process.env.KOSMOS_OPNSENSE_FIREWALL) {
+    const opnsense = map.getByRole("button", { name: "OPNsense", exact: true });
+    await opnsense.click();
+    await expect(opnsense).toHaveAttribute("aria-pressed", "true");
+    await expect(map.getByText(/inbound firewall records/)).toBeVisible();
+  }
   await map.getByRole("button", { name: "Sign-ins" }).click();
   const thailand = map.getByRole("button", { name: /Thailand/ });
   await expect(thailand).toBeVisible();

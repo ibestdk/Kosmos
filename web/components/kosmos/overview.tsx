@@ -35,7 +35,7 @@ export function Overview({ hours, revision, navigate, admin, operate }: {
     availability: <Metric id="availability" value={data.availability != null ? data.availability.toFixed(1) + "%" : "Unknown"}
       icon={Crosshair} onClick={() => navigate("noc")} />,
     "security-alerts": <Metric id="security-alerts" value={data.security} icon={Shield} onClick={() => navigate("soc", { hours })} />,
-    map: <ConnectionsMap hours={String(data.hours)} revision={revision} admin={admin} />,
+    map: <ConnectionsMap hours={String(data.hours)} revision={revision} admin={admin} operate={operate} />,
     trend: <Trend data={data} />,
     severity: <Panel title={widgetTitles.severity}>
       <div className="severity-list">{[4, 3, 2, 1, 0].map(level => {
