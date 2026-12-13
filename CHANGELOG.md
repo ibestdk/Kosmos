@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.10.0
+
+- Added IP Investigation for Firewall, Suricata, HAProxy and Wazuh. Operators can select timeline records and attach them to a new or existing incident.
+- Added separate dashboard widgets for blocked destination ports, Suricata signatures, HAProxy errors and p95 latency, Wazuh rules, active Zabbix problems by site, open incident status, and sign-in outcomes.
+- Dashboard editing now inserts a widget into occupied space by moving the conflicting widgets down. Added a move-to-top control and keyboard shortcut.
+- Added a collapsible, resizable desktop sidebar with browser-local preferences.
+- Compose applies the incident evidence migration automatically. Keep the existing database volumes, certificates and environment settings.
+
 ## v0.9.0
 
 - Added an OPNsense source to the Connection origins map for inbound firewall records.

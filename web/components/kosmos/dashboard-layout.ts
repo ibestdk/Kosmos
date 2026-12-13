@@ -14,6 +14,14 @@ const titles = {
   ai: "AI usage today (UTC)",
   firewall: "OPNsense firewall",
   haproxy: "HAProxy traffic",
+  "firewall-ports": "Top blocked destination ports",
+  "ids-signatures": "Top Suricata signatures",
+  "proxy-errors": "HAProxy errors by backend",
+  "proxy-latency": "HAProxy backend latency",
+  "wazuh-rules": "Most frequent Wazuh rules",
+  "zabbix-sites": "Active Zabbix problems by site",
+  "incident-queue": "Open incidents by status",
+  "sign-in-outcomes": "Sign-in outcomes",
 } as const;
 
 export type WidgetId = keyof typeof titles;
@@ -24,10 +32,26 @@ export const widgetTitles = titles;
 export const widgetIds = Object.keys(titles) as WidgetId[];
 export const columns = { desktop: 24, mobile: 12 };
 export const maxRows = 300;
+const compactTiles: WidgetId[] = ["incidents", "active-alerts", "assets", "availability", "security-alerts"];
+
+export const widgetGroups = {
+  Overview: ["incidents", "active-alerts", "assets", "availability", "map", "trend", "severity", "integrations", "ai"],
+  NOC: ["health", "affected-assets", "zabbix-sites"],
+  SOC: ["security-alerts", "wazuh-rules", "ids-signatures"],
+  OPNsense: ["firewall", "firewall-ports"],
+  HAProxy: ["haproxy", "proxy-errors", "proxy-latency"],
+  Incidents: ["recent-incidents", "incident-queue"],
+  Authentication: ["sign-in-outcomes"],
+} satisfies Record<string, WidgetId[]>;
+
+export function widgetAccess(id: WidgetId, operate: boolean, admin: boolean) {
+  if (id === "sign-in-outcomes") return admin;
+  return operate || !["firewall", "haproxy", "firewall-ports", "ids-signatures", "proxy-errors", "proxy-latency"].includes(id);
+}
 
 export function minimum(id: WidgetId) {
   if (id === "map") return { w: 6, h: 10 };
-  if (widgetIds.indexOf(id) < 5) return { w: 3, h: 3 };
+  if (compactTiles.includes(id)) return { w: 3, h: 3 };
   return { w: 5, h: 5 };
 }
 
@@ -65,18 +89,42 @@ export const defaultLayout: DashboardLayout = {
 };
 
 export function fits(widget: Widget, layout: Widget[], width: number) {
+  return withinGrid(widget, width) && !layout.some(other => other.id !== widget.id && overlaps(widget, other));
+}
+
+function withinGrid(widget: Widget, width: number) {
   const size = minimum(widget.id);
   return widget.w >= size.w && widget.h >= size.h && widget.h <= 60 &&
-    widget.x >= 0 && widget.y >= 0 && widget.x + widget.w <= width && widget.y + widget.h <= maxRows &&
-    !layout.some(other => other.id !== widget.id &&
-      widget.x < other.x + other.w && widget.x + widget.w > other.x &&
-      widget.y < other.y + other.h && widget.y + widget.h > other.y);
+    widget.x >= 0 && widget.y >= 0 && widget.x + widget.w <= width && widget.y + widget.h <= maxRows;
+}
+
+function overlaps(a: Widget, b: Widget) {
+  return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+}
+
+export function insertWidget(moved: Widget, layout: Widget[], width: number) {
+  if (!withinGrid(moved, width)) return null;
+  const next = [moved];
+  const others = layout.filter(item => item.id !== moved.id).sort((a, b) => a.y - b.y || a.x - b.x);
+  for (const item of others) {
+    let position = item;
+    for (;;) {
+      const covering = next.filter(other => overlaps(position, other));
+      if (!covering.length) break;
+      position = { ...position, y: Math.max(...covering.map(other => other.y + other.h)) };
+    }
+    if (position.y + position.h > maxRows) return null;
+    next.push(position);
+  }
+  return next;
 }
 
 export function findPlace(id: WidgetId, layout: Widget[], breakpoint: Breakpoint) {
-  const template = id === "firewall" || id === "haproxy"
-    ? { id, x: 0, y: breakpoint === "desktop" ? 58 : 99, w: columns[breakpoint], h: 18 }
-    : defaultLayout[breakpoint].find(widget => widget.id === id)!;
+  const large = id === "firewall" || id === "haproxy";
+  const template = defaultLayout[breakpoint].find(widget => widget.id === id) ?? {
+    id, x: 0, y: layout.reduce((bottom, item) => Math.max(bottom, item.y + item.h), 0),
+    w: large ? columns[breakpoint] : 12, h: large ? 18 : 11,
+  };
   if (fits(template, layout, columns[breakpoint])) return template;
   for (let y = 0; y <= maxRows - template.h; y++) {
     for (let x = 0; x <= columns[breakpoint] - template.w; x++) {

@@ -39,8 +39,19 @@ h1 { font-size:clamp(1.65rem,3vw,2.15rem); line-height:1.2; font-weight:650; let
 h2 { font-size:1rem; font-weight:620; letter-spacing:-.015em; }
 .muted, time, small { color:var(--muted-foreground); }
 .error { color:var(--error); }
-.console { min-height:100vh; display:grid; grid-template-columns:224px minmax(0,1fr); }
+.console { min-height:100vh; display:grid; grid-template-columns:var(--sidebar-width,224px) minmax(0,1fr); }
+.console.sidebar-collapsed { grid-template-columns:66px minmax(0,1fr); }
 .sidebar { position:sticky; top:0; height:100dvh; background:linear-gradient(165deg,var(--panel-shade),var(--sidebar) 42%); border-right:1px solid var(--border); display:flex; flex-direction:column; padding:1.25rem .9rem .8rem; }
+.sidebar-header { display:flex; align-items:center; justify-content:space-between; gap:.2rem; }
+.sidebar-header .brand { min-width:0; padding-inline:.2rem; gap:.45rem; }
+.sidebar-header .brand strong { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.sidebar-toggle { flex:none; }
+.sidebar-resize { position:absolute; z-index:5; inset:0 -4px 0 auto; width:8px; cursor:col-resize; touch-action:none; }
+.sidebar-resize:hover,.sidebar-resize:focus-visible { background:var(--sidebar-ring); opacity:.65; }
+.sidebar-collapsed .sidebar { padding-inline:.5rem; }
+.sidebar-collapsed .sidebar-header { flex-direction:column; gap:.6rem; }
+.sidebar-collapsed .brand strong,.sidebar-collapsed .nav-link span,.sidebar-collapsed .account,.sidebar-collapsed .avatar { display:none; }
+.sidebar-collapsed .sidebar .nav-link,.sidebar-collapsed .sidebar footer { justify-content:center; }
 .brand { display:flex; align-items:center; gap:.7rem; font-size:1.24rem; }
 .brand strong { color:var(--foreground); font-weight:760; letter-spacing:.11em; text-transform:uppercase; white-space:nowrap; }
 .brand strong span { color:var(--primary); text-transform:none; letter-spacing:.025em; font-weight:620; }
@@ -284,6 +295,7 @@ summary { cursor:pointer; color:var(--teal); }
 .splash { width:min(90%,22rem); margin:18vh auto; display:grid; gap:1rem; }
 @media (max-width:1180px) { .kpis { grid-template-columns:repeat(3,minmax(0,1fr)); } }
 @media (max-width:910px) { .console { grid-template-columns:66px minmax(0,1fr); } .sidebar { padding-inline:.5rem; } .sidebar .brand { padding:0; justify-content:center; } .sidebar .brand strong,.sidebar .nav-link span,.account,.avatar { display:none; } .sidebar .nav-link { justify-content:center; } .sidebar footer { justify-content:center; } }
+@media (max-width:910px) { .sidebar-header { justify-content:center; } .sidebar-resize,.sidebar-toggle { display:none; } }
 @media (max-width:700px) { .dashboard-grid,.detail-grid,.login { grid-template-columns:minmax(0,1fr); } .toolbar { flex-wrap:wrap; gap:.55rem; } .toolbar-actions { width:100%; } .global-search input { width:100%; } .global-search { min-width:70px; } .kpis { grid-template-columns:repeat(2,minmax(0,1fr)); } .page-heading { display:block; } .last-update { display:inline-block; margin-top:.35rem; } }
 @media (max-width:700px) {
   .login { align-items:start; background:#0c0b20; }
@@ -314,7 +326,7 @@ summary { cursor:pointer; color:var(--teal); }
   .login-galaxy { animation:none; }
   .login-appearance .login-motion { display:none; }
 }
-@media (max-width:420px) { .console { grid-template-columns:48px minmax(0,1fr); } .sidebar { padding-inline:.26rem; } .sidebar .nav-link { padding-inline:.3rem; } .brand-mark { width:1.96rem;height:1.96rem; } .toolbar,.workspace-body { padding-inline:.55rem; } .range svg { display:none; } }
+@media (max-width:420px) { .console,.console.sidebar-collapsed { grid-template-columns:48px minmax(0,1fr); } .sidebar,.sidebar-collapsed .sidebar { padding-inline:.26rem; } .sidebar .nav-link { padding-inline:.3rem; } .brand-mark { width:1.96rem;height:1.96rem; } .toolbar,.workspace-body { padding-inline:.55rem; } .range svg { display:none; } }
 .setting-input { background:var(--card); border:1px solid var(--input); border-radius:.45rem; min-height:32px; padding:.25rem .5rem; }
 
 .ops-list { display:grid; gap:.7rem; }

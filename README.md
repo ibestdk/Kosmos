@@ -58,7 +58,11 @@ Select **Customize dashboard** to add or remove widgets. Drag a widget by its ha
 
 The optional TLS syslog receiver accepts OPNsense firewall logs and Suricata EVE alerts. Add **OPNsense firewall** in **Overview → Customize dashboard** to see blocked and repeated inbound sources and drill into recent events. See [Direct OPNsense syslog](docs/opnsense.md) for the Compose overlay and certificate setup.
 
-**Connection origins** displays country totals for Wazuh alert groups by their source IP and the selected time range. Administrators can switch to **Sign-ins** to see login attempts grouped by the country recorded in the audit log. Configure the local GeoIP database to locate IP addresses. Unmapped sources count toward **Unknown origin**. For Wazuh, addresses outside the 1,000 most common source addresses in the period also count toward Unknown. Locations represent IP-based country estimates, so VPNs and proxies can affect them. The map uses bundled Natural Earth boundaries and the dashboard API returns aggregate counts.
+**Connection origins** displays country totals for Wazuh alert groups by source IP. Operators and administrators can switch to **OPNsense** for inbound firewall records. Administrators can switch to **Sign-ins** for countries recorded in the login audit. The map uses the local GeoIP database. Unmapped addresses and addresses outside the 1,000 most frequent for Wazuh or OPNsense count toward **Unknown origin**.
+
+In **Customize dashboard**, choose widgets by system. Drop a widget into an occupied position to move overlapping widgets down, or use **Move to top**. Desktop and mobile layouts are saved separately. Use the divider beside the desktop sidebar to resize it, or the sidebar toggle to collapse it.
+
+**IP Investigation** is available to operators and administrators. Open it from the sidebar or by selecting a source IP in the OPNsense, HAProxy or Wazuh views. See [investigation and incident evidence](docs/opnsense.md#investigate-a-source-ip).
 
 ### Authentik and audit
 

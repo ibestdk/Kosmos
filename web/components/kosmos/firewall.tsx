@@ -30,7 +30,9 @@ type FirewallData = {
   recent: Event[];
 };
 
-export function FirewallWidget({ hours, revision }: { hours: number; revision: number }) {
+export function FirewallWidget({ hours, revision, investigate }: {
+  hours: number; revision: number; investigate: (ip: string, firewall?: string) => void;
+}) {
   const [ip, setIp] = useState("");
   const query = new URLSearchParams({ hours: String(hours), ...(ip && { ip }) });
   const { value, error, refresh } = useRead<FirewallData>("/overview/firewall?" + query, revision);
@@ -49,8 +51,8 @@ export function FirewallWidget({ hours, revision }: { hours: number; revision: n
         <div><span>Suricata alerts</span><strong>{value.idsCount.toLocaleString()}</strong></div>
       </div>
       <div className="opnsense-ranks">
-        <Ranking title="Top blocked inbound sources" rows={value.blocked} blocked onSelect={setIp} selected={ip} />
-        <Ranking title="Repeated inbound sources" rows={value.repeated} onSelect={setIp} selected={ip} />
+        <Ranking title="Top blocked inbound sources" rows={value.blocked} blocked onSelect={setIp} selected={ip} investigate={investigate} />
+        <Ranking title="Repeated inbound sources" rows={value.repeated} onSelect={setIp} selected={ip} investigate={investigate} />
       </div>
       <div className="opnsense-recent">
         <h3>Recent events{ip && " · " + ip}</h3>
@@ -58,7 +60,8 @@ export function FirewallWidget({ hours, revision }: { hours: number; revision: n
       </div>
       {value.recent.length ? <div className="mini-list">
         {value.recent.map(event => <div key={event.id} className="opnsense-event">
-          <span><Pill>{event.action}</Pill> {event.sourceIp} → {event.destinationIp}
+          <span><Pill>{event.action}</Pill> <button className="ip-link" type="button"
+            onClick={() => investigate(event.sourceIp, event.firewall)}>{event.sourceIp}</button> → {event.destinationIp}
             {event.destinationPort != null && " port " + event.destinationPort}</span>
           <small>{[event.firewall, event.kind, event.interface, event.direction, event.protocol,
             event.signature || (event.rule && "Rule " + event.rule), date(event.occurredAt || event.receivedAt)].filter(Boolean).join(" · ")}</small>
@@ -68,14 +71,17 @@ export function FirewallWidget({ hours, revision }: { hours: number; revision: n
   </Panel>;
 }
 
-function Ranking({ title, rows, selected, blocked = false, onSelect }: {
-  title: string; rows: Rank[]; selected: string; blocked?: boolean; onSelect: (ip: string) => void;
+function Ranking({ title, rows, selected, blocked = false, onSelect, investigate }: {
+  title: string; rows: Rank[]; selected: string; blocked?: boolean; onSelect: (ip: string) => void; investigate: (ip: string) => void;
 }) {
   return <section>
     <h3>{title}</h3>
     {rows.length ? <div className="mini-list">{rows.map(row =>
-      <button key={row.ip} type="button" aria-pressed={selected === row.ip} onClick={() => onSelect(row.ip)}>
-        <span>{row.ip}</span><strong>{(blocked ? row.blocked : row.count).toLocaleString()}</strong>
-      </button>)}</div> : <p className="muted">No matching inbound events.</p>}
+      <div key={row.ip} className="opnsense-rank">
+        <button type="button" className="ip-link" onClick={() => investigate(row.ip)}>{row.ip}</button>
+        <div><strong>{(blocked ? row.blocked : row.count).toLocaleString()}</strong>
+          <Button size="sm" variant="ghost" type="button" aria-label={"Filter events by " + row.ip}
+            aria-pressed={selected === row.ip} onClick={() => onSelect(row.ip)}>Filter</Button></div>
+      </div>)}</div> : <p className="muted">No matching inbound events.</p>}
   </section>;
 }

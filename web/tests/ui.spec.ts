@@ -102,7 +102,7 @@ test("sign-in and operations dashboard", async ({ page }) => {
   if (process.env.KOSMOS_OPNSENSE_FIREWALL) {
     const firewall = page.getByRole("article", { name: "OPNsense firewall", exact: true });
     await expect(firewall.getByRole("heading", { name: "Top blocked inbound sources" })).toBeVisible();
-    await firewall.getByRole("button", { name: /192\.0\.2\.3/ }).first().click();
+    await firewall.getByRole("button", { name: "Filter events by 192.0.2.3", exact: true }).first().click();
     await expect(firewall.getByRole("heading", { name: "Recent events · 192.0.2.3" })).toBeVisible();
     await expect(firewall.getByText(/Synthetic verification alert/)).toBeVisible();
     await firewall.getByRole("button", { name: "Clear IP filter" }).click();
@@ -110,6 +110,16 @@ test("sign-in and operations dashboard", async ({ page }) => {
     await proxy.getByRole("button", { name: /^shop / }).click();
     await expect(proxy.getByRole("heading", { name: "Recent HTTP requests · shop" })).toBeVisible();
     await expect(proxy.getByText(/shop\/app1/)).toBeVisible();
+    await firewall.getByRole("button", { name: "192.0.2.3", exact: true }).first().click();
+    await expect(page.getByRole("heading", { name: "IP Investigation" })).toBeVisible();
+    const timeline = page.getByRole("heading", { name: "Timeline · 192.0.2.3" });
+    await expect(timeline).toBeVisible();
+    await page.getByRole("checkbox", { name: /Select Suricata event/ }).check();
+    await page.getByLabel("Destination").selectOption("new");
+    await page.getByRole("button", { name: "Create incident with evidence" }).click();
+    await expect(page.getByRole("heading", { name: "Investigate 192.0.2.3" })).toBeVisible();
+    await expect(page.getByText("Synthetic verification alert")).toBeVisible();
+    await page.getByRole("button", { name: "Overview", exact: true }).click();
   }
 
   await page.setViewportSize({ width: 390, height: 804 });
@@ -122,6 +132,34 @@ test("sign-in and operations dashboard", async ({ page }) => {
   expect(mobile.desktop).toEqual(stored.desktop);
   expect(mobile.mobile.find((item: { id: string }) => item.id === "map").h).toBeLessThan(19);
   await page.setViewportSize({ width: 1280, height: 720 });
+  await page.getByRole("button", { name: "Customize dashboard" }).click();
+  await page.getByLabel("Widget to add").selectOption("zabbix-sites");
+  await page.getByRole("button", { name: "Add widget" }).click();
+  const added = page.getByRole("button", { name: "Move or resize Active Zabbix problems by site" });
+  await added.scrollIntoViewIfNeeded();
+  const addedGrip = (await added.boundingBox())!;
+  await page.mouse.move(addedGrip.x + 12, addedGrip.y + addedGrip.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(addedGrip.x + 12, 3, { steps: 15 });
+  await page.waitForFunction(() => window.scrollY === 0);
+  const board = (await page.locator(".dashboard-board").boundingBox())!;
+  await page.mouse.move(board.x + 30, board.y + 10);
+  await page.mouse.up();
+  await page.getByRole("button", { name: "Save layout" }).click();
+  await expect(page.getByText("Dashboard layout saved.", { exact: true })).toBeVisible();
+  const inserted = await (await page.request.get("/api/v1/overview/layout")).json();
+  expect(inserted.desktop.find((item: { id: string }) => item.id === "zabbix-sites").y).toBe(0);
+  expect(inserted.desktop.find((item: { id: string }) => item.id === "incidents").y).toBeGreaterThan(0);
+
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const sidebar = page.getByRole("separator", { name: "Sidebar width" });
+  await sidebar.press("ArrowRight");
+  await expect(sidebar).toHaveAttribute("aria-valuenow", "240");
+  await page.getByRole("button", { name: "Collapse sidebar" }).click();
+  await expect(sidebar).toHaveCount(0);
+  await page.reload();
+  await page.getByRole("button", { name: "Expand sidebar" }).click();
+  await expect(sidebar).toHaveAttribute("aria-valuenow", "240");
   await page.getByRole("button", { name: "Customize dashboard" }).click();
   await page.getByRole("button", { name: "Reset to default" }).click();
   await page.getByRole("button", { name: "Save layout" }).click();

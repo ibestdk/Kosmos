@@ -117,6 +117,29 @@ export async function verifySyslog(fixture, origin, username, password) {
   assert.equal(origins.total, 3, "Only inbound filterlog records count on the OPNsense map");
   assert.equal(origins.total, origins.unknown + origins.countries.reduce((sum, row) => sum + row.count, 0));
   assert(!JSON.stringify(origins).includes("192.0.2.3"), "The origin API exposes aggregate counts only");
+  const timeline = await admin.request("/investigation/ip?ip=192.0.2.3&hours=1&firewall=firewall-test");
+  assert.deepEqual(timeline.items.map(x => x.source).sort(), ["Firewall", "Firewall", "Suricata"]);
+  assert.equal((await admin.request("/investigation/ip?ip=192.0.2.3&firewall=other-firewall")).items.length, 0);
+  const proxyIp = await admin.request("/investigation/ip?ip=2001%3Adb8%3A%3A35&source=HAProxy");
+  assert.equal(proxyIp.items[0].source, "HAProxy");
+  assert(!JSON.stringify(proxyIp).includes("proxy-test-secret"));
+  const chosen = { ip: timeline.ip, events: timeline.items.map(({ id, source }) => ({ id, source })) };
+  const { incidentId } = await admin.request("/investigation/evidence", {
+    method: "POST", body: { ...chosen, events: chosen.events.slice(0, 1), title: "OPNsense evidence verification", priority: 2 },
+  });
+  await admin.request("/investigation/evidence", { method: "POST", body: { ...chosen, incidentId } });
+  await admin.request("/investigation/evidence", { method: "POST", body: { ...chosen, incidentId } });
+  await admin.request("/investigation/evidence", {
+    method: "POST", body: { ip: "192.0.2.3", incidentId, events: [{ id: proxyIp.items[0].id, source: "HAProxy" }] }, expected: 409,
+  });
+  const attached = await admin.request("/incidents/" + incidentId + "/evidence");
+  assert.equal(attached.length, 3, "Retry must not duplicate evidence");
+  assert(attached.some(row => row.summary === "Synthetic verification alert"));
+  const widget = id => admin.request("/overview/source-widgets/" + id + "?hours=1");
+  assert.equal((await widget("firewall-ports"))[0].label, "TCP 443");
+  assert.equal((await widget("ids-signatures"))[0].value, 1);
+  assert.equal((await widget("proxy-errors")).find(x => x.label === "shop").detail, "1 HTTP 5xx");
+  assert.equal((await widget("proxy-latency")).find(x => x.label === "shop").value, 17);
   console.log("PASS direct OPNsense mutual TLS, IPv4/IPv6 filterlog, EVE framing, source rankings and IP filter");
   console.log("PASS HAProxy status, IPv6 peer, p95, backend filter and request redaction");
   return admin;
