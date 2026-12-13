@@ -64,7 +64,8 @@ function ImpactDetail({ id, range, navigate, admin }: { id: string; range: Query
     {editing && <ImpactSettings value={value} onSaved={() => { edit(false); data.refresh(); }} />}
     <div className="impact-charts">
       <Panel title="HTTP 5xx rate">
-        {rates.length ? <TimeChart data={{ ...window, rows: rates }} display="line" gaps unit="%" title="Service HTTP 5xx rate" /> :
+        {rates.length ? <TimeChart data={{ ...window, rows: rates }} display="line" gaps unit="%" fixedPercentage={false}
+          title="Service HTTP 5xx rate" /> :
           <State>No mapped HAProxy requests in this window.</State>}
       </Panel>
       <Panel title="HTTP p95 request duration">

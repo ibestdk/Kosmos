@@ -59,6 +59,7 @@ export function Console() {
   const main = useRef<HTMLElement>(null);
   const moveFocus = useRef(false);
   const navTrigger = useRef<HTMLButtonElement>(null);
+  const mobileClose = useRef<HTMLButtonElement>(null);
   const sidebar = useSidebar();
 
   const navigate = useCallback((view: string, query: Query = {}) => {
@@ -112,6 +113,7 @@ export function Console() {
 
   useEffect(() => {
     if (!mobileMenu) return;
+    mobileClose.current?.focus();
     const close = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       setMobileMenu(false);
@@ -207,7 +209,7 @@ export function Console() {
       onClick={() => { setMobileMenu(false); navTrigger.current?.focus(); }} />}
     <aside className="sidebar" id="console-sidebar">
       <div className="sidebar-header"><Brand />
-        <Button type="button" className="sidebar-mobile-close" size="icon-sm" variant="ghost" aria-label="Close navigation menu"
+        <Button ref={mobileClose} type="button" className="sidebar-mobile-close" size="icon-sm" variant="ghost" aria-label="Close navigation menu"
           onClick={() => { setMobileMenu(false); navTrigger.current?.focus(); }}><X /></Button>
         <Button className="sidebar-toggle" size="icon-sm" variant="ghost" aria-controls="console-sidebar"
           aria-expanded={!sidebar.collapsed} aria-label={sidebar.collapsed ? "Expand sidebar" : "Collapse sidebar"}

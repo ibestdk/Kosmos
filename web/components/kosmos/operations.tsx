@@ -112,7 +112,11 @@ function Services({ query, navigate, revision, user }: ViewProps) {
   const [editing, setEditing] = useState<string | null>(null);
   const subject = data.value?.find(x => x.service.id === editing);
   const canEdit = user.role === "Admin";
-  return <div className="stack"><Panel title={selected ? selected.service.name : "Monitored services"} action={<div className="actions">
+  const impact = selected && user.role !== "Viewer" &&
+    <ServiceImpactView id={selected.service.id} query={query} navigate={navigate} user={user} />;
+  return <div className="stack">
+    {query.from && impact}
+    <Panel title={selected ? selected.service.name : "Monitored services"} action={<div className="actions">
     {selected && <Button size="sm" variant="outline" onClick={() => navigate("operations", { tab: "Service health" })}>All services</Button>}
     {canEdit && <Button size="sm" onClick={() => setEditing(selected?.service.id ?? "new")}>{selected ? "Edit service" : "Add service"}</Button>}
   </div>}>
@@ -126,7 +130,7 @@ function Services({ query, navigate, revision, user }: ViewProps) {
         <div className="mini-list">{dependencies.map(x => <button className="link-button" key={x.id} onClick={() => navigate("asset", { id: x.id })}>{x.name}{x.status && <Pill>{x.status}</Pill>}</button>)}</div>
       </article>)}</div>}
   </Panel>
-  {selected && user.role !== "Viewer" && <ServiceImpactView id={selected.service.id} query={query} navigate={navigate} user={user} />}
+  {!query.from && impact}
   {canEdit && editing && (editing === "new" || subject) && <ServiceEditor key={editing} data={subject} onClose={() => setEditing(null)}
     onSaved={() => { setEditing(null); data.refresh(); if (selected) navigate("operations", { tab: "Service health" }); }} />}
   </div>;
