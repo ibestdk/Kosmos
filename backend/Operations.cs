@@ -253,7 +253,7 @@ public static partial class Operations
         return Results.Ok(new
         {
             incident, alerts, checklistSteps = ChecklistSteps,
-            services = await AffectedServices(db, assets, ct),
+            services = await AffectedServices(db, assets, id, ct),
             assets = await db.Assets.Where(x => assets.Contains(x.Id)).ToListAsync(ct),
             activity = await Timeline(db, "Incident", id, ct),
             analysis = await db.Analyses.Where(x => x.IncidentId == id).OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.Id)

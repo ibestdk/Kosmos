@@ -217,6 +217,19 @@ assert.equal(incidentDetail.alerts.length, 2);
 assert(incidentDetail.incident.acknowledgedAt && incidentDetail.incident.checklist.includes("Triage evidence"));
 assert(incidentDetail.services.some(x => x.id === service.id));
 assert(incidentDetail.incident.closedAt && incidentDetail.activity.some(x => x.action === "Resolution updated"));
+const servicePath = "/operations/services/" + service.id;
+await viewer.request(servicePath + "/impact", { expected: 403 });
+await operator.request(servicePath + "/bindings", { method: "PUT", body: { owner: user, backends: [] }, expected: 403 });
+const impact = await operator.request(servicePath + "/impact");
+assert.equal(impact.site, site);
+assert(impact.assets.some(x => x.id === zabbix.assetId));
+assert(impact.events.some(x => x.alertId === wazuh.id));
+assert(impact.health.some(x => x.healthy > 0));
+const evidenceInput = { from: impact.start, until: impact.end, events: [impact.events.find(x => x.alertId === wazuh.id).id],
+  incidentId: incident.id };
+await operator.request(servicePath + "/evidence", { method: "POST", body: evidenceInput });
+await operator.request(servicePath + "/evidence", { method: "POST", body: evidenceInput });
+assert.equal((await operator.request("/incidents/" + incident.id + "/evidence")).filter(x => x.serviceId === service.id).length, 1);
 
 const ai = await client.request("/ai");
 const analysisPath = "/incidents/" + incident.id + "/analysis";

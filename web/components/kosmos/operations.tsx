@@ -6,6 +6,7 @@ import { date, levels, request, useRead, type Asset, type Incident, type Navigat
 import { ActionForm, Choice, Field, Fields, Panel, Pill, State, field, optional } from "./shared";
 import type { ViewProps } from "./views";
 import { openNetworkEvidence } from "./network-rules";
+import { ServiceImpactView } from "./service-impact";
 
 type Correlation = {
   id: string; zabbixTitle: string; zabbixAt: string; wazuhId: string; wazuhTitle: string;
@@ -13,7 +14,7 @@ type Correlation = {
 };
 
 type Notice = { key: string; kind: string; message: string; incidentId?: string; at: string; recipient?: string;
-  evidencePath?: string; severity?: number };
+  evidencePath?: string; severity?: number; services?: (AffectedService & { from?: string; until?: string })[] };
 type Duty = { hour: number; primary: string; escalation: string; escalateAfter: number };
 type Health = { issues: { key: string; kind: string; message: string; since?: string }[]; lastRestore?: string;
   auditForwarding: boolean; notificationForwarding: boolean; autoTriage: boolean };
@@ -63,9 +64,14 @@ function Triage({ user, navigate, revision }: ViewProps) {
         <State>No notifications for this account.</State> : <div className="ops-list">{notices.value.map(x => <article key={x.key}>
           <h3>{x.kind} {x.severity != null && <Pill>{levels[x.severity]}</Pill>}</h3><p>{x.message}</p>
           <small>{date(x.at)}{x.recipient ? " · " + x.recipient : ""}</small>
-          {x.incidentId && <Button type="button" size="sm" variant="outline" onClick={() => navigate("incident", { id: x.incidentId! })}>Open incident</Button>}
-          {x.evidencePath && <Button type="button" size="sm" variant="outline"
-            onClick={() => openNetworkEvidence(x.evidencePath!, navigate)}>View matching events</Button>}
+          {(x.incidentId || x.evidencePath || !!x.services?.length) && <div className="actions">
+            {x.services?.map(service => <Button type="button" key={service.id} size="sm" variant="outline" title={service.site}
+              onClick={() => navigate("operations", { tab: "Service health", service: service.id,
+                from: service.from || "", until: service.until || "" })}>Service impact · {service.name}</Button>)}
+            {x.incidentId && <Button type="button" size="sm" variant="outline" onClick={() => navigate("incident", { id: x.incidentId! })}>Open incident</Button>}
+            {x.evidencePath && <Button type="button" size="sm" variant="outline"
+              onClick={() => openNetworkEvidence(x.evidencePath!, navigate)}>View matching events</Button>}
+          </div>}
         </article>)}</div>}
     </Panel>}
   </div>;
@@ -120,6 +126,7 @@ function Services({ query, navigate, revision, user }: ViewProps) {
         <div className="mini-list">{dependencies.map(x => <button className="link-button" key={x.id} onClick={() => navigate("asset", { id: x.id })}>{x.name}{x.status && <Pill>{x.status}</Pill>}</button>)}</div>
       </article>)}</div>}
   </Panel>
+  {selected && user.role !== "Viewer" && <ServiceImpactView id={selected.service.id} query={query} navigate={navigate} user={user} />}
   {canEdit && editing && (editing === "new" || subject) && <ServiceEditor key={editing} data={subject} onClose={() => setEditing(null)}
     onSaved={() => { setEditing(null); data.refresh(); if (selected) navigate("operations", { tab: "Service health" }); }} />}
   </div>;

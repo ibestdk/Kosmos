@@ -10,6 +10,7 @@ public static partial class Operations
 
     private static void MapServiceHealth(RouteGroupBuilder api)
     {
+        ServiceImpact.Map(api);
         api.MapGet("/operations/services", GetServices);
         api.MapPost("/operations/services", CreateService).RequireAuthorization("Admin");
         api.MapPut("/operations/services/{id:guid}", SaveService).RequireAuthorization("Admin");
@@ -20,11 +21,12 @@ public static partial class Operations
 
     internal static DateTimeOffset Minute(DateTimeOffset now) => now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMinute));
 
-    internal static async Task<object> AffectedServices(Store db, Guid[] assetIds, CancellationToken ct) =>
-        await db.MonitoredServices.Where(x => db.ServiceDependencies.Any(y => y.ServiceId == x.Id && assetIds.Contains(y.AssetId)))
+    internal static async Task<object> AffectedServices(Store db, Guid[] assetIds, Guid incidentId, CancellationToken ct) =>
+        await db.MonitoredServices.Where(x => db.ServiceDependencies.Any(y => y.ServiceId == x.Id && assetIds.Contains(y.AssetId)) ||
+                db.IncidentEvidence.Any(e => e.IncidentId == incidentId && e.ServiceId == x.Id))
             .OrderBy(x => x.Name).Select(x => new { x.Id, x.Name, x.Site }).ToListAsync(ct);
 
-    internal sealed record ServiceSummary(Guid Id, string Name, string Site, decimal Target, DateTimeOffset CreatedAt,
+    internal sealed record ServiceSummary(Guid Id, string Name, string Site, string? Owner, decimal Target, DateTimeOffset CreatedAt,
         string Status, decimal? Availability, int Observed, int Expected, decimal? BurnHour, decimal? BurnSixHours, bool AtRisk, bool TargetMissed);
 
     internal static async Task<List<ServiceSummary>> ServiceSummaries(Store db, DateTimeOffset now, CancellationToken ct)
@@ -50,7 +52,7 @@ public static partial class Operations
             decimal? availability = sample is { Seen: > 0 } ? 100m - 100m * sample.Bad / sample.Seen : null;
             decimal? burnHour = sample is { SeenHour: >= 48 } ? (decimal)sample.BadHour / sample.SeenHour / budget : null;
             decimal? burnSix = sample is { SeenSix: >= 288 } ? (decimal)sample.BadSix / sample.SeenSix / budget : null;
-            return new ServiceSummary(service.Id, service.Name, service.Site, service.Target, service.CreatedAt,
+            return new ServiceSummary(service.Id, service.Name, service.Site, service.Owner, service.Target, service.CreatedAt,
                 sample is not null && sample.Current.At >= minute.AddMinutes(-1) ? sample.Current.Status : "Unknown",
                 availability, sample?.Seen ?? 0, expected, burnHour, burnSix, burnHour >= 6 && burnSix >= 6,
                 expected >= 60 && (sample?.Seen ?? 0) >= expected * .8 && availability < service.Target);

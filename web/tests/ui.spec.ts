@@ -132,6 +132,11 @@ test("sign-in and operations dashboard", async ({ page }) => {
   }
 
   await page.setViewportSize({ width: 390, height: 804 });
+  await page.getByRole("button", { name: "Open navigation", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Close navigation menu" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Main navigation" }).getByText("Operations desk")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Open navigation", exact: true })).toHaveAttribute("aria-expanded", "false");
   await page.getByRole("button", { name: "Customize dashboard" }).click();
   await expect(page.getByText(/Editing mobile layout/)).toBeVisible();
   await map.getByRole("button", { name: "Move or resize Connection origins", exact: true }).press("Shift+ArrowUp");
@@ -192,6 +197,13 @@ test("sign-in and operations dashboard", async ({ page }) => {
   await expect(page.getByText("MITRE ATT&CK", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Operations desk", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Suggested correlations" })).toBeVisible();
+  if (process.env.KOSMOS_OPNSENSE_FIREWALL) {
+    await page.getByRole("button", { name: /Service impact · Verification service/ }).click();
+    await expect(page.getByRole("heading", { name: /Verification service .*Service impact/ })).toBeVisible();
+    await expect(page.getByLabel("Impact window")).toHaveValue("fixed");
+    await expect(page.getByRole("img", { name: /Service HTTP 5xx rate/ })).toBeVisible();
+    await expect(page.getByText("66.67%", { exact: true })).toBeVisible();
+  }
   await page.getByRole("button", { name: "On call", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Daily on-call coverage" })).toBeVisible();
   await page.getByRole("button", { name: "Service health", exact: true }).click();

@@ -637,6 +637,9 @@ namespace Kosmos.Api.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<Guid?>("ServiceId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("SourceIp")
                         .IsRequired()
                         .HasColumnType("text");
@@ -741,6 +744,9 @@ namespace Kosmos.Api.Migrations
 
                     b.Property<string>("Name")
                         .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Owner")
                         .HasColumnType("text");
 
                     b.Property<string>("Site")
@@ -1015,6 +1021,24 @@ namespace Kosmos.Api.Migrations
                     b.HasIndex("At");
 
                     b.ToTable("ServiceMinutes");
+                });
+
+            modelBuilder.Entity("Kosmos.ServiceProxyBackend", b =>
+                {
+                    b.Property<Guid>("ServiceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Firewall")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Backend")
+                        .HasColumnType("text");
+
+                    b.HasKey("ServiceId", "Firewall", "Backend");
+
+                    b.HasIndex("Firewall", "Backend");
+
+                    b.ToTable("ServiceProxyBackends");
                 });
 
             modelBuilder.Entity("Kosmos.Setting", b =>
@@ -1364,6 +1388,15 @@ namespace Kosmos.Api.Migrations
                 });
 
             modelBuilder.Entity("Kosmos.ServiceMinute", b =>
+                {
+                    b.HasOne("Kosmos.MonitoredService", null)
+                        .WithMany()
+                        .HasForeignKey("ServiceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Kosmos.ServiceProxyBackend", b =>
                 {
                     b.HasOne("Kosmos.MonitoredService", null)
                         .WithMany()

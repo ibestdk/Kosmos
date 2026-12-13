@@ -29,6 +29,7 @@ public sealed class MonitoredService
     public string Name { get; set; } = "";
     public string Site { get; set; } = "";
     public decimal Target { get; set; }
+    public string? Owner { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
 }
 
@@ -36,6 +37,13 @@ public sealed class ServiceDependency
 {
     public Guid ServiceId { get; set; }
     public Guid AssetId { get; set; }
+}
+
+public sealed class ServiceProxyBackend
+{
+    public Guid ServiceId { get; set; }
+    public string Firewall { get; set; } = "";
+    public string Backend { get; set; } = "";
 }
 
 public sealed class ServiceMinute
@@ -58,6 +66,7 @@ public sealed partial class Store
     public DbSet<NetworkRule> NetworkRules => Set<NetworkRule>();
     public DbSet<MonitoredService> MonitoredServices => Set<MonitoredService>();
     public DbSet<ServiceDependency> ServiceDependencies => Set<ServiceDependency>();
+    public DbSet<ServiceProxyBackend> ServiceProxyBackends => Set<ServiceProxyBackend>();
     public DbSet<ServiceMinute> ServiceMinutes => Set<ServiceMinute>();
     public DbSet<AuditReceipt> AuditReceipts => Set<AuditReceipt>();
 
@@ -74,6 +83,9 @@ public sealed partial class Store
         b.Entity<ServiceDependency>().HasKey(x => new { x.ServiceId, x.AssetId });
         b.Entity<ServiceDependency>().HasOne<MonitoredService>().WithMany().HasForeignKey(x => x.ServiceId);
         b.Entity<ServiceDependency>().HasOne<Asset>().WithMany().HasForeignKey(x => x.AssetId);
+        b.Entity<ServiceProxyBackend>().HasKey(x => new { x.ServiceId, x.Firewall, x.Backend });
+        b.Entity<ServiceProxyBackend>().HasIndex(x => new { x.Firewall, x.Backend });
+        b.Entity<ServiceProxyBackend>().HasOne<MonitoredService>().WithMany().HasForeignKey(x => x.ServiceId);
         b.Entity<ServiceMinute>().HasKey(x => new { x.ServiceId, x.At });
         b.Entity<ServiceMinute>().HasIndex(x => x.At);
         b.Entity<ServiceMinute>().HasOne<MonitoredService>().WithMany().HasForeignKey(x => x.ServiceId);

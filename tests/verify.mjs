@@ -142,6 +142,24 @@ try {
     const evidence = await admin.request("/firewall/events?" + query);
     assert.equal(evidence.items.length, 2);
     assert(evidence.items.every(row => row.backend === "shop-fixture" && row.httpStatus >= 500));
+    const service = (await admin.request("/operations/services")).find(x => x.service.name.startsWith("Verification service ")).service;
+    const servicePath = "/operations/services/" + service.id;
+    await admin.request(servicePath + "/bindings", { method: "PUT", expected: 204,
+      body: { owner: env.ADMIN_USERNAME, backends: [{ firewall: "rule-fixture", backend: "shop-fixture" }] } });
+    const notice = (await admin.request("/operations/notices")).find(x => x.key === proxy.key);
+    const link = notice.services.find(x => x.id === service.id);
+    assert(link?.from && link?.until);
+    const impact = await admin.request(servicePath + "/impact?" + new URLSearchParams({ from: link.from, until: link.until }));
+    assert.equal(impact.series.reduce((sum, point) => sum + point.requests, 0), 3);
+    assert(impact.series.every(point => point.backend === "shop-fixture"));
+    const errors = impact.events.filter(x => x.source === "HAProxy");
+    assert(errors.some(x => x.detail.includes("66.67%")));
+    const incident = await admin.request(servicePath + "/evidence", { method: "POST",
+      body: { from: impact.start, until: impact.end, events: errors.map(x => x.id), title: "Service impact verification", priority: 2 } });
+    const serviceIncident = await admin.request("/incidents/" + incident.incidentId);
+    assert.equal(serviceIncident.incident.owner, env.ADMIN_USERNAME);
+    assert(serviceIncident.services.some(x => x.id === service.id));
+    assert((await admin.request("/incidents/" + incident.incidentId + "/evidence")).some(x => x.source === "Service · HAProxy"));
     compose("exec", "-T", "db", "psql", "-U", "kosmos", "-d", "kosmos", "-v", "ON_ERROR_STOP=1", "-c", `
       DO $verify$ BEGIN
         IF (SELECT COUNT(*) FROM "NotificationDeliveries" d JOIN "NotificationChannels" c ON c."Id"=d."ChannelId"

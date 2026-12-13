@@ -10,6 +10,12 @@ In-app notices are available without an external service. Configure `OPERATIONS_
 
 ## Service dependencies and availability
 
+Operators can open a service in **Operations desk → Service health** to see its impact. Administrators can use **Configure impact** to set a service owner and map exact firewall and HAProxy backend names. The mappings provide service context for monitored traffic and leave dependency-based availability history intact.
+
+HAProxy network notices link to each matching service in their original observation window. The service view shows HTTP 5xx rate and p95 timing for 2xx and 3xx responses by backend, sampled dependency health, and Zabbix and Wazuh alert groups on assigned assets. Use the time and source filters to investigate related events.
+
+Select timeline records to create or update an incident. KOSMOS retains normalized evidence snapshots alongside the incident and links selected Zabbix or Wazuh alert groups. New incidents use the configured service owner when available. For an existing incident, select the assignment option to hand it to the service owner.
+
 An administrator registers a service and selects required assets at one site. Send regular `heartbeat` events with Healthy, Problem, or Unknown per monitored asset. A minute is Problem if a required dependency has a fresh Problem status, Healthy if every dependency has a fresh Healthy status, and Unknown otherwise. The StaleMinutes setting controls freshness. Availability divides healthy minutes by known minutes. Unknown and uncollected minutes reduce coverage and are visible alongside availability. This estimates dependency health and should be paired with an end-to-end heartbeat for user-facing service checks.
 
 The desk shows the trailing 30-day availability percentage, coverage, and error budget consumption over one hour and six hours. Sustained burn at 6× across both windows requires at least 80% of their minutes to be known. A missed trailing target requires at least 60 elapsed minutes and 80% coverage. Samples start when monitoring is configured. Changing the dependency list restarts sampling history. Incidents list the services whose registered dependencies are affected.

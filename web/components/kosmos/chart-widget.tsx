@@ -83,7 +83,7 @@ function buildSeries(data: Data, gaps: boolean) {
   return { labels, buckets };
 }
 
-function TimeChart({ data, display, gaps = false, unit, title }: {
+export function TimeChart({ data, display, gaps = false, unit, title }: {
   data: Data; display: Display; gaps?: boolean; unit?: string; title: string;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
