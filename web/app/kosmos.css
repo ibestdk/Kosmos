@@ -338,4 +338,5 @@ summary { cursor:pointer; color:var(--teal); }
 .ops-fieldset { display:grid; gap:.65rem; border:1px solid var(--border); border-radius:.55rem; padding:.65rem; }
 .ops-choices { display:grid; gap:.45rem; grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr)); }
 .ops-choices label { display:flex; gap:.5rem; align-items:start; overflow-wrap:anywhere; }
+.rule-preview { display:grid; gap:.55rem; margin-top:1rem; }
 .ops-choices input { accent-color:var(--primary); margin-top:.2rem; }

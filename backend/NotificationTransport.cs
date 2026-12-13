@@ -86,8 +86,10 @@ internal static partial class NotificationTransport
 
     private static string? ItemLink(IConfiguration config, NotificationDelivery job)
     {
-        if (job.SubjectId is null || !Uri.TryCreate(config["PUBLIC_ORIGIN"], UriKind.Absolute, out var origin) ||
+        if (!Uri.TryCreate(config["PUBLIC_ORIGIN"], UriKind.Absolute, out var origin) ||
             origin.Scheme != Uri.UriSchemeHttps || origin.UserInfo.Length != 0) return null;
+        if (job.Kind == "Network") return $"{origin.GetLeftPart(UriPartial.Authority)}/?view=operations";
+        if (job.SubjectId is null) return null;
         var view = job.Kind == "Alerts" ? "alert" : "incident";
         return $"{origin.GetLeftPart(UriPartial.Authority)}/?view={view}&id={job.SubjectId}";
     }

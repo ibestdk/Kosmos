@@ -205,6 +205,17 @@ test("sign-in and operations dashboard", async ({ page }) => {
   await expect(page.getByRole("checkbox", { name: "Triage evidence" })).toBeChecked();
   await expect(page.getByRole("heading", { name: "Potentially affected services" })).toBeVisible();
   await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("button", { name: "Network rules", exact: true }).click();
+  await page.getByRole("button", { name: "Add rule", exact: true }).click();
+  await page.getByLabel("Rule name").fill("Browser preview test");
+  await page.getByLabel("Minimum requests per backend").fill("3");
+  await page.getByLabel("Evaluation window").selectOption("60");
+  await page.getByLabel("Firewall name (optional)").fill("rule-fixture");
+  await page.getByRole("button", { name: "Preview matches" }).click();
+  await expect(page.getByRole("region", { name: "Rule preview" })).toBeVisible();
+  await expect(page.getByText(/No notifications sent/)).toBeVisible();
+  await page.getByRole("button", { name: "Save rule", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Edit Browser preview test" })).toContainText("Disabled");
   await page.route("**/api/v1/openrouter/models", route => route.fulfill({ json: [
     { id: "fixture/free:free", name: "Fixture Free", free: true, promptPerMillion: 0, completionPerMillion: 0, perRequest: 0 },
     { id: "fixture/paid", name: "Fixture Paid", free: false, promptPerMillion: 1, completionPerMillion: 2, perRequest: 0 },

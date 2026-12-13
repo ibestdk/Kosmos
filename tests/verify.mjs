@@ -97,6 +97,61 @@ try {
     assert(notices.some(x => x.kind === "Firewall multi-port blocks" && x.message.includes("192.0.2.77")));
     assert(notices.every(x => !x.message.includes("fe80::") && !x.message.includes("lan-test")));
     console.log("PASS firewall notices use five-minute thresholds and exclude link-local and unselected interfaces");
+    compose("exec", "-T", "db", "psql", "-U", "kosmos", "-d", "kosmos", "-v", "ON_ERROR_STOP=1", "-c", `
+      INSERT INTO "NotificationChannels" ("Id","Name","Provider","ProtectedConfiguration","Enabled","MinSeverity","Events","CreatedAt")
+      VALUES (gen_random_uuid(), 'network-rule-eligible', 'Email', 'local-fixture', TRUE, 2, ARRAY['Network'], CURRENT_TIMESTAMP),
+             (gen_random_uuid(), 'network-rule-high-only', 'Email', 'local-fixture', TRUE, 4, ARRAY['Network'], CURRENT_TIMESTAMP);
+      INSERT INTO "FirewallEvents" ("Id","ReceivedAt","Firewall","Kind","Action","SourceIp","DestinationIp","DestinationPort",
+           "Interface","Direction","Protocol","Rule","Signature","Backend","HttpStatus")
+      SELECT gen_random_uuid(), date_bin('1 hour', CURRENT_TIMESTAMP - INTERVAL '15 seconds', TIMESTAMPTZ 'epoch') + gap,
+          'rule-fixture', kind, action, source, '203.0.113.10', port, 'wan-rules', 'in', 'TCP', 'network-fixture', signature, backend, status
+      FROM (VALUES (INTERVAL '-5 minutes'), (INTERVAL '-65 minutes'), (INTERVAL '+55 minutes')) t(gap)
+      CROSS JOIN (VALUES
+        ('HAProxy', '', '192.0.2.10', 443, NULL, 'shop-fixture', 503),
+        ('HAProxy', '', '192.0.2.11', 443, NULL, 'shop-fixture', 500),
+        ('HAProxy', '', '192.0.2.12', 443, NULL, 'shop-fixture', 200),
+        ('HAProxy', '', '192.0.2.13', 443, NULL, 'small-fixture', 503),
+        ('Suricata', 'Detected', '192.0.2.14', 443, 'Synthetic alert rule', NULL, NULL),
+        ('Suricata', 'Detected', '192.0.2.14', 443, 'Synthetic alert rule', NULL, NULL),
+        ('Firewall', 'Blocked', '192.0.2.15', 443, NULL, NULL, NULL),
+        ('Firewall', 'Blocked', '192.0.2.15', 8443, NULL, NULL, NULL),
+        ('Firewall', 'Blocked', 'fe80::1', 8443, NULL, NULL, NULL)
+      ) example(kind, action, source, port, signature, backend, status);
+    `);
+    const networkRules = ["proxy-5xx", "suricata-repeat", "firewall-blocks", "firewall-ports"].map(kind => ({
+      kind, name: "Verify " + kind, enabled: true, threshold: kind === "proxy-5xx" ? 35 : 2, minRequests: 3,
+      windowMinutes: 60, cooldownMinutes: 120, severity: 3, firewall: "rule-fixture",
+    }));
+    for (const rule of networkRules) {
+      const preview = await admin.request("/operations/network-rules/preview", { method: "POST", body: { rule, hours: 6 } });
+      assert(preview.qualifying >= 2 && preview.suppressed >= 1);
+      assert(preview.items.every(row => row.path.includes("view=firewall")));
+    }
+    assert(!(await admin.request("/operations/notices")).some(x => x.key.startsWith("network-rule:")));
+    for (const rule of networkRules) await admin.request("/operations/network-rules", { method: "POST", body: rule });
+    const matches = await eventually(async () => {
+      const response = (await admin.request("/operations/notices")).filter(x => x.key.startsWith("network-rule:"));
+      return response.length >= networkRules.length && response;
+    }, 45_000);
+    assert.equal(matches.length, 4);
+    assert(matches.every(x => x.severity === 3 && x.evidencePath.startsWith("/?view=firewall")));
+    const proxy = matches.find(x => x.kind === "Verify proxy-5xx");
+    assert(proxy.message.includes("2 HTTP 5xx responses out of 3 requests (66.67%)"));
+    const query = new URL(proxy.evidencePath, origin).searchParams;
+    query.delete("view");
+    const evidence = await admin.request("/firewall/events?" + query);
+    assert.equal(evidence.items.length, 2);
+    assert(evidence.items.every(row => row.backend === "shop-fixture" && row.httpStatus >= 500));
+    compose("exec", "-T", "db", "psql", "-U", "kosmos", "-d", "kosmos", "-v", "ON_ERROR_STOP=1", "-c", `
+      DO $verify$ BEGIN
+        IF (SELECT COUNT(*) FROM "NotificationDeliveries" d JOIN "NotificationChannels" c ON c."Id"=d."ChannelId"
+             WHERE d."EventKey" LIKE 'network-rule:%' AND d."Kind"='Network' AND c."Name"='network-rule-eligible') <> 4 OR
+           EXISTS (SELECT 1 FROM "NotificationDeliveries" d JOIN "NotificationChannels" c ON c."Id"=d."ChannelId"
+             WHERE d."EventKey" LIKE 'network-rule:%' AND c."Name"='network-rule-high-only')
+        THEN RAISE EXCEPTION 'Network rule delivery routing failed'; END IF;
+      END $verify$;
+    `);
+    console.log("PASS network rules evaluate complete windows, preview cooldowns, link evidence and honor channel severity");
   }
   const grants = `DO $verify$
   BEGIN

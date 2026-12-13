@@ -6,9 +6,9 @@ internal static class FirewallAlerts
 {
     private sealed record Signal(string Interface, string? Ip, long Count);
 
-    public static async Task Queue(Store db, IConfiguration config, DateTimeOffset now, CancellationToken ct)
+    public static async Task Queue(Store db, IConfiguration config, DateTimeOffset now, bool managedBlocks, bool managedPorts, CancellationToken ct)
     {
-        if (!config.GetValue<bool>("OPNSENSE_BURST_ALERTS")) return;
+        if (!config.GetValue<bool>("OPNSENSE_BURST_ALERTS") || managedBlocks && managedPorts) return;
         var end = DateTimeOffset.FromUnixTimeSeconds(now.ToUnixTimeSeconds() / 300 * 300);
         var start = end.AddMinutes(-5);
         var prefix = $"firewall:{start.ToUnixTimeSeconds()}:";
@@ -27,14 +27,14 @@ internal static class FirewallAlerts
             )
             SELECT * FROM (
                 SELECT "Interface", "SourceIp" AS "Ip", COUNT(DISTINCT "DestinationPort") AS "Count"
-                FROM observed WHERE "Action" = 'Blocked'
+                FROM observed WHERE NOT {managedPorts} AND "Action" = 'Blocked'
                 GROUP BY "Interface", "SourceIp" HAVING COUNT(DISTINCT "DestinationPort") >= {ports}
                 ORDER BY "Count" DESC, "Interface", "Ip" LIMIT 12
             ) ports
             UNION ALL
             SELECT * FROM (
                 SELECT "Interface", NULL::text AS "Ip", COUNT(*) AS "Count"
-                FROM observed WHERE "Action" = 'Blocked'
+                FROM observed WHERE NOT {managedBlocks} AND "Action" = 'Blocked'
                 GROUP BY "Interface" HAVING COUNT(*) >= {threshold}
                 ORDER BY "Count" DESC, "Interface" LIMIT 12
             ) blocks

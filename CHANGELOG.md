@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.12.0
+
+- Added GUI-managed HAProxy 5xx rate, repeated Suricata alerts, firewall block burst, and firewall multi-port rules.
+- Added historical previews with cooldown simulation, severity, audited rule changes and links to matching firewall events.
+- Reused existing Network notification subscriptions and severity thresholds. Legacy firewall environment rules continue unless their matching type is configured in the GUI.
+- Added a Compose-managed database migration for network rules and notice evidence.
+
 ## v0.11.0
 
 - Added 20 optional dashboard charts for OPNsense, Suricata, HAProxy, Wazuh, Zabbix, asset metrics, incidents and sign-ins.

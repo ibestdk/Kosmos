@@ -8,7 +8,8 @@ internal static class FirewallExplorer
 {
     internal sealed record Filters(int? Hours, string? Kind, string? Action, string? Firewall, string? Interface,
         string? Direction, string? Protocol, string? SourceIp, string? DestinationIp, int? Port, string? Rule,
-        int? Status, string? Backend, DateTimeOffset? Until, DateTimeOffset? Before, Guid? BeforeId);
+        int? Status, string? Backend, DateTimeOffset? Until, DateTimeOffset? Before, Guid? BeforeId, string? Signature,
+        int? StatusFamily, DateTimeOffset? RangeFrom, DateTimeOffset? RangeUntil);
 
     public static async Task<IResult> Get([AsParameters] Filters filters, Store db, IConfiguration config, CancellationToken ct)
     {
@@ -16,17 +17,19 @@ internal static class FirewallExplorer
             filters.Kind is not (null or "all" or "Firewall" or "Suricata" or "HAProxy") ||
             filters.Action is not (null or "Blocked" or "Passed" or "Dropped" or "Detected") ||
             filters.Direction is not (null or "in" or "out") ||
-            filters.Port is < 0 or > 65535 || filters.Status is < 100 or > 599 ||
+            filters.Port is < 0 or > 65535 || filters.Status is < 100 or > 599 || filters.StatusFamily is < 1 or > 5 ||
             filters.Firewall?.Length > 200 || filters.Interface?.Length > 64 || filters.Protocol?.Length > 16 ||
-            filters.Rule?.Length > 128 || filters.Backend?.Length > 128 ||
+            filters.Rule?.Length > 128 || filters.Backend?.Length > 128 || filters.Signature?.Length > 512 ||
+            filters.RangeFrom.HasValue != filters.RangeUntil.HasValue ||
             filters.Before.HasValue != filters.BeforeId.HasValue || filters.Before.HasValue && !filters.Until.HasValue)
             return Results.BadRequest(new { error = "Check the IP addresses, event filters and time range." });
 
         var now = DateTimeOffset.UtcNow;
-        var until = filters.Until?.ToUniversalTime() ?? now;
+        var until = filters.RangeUntil?.ToUniversalTime() ?? filters.Until?.ToUniversalTime() ?? now;
         if (until > now || until < now.AddDays(-30) || filters.Before > until) return Results.BadRequest();
-        var start = until.AddHours(-Math.Clamp(filters.Hours ?? 24, 1, 720));
-        var rows = db.FirewallEvents.AsNoTracking().Where(x => x.ReceivedAt >= start && x.ReceivedAt <= until);
+        var start = filters.RangeFrom?.ToUniversalTime() ?? until.AddHours(-Math.Clamp(filters.Hours ?? 24, 1, 720));
+        if (start >= until || until - start > TimeSpan.FromDays(30)) return Results.BadRequest();
+        var rows = db.FirewallEvents.AsNoTracking().Where(x => x.ReceivedAt >= start && x.ReceivedAt < until);
         if (filters.Kind is not (null or "all")) rows = rows.Where(x => x.Kind == filters.Kind);
         if (filters.Action is not null) rows = rows.Where(x => x.Action == filters.Action);
         if (filters.Firewall is not null) rows = rows.Where(x => x.Firewall == filters.Firewall);
@@ -42,7 +45,9 @@ internal static class FirewallExplorer
         if (filters.Port is not null) rows = rows.Where(x => x.DestinationPort == filters.Port);
         if (filters.Rule is not null) rows = rows.Where(x => x.Rule == filters.Rule);
         if (filters.Status is not null) rows = rows.Where(x => x.HttpStatus == filters.Status);
+        if (filters.StatusFamily is int family) rows = rows.Where(x => x.HttpStatus >= family * 100 && x.HttpStatus < (family + 1) * 100);
         if (filters.Backend is not null) rows = rows.Where(x => x.Backend == filters.Backend);
+        if (filters.Signature is not null) rows = rows.Where(x => x.Signature == filters.Signature);
 
         await using var snapshot = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
         var totals = await rows.GroupBy(x => new { x.Kind, x.Action })
