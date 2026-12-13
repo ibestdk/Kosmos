@@ -1,5 +1,13 @@
 # Direct OPNsense syslog
 
+## Browse firewall events
+
+Operators and administrators can open **Firewall** in the sidebar or choose **View events** on the OPNsense dashboard widget. Select Firewall, Suricata, HAProxy or All events. Filter by exact IPv4 or IPv6 address, firewall name, protocol, interface, direction, action, destination port or rule where applicable. HAProxy supports filtering by HTTP status and backend. The explorer can show up to 30 days of retained events. Use **View details** to expand an event or select its source IP to open the seven-day IP Investigation view.
+
+Rows are ordered by when KOSMOS received the record. Older pages keep the time window of the first page. **Refresh latest** starts a new window. The explorer displays normalized records from the existing syslog receiver.
+
+In **Customize dashboard**, the OPNsense, SOC and HAProxy groups include traffic trends, action shares, protocol mixes, interfaces, traffic direction, an hourly block heatmap, Suricata trends, HTTP status families and HAProxy volume and p95 latency. Use **Data** to inspect the values behind each graph.
+
 ## Investigate a source IP
 
 Select a source IP in the OPNsense or HAProxy widgets or open **IP Investigation** from the sidebar. Operators and administrators can search the last hour through the last seven days and filter by data source. The optional firewall name applies to OPNsense, Suricata and HAProxy. The optional site applies to Wazuh. These are separate scopes because direct syslog identifies the configured firewall and Wazuh identifies its integration site.

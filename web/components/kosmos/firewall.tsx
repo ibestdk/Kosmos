@@ -30,8 +30,8 @@ type FirewallData = {
   recent: Event[];
 };
 
-export function FirewallWidget({ hours, revision, investigate }: {
-  hours: number; revision: number; investigate: (ip: string, firewall?: string) => void;
+export function FirewallWidget({ hours, revision, investigate, openEvents }: {
+  hours: number; revision: number; investigate: (ip: string, firewall?: string) => void; openEvents: () => void;
 }) {
   const [ip, setIp] = useState("");
   const query = new URLSearchParams({ hours: String(hours), ...(ip && { ip }) });
@@ -43,7 +43,10 @@ export function FirewallWidget({ hours, revision, investigate }: {
     return () => window.clearInterval(interval);
   }, [enabled, refresh]);
 
-  return <Panel title={widgetTitles.firewall} action={<Button size="sm" variant="ghost" onClick={refresh}>Refresh</Button>}>
+  return <Panel title={widgetTitles.firewall} action={<div className="actions">
+    <Button size="sm" variant="ghost" onClick={refresh}>Refresh</Button>
+    <Button size="sm" variant="outline" onClick={openEvents}>View events</Button>
+  </div>}>
     {!value ? <State error={error} retry={refresh} /> : <>
       {!enabled && <p className="muted">Direct syslog receiver is off.</p>}
       <div className="health-grid">

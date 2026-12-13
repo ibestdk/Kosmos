@@ -1,3 +1,5 @@
+import { type ChartId, chartIds, charts, chartSpec } from "./chart-catalog";
+
 const titles = {
   incidents: "Open incidents",
   "active-alerts": "Active alerts",
@@ -24,17 +26,17 @@ const titles = {
   "sign-in-outcomes": "Sign-in outcomes",
 } as const;
 
-export type WidgetId = keyof typeof titles;
+export type WidgetId = keyof typeof titles | ChartId;
 export type Widget = { id: WidgetId; x: number; y: number; w: number; h: number };
 export type DashboardLayout = { desktop: Widget[]; mobile: Widget[] };
 export type Breakpoint = keyof DashboardLayout;
-export const widgetTitles = titles;
-export const widgetIds = Object.keys(titles) as WidgetId[];
+export const widgetTitles = { ...titles,
+  ...Object.fromEntries(chartIds.map(id => [id, charts[id].title])) } as Record<WidgetId, string>;
 export const columns = { desktop: 24, mobile: 12 };
-export const maxRows = 300;
+export const maxRows = 600;
 const compactTiles: WidgetId[] = ["incidents", "active-alerts", "assets", "availability", "security-alerts"];
 
-export const widgetGroups = {
+const existingGroups = {
   Overview: ["incidents", "active-alerts", "assets", "availability", "map", "trend", "severity", "integrations", "ai"],
   NOC: ["health", "affected-assets", "zabbix-sites"],
   SOC: ["security-alerts", "wazuh-rules", "ids-signatures"],
@@ -43,8 +45,14 @@ export const widgetGroups = {
   Incidents: ["recent-incidents", "incident-queue"],
   Authentication: ["sign-in-outcomes"],
 } satisfies Record<string, WidgetId[]>;
+export const widgetGroups = Object.fromEntries(Object.entries(existingGroups).map(([group, ids]) =>
+  [group, [...ids, ...chartIds.filter(id => charts[id].group === group)]]));
 
 export function widgetAccess(id: WidgetId, operate: boolean, admin: boolean) {
+  if (Object.hasOwn(charts, id)) {
+    const role = chartSpec(id as ChartId).role;
+    return role === "admin" ? admin : role !== "operate" || operate;
+  }
   if (id === "sign-in-outcomes") return admin;
   return operate || !["firewall", "haproxy", "firewall-ports", "ids-signatures", "proxy-errors", "proxy-latency"].includes(id);
 }

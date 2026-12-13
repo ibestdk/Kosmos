@@ -120,6 +120,15 @@ test("sign-in and operations dashboard", async ({ page }) => {
     await expect(page.getByRole("heading", { name: "Investigate 192.0.2.3" })).toBeVisible();
     await expect(page.getByText("Synthetic verification alert")).toBeVisible();
     await page.getByRole("button", { name: "Overview", exact: true }).click();
+    await page.getByRole("button", { name: "Firewall", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Firewall", exact: true })).toBeVisible();
+    await page.getByLabel("Source IP", { exact: true }).fill("192.0.2.3");
+    await page.getByLabel("Firewall action").selectOption("Blocked");
+    await page.getByRole("button", { name: "Apply event filters" }).click();
+    await expect(page.getByRole("table").getByRole("row")).toHaveCount(2);
+    await page.getByRole("button", { name: "View details" }).click();
+    await expect(page.getByText("primary-rule", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Overview", exact: true }).click();
   }
 
   await page.setViewportSize({ width: 390, height: 804 });
@@ -162,8 +171,19 @@ test("sign-in and operations dashboard", async ({ page }) => {
   await expect(sidebar).toHaveAttribute("aria-valuenow", "240");
   await page.getByRole("button", { name: "Customize dashboard" }).click();
   await page.getByRole("button", { name: "Reset to default" }).click();
+  await page.getByLabel("Widget to add").selectOption("fw-volume");
+  await page.getByRole("button", { name: "Add widget" }).click();
+  await page.getByLabel("Widget to add").selectOption("fw-block-heatmap");
+  await page.getByRole("button", { name: "Add widget" }).click();
   await page.getByRole("button", { name: "Save layout" }).click();
   await expect(page.getByRole("article", { name: "Asset health", exact: true })).toBeAttached();
+  const flow = page.getByRole("article", { name: "Firewall pass and block trend", exact: true });
+  if (process.env.KOSMOS_OPNSENSE_FIREWALL) {
+    await expect(flow.getByRole("img", { name: /Firewall pass and block trend/ })).toBeVisible();
+    await flow.getByRole("button", { name: /Show data/ }).click();
+    await expect(flow.getByRole("table")).toBeVisible();
+    await expect(page.getByRole("article", { name: "Firewall blocks by day and hour" }).getByRole("table")).toBeVisible();
+  }
 
   await page.getByRole("button", { name: "SOC", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Security operations" })).toBeVisible();

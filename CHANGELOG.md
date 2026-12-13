@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.11.0
+
+- Added 20 optional dashboard charts for OPNsense, Suricata, HAProxy, Wazuh, Zabbix, asset metrics, incidents and sign-ins.
+- Added chart data tables, Bangkok time labels, and an hourly firewall block heatmap.
+- Added an operator-only Firewall view with normalized Firewall, Suricata and HAProxy records, exact IP and event filters, cursor pagination and a source IP investigation shortcut.
+- Expanded dashboard capacity for the new widgets while keeping existing saved layouts compatible. This release uses the existing database schema.
+
 ## v0.10.0
 
 - Added IP Investigation for Firewall, Suricata, HAProxy and Wazuh. Operators can select timeline records and attach them to a new or existing incident.
