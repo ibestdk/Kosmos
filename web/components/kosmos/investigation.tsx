@@ -24,7 +24,7 @@ export function IpInvestigation({ query, navigate, revision }: { query: Query; n
         <label className="field"><span>Source IP address</span><input required name="ip" defaultValue={query.ip} maxLength={64} placeholder="IPv4 or IPv6" /></label>
         <label className="field"><span>OPNsense firewall (optional)</span><input name="firewall" defaultValue={query.firewall} maxLength={200} /></label>
         <label className="field"><span>Wazuh site (optional)</span><input name="site" defaultValue={query.site} maxLength={120} /></label>
-        <Button><Search /> Search</Button>
+        <Button type="submit"><Search /> Search</Button>
       </form>
     </Panel>
     {query.ip && <InvestigationResults key={[query.ip, query.hours, query.firewall, query.site].join("|")}
@@ -118,7 +118,7 @@ function AttachEvidence({ rows, ip, query, navigate, clear }: {
           </select></label>
         </div>}
       {(mixed || error) && <p role="alert" className="error">{mixed ? "Select production or demo events separately." : error}</p>}
-      <div className="actions"><Button disabled={working || mixed || (mode === "existing" && (!incident || incident.demo !== !!rows[0].demo))}>
+      <div className="actions"><Button type="submit" disabled={working || mixed || (mode === "existing" && (!incident || incident.demo !== !!rows[0].demo))}>
         {working ? "Saving…" : mode === "existing" ? "Attach to incident" : "Create incident with evidence"}
       </Button></div>
     </form>
