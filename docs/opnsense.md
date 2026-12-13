@@ -1,5 +1,19 @@
 # Direct OPNsense syslog
 
+## Configure network alert rules
+
+Administrators can open **Settings → Network rules → Add rule**. Use **Preview matches** to see how draft settings would have behaved with historical data. Preview neither saves a rule nor delivers notifications. New rules start disabled until **Enable rule** is selected.
+
+- **HAProxy 5xx rate** evaluates each backend independently. Set an error percentage and the minimum number of logged HTTP responses in the window.
+- **Repeated Suricata alerts** groups records by firewall, source IP and signature.
+- **Firewall block burst** counts inbound blocks per firewall and interface. **Firewall blocks across ports** counts distinct blocked destination ports per firewall, interface and source IP. Both exclude link-local addresses.
+
+Rules evaluate the latest complete window by receive time after a short ingestion delay. They consider up to ten qualifying groups per rule and window, ranked by event count. A cooldown applies to each group independently. The historical preview simulates cooldown from an empty history and caps the candidate set at 5,000. A rule does not backfill missed windows after an outage.
+
+Matches appear in **Operations desk → Triage**. **View matching events** opens the corresponding receive-time window in **Firewall**. Active notification channels receive the rule title when subscribed to **Network** and configured for its severity. With HTTPS `PUBLIC_ORIGIN`, the notification also links to the Operations desk.
+
+A GUI rule takes over the matching legacy firewall rule type even when the GUI rule is disabled. A configured block burst rule takes over the legacy block count, and a configured multi-port rule takes over the legacy port count. Deleting the last GUI rule of that type restores its environment-based behavior when `KOSMOS_OPNSENSE_BURST_ALERTS` is enabled.
+
 ## Browse firewall events
 
 Operators and administrators can open **Firewall** in the sidebar or choose **View events** on the OPNsense dashboard widget. Select Firewall, Suricata, HAProxy or All events. Filter by exact IPv4 or IPv6 address, firewall name, protocol, interface, direction, action, destination port or rule where applicable. HAProxy supports filtering by HTTP status and backend. The explorer can show up to 30 days of retained events. Use **View details** to expand an event or select its source IP to open the seven-day IP Investigation view.

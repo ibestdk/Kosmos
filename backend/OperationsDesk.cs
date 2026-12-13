@@ -22,6 +22,7 @@ public static partial class Operations
             db.DutyHours.OrderBy(x => x.Hour).ToListAsync(ct));
         api.MapPut("/operations/duty", SetDuty).RequireAuthorization("Admin");
         api.MapGet("/operations/notices", GetNotices);
+        NetworkRules.Map(api);
         api.MapPost("/incidents/{id:guid}/workflow", UpdateWorkflow).RequireAuthorization("Operate");
         api.MapPost("/incidents/{id:guid}/analysis-review", ReviewAnalysis).RequireAuthorization("Operate");
         MapServiceHealth(api);
@@ -115,7 +116,7 @@ public static partial class Operations
         return Results.Ok(await db.OperationsNotices
             .Where(x => (x.Recipient == null && canOperate) || (x.Recipient != null && (isAdmin || (canOperate && x.Recipient.ToUpper() == user))))
             .OrderByDescending(x => x.At).ThenBy(x => x.Key).Take(100)
-            .Select(x => new { x.Key, x.Kind, x.Message, x.IncidentId, x.At, x.Recipient })
+            .Select(x => new { x.Key, x.Kind, x.Message, x.IncidentId, x.At, x.Recipient, x.EvidencePath, x.Severity })
             .ToListAsync(ct));
     }
 

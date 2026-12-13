@@ -758,6 +758,52 @@ namespace Kosmos.Api.Migrations
                     b.ToTable("MonitoredServices");
                 });
 
+            modelBuilder.Entity("Kosmos.NetworkRule", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("CooldownMinutes")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("Enabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTimeOffset?>("EvaluatedThrough")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Firewall")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int>("MinRequests")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int>("Severity")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Target")
+                        .HasColumnType("text");
+
+                    b.Property<decimal>("Threshold")
+                        .HasColumnType("numeric");
+
+                    b.Property<int>("WindowMinutes")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("NetworkRules");
+                });
+
             modelBuilder.Entity("Kosmos.NotificationChannel", b =>
                 {
                     b.Property<Guid>("Id")
@@ -903,6 +949,9 @@ namespace Kosmos.Api.Migrations
                     b.Property<DateTimeOffset>("At")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("EvidencePath")
+                        .HasColumnType("text");
+
                     b.Property<DateTimeOffset?>("ForwardedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -919,6 +968,9 @@ namespace Kosmos.Api.Migrations
 
                     b.Property<string>("Recipient")
                         .HasColumnType("text");
+
+                    b.Property<int?>("Severity")
+                        .HasColumnType("integer");
 
                     b.HasKey("Key");
 

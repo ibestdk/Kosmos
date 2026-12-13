@@ -33,7 +33,7 @@ export function FirewallView({ query, navigate }: { query: Query; navigate: Navi
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const fields = Object.fromEntries([...new FormData(event.currentTarget)].map(([key, value]) => [key, String(value).trim()]));
-    apply({ ...fields, kind });
+    apply({ ...fields, kind, rangeFrom: filters.rangeFrom || "", rangeUntil: filters.rangeUntil || "" });
   }
   const total = value?.totals.reduce((sum, row) => sum + row.count, 0) ?? 0;
   const count = (name: string) => value?.totals.filter(row => (row.action || row.kind) === name)
@@ -45,13 +45,16 @@ export function FirewallView({ query, navigate }: { query: Query; navigate: Navi
     <div className="page-heading"><div><h1>Firewall</h1><p>Explore normalized events received from OPNsense</p></div></div>
     <div className="stack">
       <Panel title="Event filters">
+        {filters.rangeFrom && filters.rangeUntil && <p className="muted">
+          Evidence window · {date(filters.rangeFrom)} – {date(filters.rangeUntil)}
+        </p>}
         <div className="actions" aria-label="Firewall event sources">{sources.map((source, i) => {
           const next = i === 0 ? "all" : source;
           return <Button key={source} type="button" size="sm" variant={kind === next ? "secondary" : "outline"}
             aria-pressed={kind === next} onClick={() => apply({ kind: next, hours, firewall: filters.firewall || "" })}>{source}</Button>;
         })}</div>
         <form className="filters firewall-filters" key={searchString(filters)} onSubmit={submit}>
-          <Choice name="hours" label="Firewall time window" options={periods} value={hours} />
+          {!filters.rangeFrom && <Choice name="hours" label="Firewall time window" options={periods} value={hours} />}
           <Field name="firewall" label="Firewall name" value={filters.firewall} />
           <Field name="sourceIp" label="Source IP" value={filters.sourceIp} placeholder="IPv4 or IPv6" />
           {kind !== "HAProxy" && <>
@@ -70,8 +73,11 @@ export function FirewallView({ query, navigate }: { query: Query; navigate: Navi
           </>}
           {(kind === "HAProxy" || kind === "all") && <>
             <Field name="status" label="HTTP status" value={filters.status} type="number" />
+            <Choice name="statusFamily" label="HTTP status family" options={[1, 2, 3, 4, 5].map(n => [String(n), n + "xx"])}
+              value={filters.statusFamily} optional="Any family" />
             <Field name="backend" label="HAProxy backend" value={filters.backend} />
           </>}
+          {(kind === "Suricata" || kind === "all") && <Field name="signature" label="Suricata signature" value={filters.signature} />}
           <Button type="submit">Apply event filters</Button>
           <Button type="button" variant="ghost" onClick={reset}>Clear filters</Button>
         </form>

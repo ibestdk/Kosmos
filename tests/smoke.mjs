@@ -30,6 +30,11 @@ for (const [account, role] of [[viewer, "Viewer"], [operator, "Operator"]]) {
 await viewer.request("/audit", { expected: 403 });
 await viewer.request("/auth-audit", { expected: 403 });
 await operator.request("/integrations", { expected: 403 });
+await operator.request("/operations/network-rules", { expected: 403 });
+await viewer.request("/operations/network-rules/preview", { method: "POST", body: {}, expected: 403 });
+await client.request("/operations/network-rules", { method: "POST", body: {
+  name: "Invalid window", kind: "proxy-5xx", windowMinutes: 14, cooldownMinutes: 30, threshold: 1, minRequests: 100, severity: 3,
+}, expected: 400 });
 await client.request("/sites", { method: "POST", csrf: false, body: { name: "csrf-denied", environment: "Test" }, expected: 400 });
 const succeeded = await client.request("/auth-audit?outcome=Success");
 assert(succeeded.items.some(x => x.deviceName === "verified-device-" + suffix && x.deviceSource === "User supplied" && x.ipAddress));

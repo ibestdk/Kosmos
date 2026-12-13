@@ -1,4 +1,5 @@
 import { NotificationSettings } from "./notifications";
+import { NetworkRuleSettings } from "./network-rules";
 import { InstallationWizard } from "./setup";
 import { OpenRouterSettings } from "./openrouter";
 import { useState } from "react";
@@ -91,12 +92,13 @@ export function SettingsView(props: ViewProps) {
   const tab = query.tab || "system";
   return <><div className="page-heading"><div><h1>Settings</h1><p>Access, operations policy and audit evidence</p></div></div>
     <div className="actions" aria-label="Settings sections">
-      {[["system", "System"], ["openrouter", "OpenRouter"], ["notifications", "Notifications"], ["setup", "Setup"], ["users", "Users"], ["auth", "Login audit"], ["audit", "Activity audit"]].map(([key, label]) =>
+      {[["system", "System"], ["openrouter", "OpenRouter"], ["notifications", "Notifications"], ["network-rules", "Network rules"], ["setup", "Setup"], ["users", "Users"], ["auth", "Login audit"], ["audit", "Activity audit"]].map(([key, label]) =>
         <Button key={key} size="sm" variant={tab === key ? "default" : "outline"} onClick={() => navigate("settings", { tab: key })}>{label}</Button>)}
     </div>
     {tab === "auth" || tab === "audit" ? <Audit key={tab} {...props} auth={tab === "auth"} /> :
       tab === "users" ? <Users {...props} /> : tab === "openrouter" ? <OpenRouterSettings /> :
-      tab === "notifications" ? <NotificationSettings revision={props.revision} /> : tab === "setup" ? <InstallationWizard navigate={navigate} /> : <SystemSettings />}
+      tab === "notifications" ? <NotificationSettings revision={props.revision} /> : tab === "network-rules" ? <NetworkRuleSettings navigate={navigate} /> :
+      tab === "setup" ? <InstallationWizard navigate={navigate} /> : <SystemSettings />}
   </>;
 }
 

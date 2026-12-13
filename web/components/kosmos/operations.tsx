@@ -2,16 +2,18 @@
 
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { date, request, useRead, type Asset, type Incident, type Navigate, type Page } from "./api";
+import { date, levels, request, useRead, type Asset, type Incident, type Navigate, type Page } from "./api";
 import { ActionForm, Choice, Field, Fields, Panel, Pill, State, field, optional } from "./shared";
 import type { ViewProps } from "./views";
+import { openNetworkEvidence } from "./network-rules";
 
 type Correlation = {
   id: string; zabbixTitle: string; zabbixAt: string; wazuhId: string; wazuhTitle: string;
   wazuhAt: string; name: string; site: string; demo: boolean;
 };
 
-type Notice = { key: string; kind: string; message: string; incidentId?: string; at: string; recipient?: string };
+type Notice = { key: string; kind: string; message: string; incidentId?: string; at: string; recipient?: string;
+  evidencePath?: string; severity?: number };
 type Duty = { hour: number; primary: string; escalation: string; escalateAfter: number };
 type Health = { issues: { key: string; kind: string; message: string; since?: string }[]; lastRestore?: string;
   auditForwarding: boolean; notificationForwarding: boolean; autoTriage: boolean };
@@ -59,9 +61,11 @@ function Triage({ user, navigate, revision }: ViewProps) {
     {user.role !== "Viewer" && <Panel title="Operations notifications">
       {!notices.value ? <State error={notices.error} retry={notices.refresh} /> : !notices.value.length ?
         <State>No notifications for this account.</State> : <div className="ops-list">{notices.value.map(x => <article key={x.key}>
-          <h3>{x.kind}</h3><p>{x.message}</p>
+          <h3>{x.kind} {x.severity != null && <Pill>{levels[x.severity]}</Pill>}</h3><p>{x.message}</p>
           <small>{date(x.at)}{x.recipient ? " · " + x.recipient : ""}</small>
           {x.incidentId && <Button type="button" size="sm" variant="outline" onClick={() => navigate("incident", { id: x.incidentId! })}>Open incident</Button>}
+          {x.evidencePath && <Button type="button" size="sm" variant="outline"
+            onClick={() => openNetworkEvidence(x.evidencePath!, navigate)}>View matching events</Button>}
         </article>)}</div>}
     </Panel>}
   </div>;

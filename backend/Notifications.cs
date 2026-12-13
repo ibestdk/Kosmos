@@ -140,10 +140,13 @@ internal sealed class Notifications(IDataProtectionProvider protection, IConfigu
         var channels = await db.NotificationChannels.Where(x => x.Enabled).ToListAsync(ct);
         foreach (var notice in notices)
         {
-            var kind = notice.Key.StartsWith("firewall:", StringComparison.Ordinal) ? "Network" :
+            var kind = notice.Key.StartsWith("firewall:", StringComparison.Ordinal) ||
+                notice.Key.StartsWith(NetworkRules.Prefix, StringComparison.Ordinal) ? "Network" :
                 notice.IncidentId.HasValue ? "Incidents" : "Health";
-            db.NotificationDeliveries.AddRange(channels.Where(x => x.Events.Contains(kind)).Select(channel =>
-                NewDelivery(channel.Id, notice.Key, kind, $"KOSMOS core · {notice.Kind}", kind == "Incidents" ? 3 : 2, notice.IncidentId, notice.At)));
+            var severity = notice.Severity ?? (kind == "Incidents" ? 3 : 2);
+            db.NotificationDeliveries.AddRange(channels.Where(x => x.Events.Contains(kind) &&
+                (notice.Severity is null || x.MinSeverity <= severity)).Select(channel =>
+                NewDelivery(channel.Id, notice.Key, kind, $"KOSMOS core · {notice.Kind}", severity, notice.IncidentId, notice.At)));
         }
     }
 

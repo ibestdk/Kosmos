@@ -19,6 +19,8 @@ public sealed class OperationsNotice
     public Guid? IncidentId { get; set; }
     public DateTimeOffset At { get; set; }
     public DateTimeOffset? ForwardedAt { get; set; }
+    public string? EvidencePath { get; set; }
+    public int? Severity { get; set; }
 }
 
 public sealed class MonitoredService
@@ -53,6 +55,7 @@ public sealed partial class Store
 {
     public DbSet<DutyHour> DutyHours => Set<DutyHour>();
     public DbSet<OperationsNotice> OperationsNotices => Set<OperationsNotice>();
+    public DbSet<NetworkRule> NetworkRules => Set<NetworkRule>();
     public DbSet<MonitoredService> MonitoredServices => Set<MonitoredService>();
     public DbSet<ServiceDependency> ServiceDependencies => Set<ServiceDependency>();
     public DbSet<ServiceMinute> ServiceMinutes => Set<ServiceMinute>();
