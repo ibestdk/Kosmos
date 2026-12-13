@@ -4,9 +4,10 @@ import { Button } from "@/components/ui/button";
 import { type Incident, type Integration, type Navigate, date, levels, useRead } from "./api";
 import { ConnectionsMap } from "./connections-map";
 import { CustomDashboard } from "./custom-dashboard";
-import { type DashboardLayout, type WidgetId, widgetTitles } from "./dashboard-layout";
+import { type DashboardLayout, type WidgetId, widgetAccess, widgetTitles } from "./dashboard-layout";
 import { FirewallWidget } from "./firewall";
 import { ProxyWidget } from "./haproxy";
+import { SourceWidget, sourceWidgets } from "./source-widgets";
 import { Panel, Pill, State } from "./shared";
 
 type OverviewData = { now: string; freshness: string; hours: number; active: number; assets: number;
@@ -24,10 +25,16 @@ export function Overview({ hours, revision, navigate, admin, operate }: {
   if (!data) return <State error={error} retry={refresh} />;
   if (preferences.value === undefined) return <State error={preferences.error} retry={preferences.refresh}>Loading dashboard layout…</State>;
 
+  const canAdd = (id: WidgetId) => widgetAccess(id, operate, admin);
+  const systemWidgets = Object.fromEntries(sourceWidgets.map(id => [id, canAdd(id) ?
+    <SourceWidget id={id} hours={data.hours} revision={revision} navigate={navigate} /> :
+    <Panel title={widgetTitles[id]}><State>Access restricted.</State></Panel>])) as Record<typeof sourceWidgets[number], ReactNode>;
+  const investigate = (ip: string, firewall = "") => navigate("investigation", { ip, firewall, hours: String(data.hours) });
   const widgets: Record<WidgetId, ReactNode> = {
-    firewall: operate ? <FirewallWidget hours={data.hours} revision={revision} /> :
+    ...systemWidgets,
+    firewall: operate ? <FirewallWidget hours={data.hours} revision={revision} investigate={investigate} /> :
       <Panel title={widgetTitles.firewall}><State>Available to operators and administrators.</State></Panel>,
-    haproxy: operate ? <ProxyWidget hours={data.hours} revision={revision} /> :
+    haproxy: operate ? <ProxyWidget hours={data.hours} revision={revision} investigate={investigate} /> :
       <Panel title={widgetTitles.haproxy}><State>Available to operators and administrators.</State></Panel>,
     incidents: <Metric id="incidents" value={data.openIncidents} icon={AlertTriangle} onClick={() => navigate("incidents")} />,
     "active-alerts": <Metric id="active-alerts" value={data.active} icon={Activity} onClick={() => navigate("alerts", { status: "Active" })} />,
@@ -72,7 +79,7 @@ export function Overview({ hours, revision, navigate, admin, operate }: {
   return <>
     <div className="page-heading overview-heading"><div><h1>Operations overview</h1><p>Security and infrastructure at a glance</p></div>
       <span className="muted last-update">Last event received {date(data.latestReceived)}</span></div>
-    <CustomDashboard initialLayout={preferences.value} widgets={widgets} />
+    <CustomDashboard initialLayout={preferences.value} widgets={widgets} canAdd={canAdd} />
   </>;
 }
 

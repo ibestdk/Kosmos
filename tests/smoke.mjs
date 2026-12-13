@@ -62,6 +62,12 @@ await viewer.request("/overview/connections?source=opnsense", { expected: 403 })
 assert.equal(typeof (await operator.request("/overview/connections?source=opnsense")).total, "number");
 await viewer.request("/overview/firewall", { expected: 403 });
 await viewer.request("/overview/haproxy", { expected: 403 });
+await viewer.request("/investigation/ip?ip=192.0.2.3", { expected: 403 });
+await viewer.request("/overview/source-widgets/firewall-ports", { expected: 403 });
+await operator.request("/overview/source-widgets/sign-in-outcomes", { expected: 403 });
+await operator.request("/investigation/ip?ip=invalid-ip", { expected: 400 });
+for (const widget of ["wazuh-rules", "zabbix-sites", "incident-queue", "sign-in-outcomes"])
+  assert(Array.isArray(await client.request("/overview/source-widgets/" + widget)));
 await guest.request("/overview/firewall", { expected: 401 });
 assert.equal(typeof (await operator.request("/overview/firewall")).enabled, "boolean");
 const signIns = await client.request("/overview/connections?source=sign-ins&hours=24");
@@ -127,6 +133,10 @@ assert(!JSON.stringify(wazuhOrigins).includes("192.0.2.24"));
 console.log("PASS dashboard isolation, layout validation and restart persistence, map aggregation and audit authorization");
 
 const zabbix = alerts.find(x => x.occurrences === 3), wazuh = alerts.find(x => x.source === "wazuh");
+const wazuhTimeline = await operator.request("/investigation/ip?" + new URLSearchParams({ ip: wazuh.sourceIp, site }));
+assert(wazuhTimeline.items.some(x => x.source === "Wazuh" && x.id === wazuh.id));
+assert(!(await operator.request("/investigation/ip?" + new URLSearchParams({ ip: wazuh.sourceIp, site: "other-site" })))
+  .items.some(x => x.source === "Wazuh"));
 assert.equal(alerts.find(x => x.title === "Recovery delivered first")?.sourceStatus, "Recovered");
 assert.equal(wazuh.sourceStatus, "Active");
 const detail = await viewer.request("/alerts/" + wazuh.id);

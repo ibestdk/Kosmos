@@ -12,7 +12,9 @@ type ProxyData = {
     backend: string; backendServer: string; httpStatus: number; durationMs: number | null }[];
 };
 
-export function ProxyWidget({ hours, revision }: { hours: number; revision: number }) {
+export function ProxyWidget({ hours, revision, investigate }: {
+  hours: number; revision: number; investigate: (ip: string) => void;
+}) {
   const [backend, setBackend] = useState("");
   const params = new URLSearchParams({ hours: String(hours), ...(backend && { backend }) });
   const { value, error, refresh } = useRead<ProxyData>("/overview/haproxy?" + params, revision);
@@ -42,7 +44,8 @@ export function ProxyWidget({ hours, revision }: { hours: number; revision: numb
       </div>
       {value.recent.length ? <div className="mini-list">
         {value.recent.map(row => <div className="opnsense-event" key={row.id}>
-          <span><Pill>{String(row.httpStatus)}</Pill> {row.sourceIp} · {row.frontend} → {row.backend}/{row.backendServer}</span>
+          <span><Pill>{String(row.httpStatus)}</Pill> <button type="button" className="ip-link" onClick={() => investigate(row.sourceIp)}>
+            {row.sourceIp}</button> · {row.frontend} → {row.backend}/{row.backendServer}</span>
           <small>{ms(row.durationMs)} · {date(row.occurredAt || row.receivedAt)}</small>
         </div>)}
       </div> : <State>No HAProxy HTTP log records in this range.</State>}

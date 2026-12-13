@@ -615,6 +615,41 @@ namespace Kosmos.Api.Migrations
                     b.ToTable("IncidentAlerts");
                 });
 
+            modelBuilder.Entity("Kosmos.IncidentEvidence", b =>
+                {
+                    b.Property<Guid>("IncidentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Source")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("EventId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Detail")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Origin")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("SourceIp")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Summary")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("IncidentId", "Source", "EventId");
+
+                    b.ToTable("IncidentEvidence");
+                });
+
             modelBuilder.Entity("Kosmos.Integration", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1220,6 +1255,15 @@ namespace Kosmos.Api.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("Kosmos.Incident", null)
+                        .WithMany()
+                        .HasForeignKey("IncidentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Kosmos.IncidentEvidence", b =>
+                {
                     b.HasOne("Kosmos.Incident", null)
                         .WithMany()
                         .HasForeignKey("IncidentId")

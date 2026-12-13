@@ -15,6 +15,7 @@ public sealed partial class Store(DbContextOptions<Store> options) : IdentityDbC
     public DbSet<Alert> Alerts => Set<Alert>();
     public DbSet<Incident> Incidents => Set<Incident>();
     public DbSet<IncidentAlert> IncidentAlerts => Set<IncidentAlert>();
+    public DbSet<IncidentEvidence> IncidentEvidence => Set<IncidentEvidence>();
     public DbSet<Activity> Activities => Set<Activity>();
     public DbSet<OpenRouterPolicy> OpenRouterPolicies => Set<OpenRouterPolicy>();
     public DbSet<Analysis> Analyses => Set<Analysis>();
@@ -45,6 +46,8 @@ public sealed partial class Store(DbContextOptions<Store> options) : IdentityDbC
         b.Entity<IncidentAlert>().HasIndex(x => x.AlertId);
         b.Entity<IncidentAlert>().HasOne<Incident>().WithMany().HasForeignKey(x => x.IncidentId);
         b.Entity<IncidentAlert>().HasOne<Alert>().WithMany().HasForeignKey(x => x.AlertId);
+        b.Entity<IncidentEvidence>().HasKey(x => new { x.IncidentId, x.Source, x.EventId });
+        b.Entity<IncidentEvidence>().HasOne<Incident>().WithMany().HasForeignKey(x => x.IncidentId);
         b.Entity<Activity>().HasIndex(x => new { x.Entity, x.EntityId, x.At });
         b.Entity<Activity>().HasIndex(x => new { x.Entity, x.At, x.Id });
         b.Entity<Activity>().HasIndex(x => new { x.Entity, x.IpAddress, x.At });

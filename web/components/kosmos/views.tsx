@@ -5,6 +5,7 @@ import { request, useRead, searchString, date, levels, teamStates, incidentState
 import { ActionForm, Back, Choice, Field, Fields, Paging, Panel, Pill, State, Timeline, field, optional } from "./shared";
 
 import { IncidentServices, IncidentWorkflow, type AffectedService } from "./operations";
+import { IncidentEvidence } from "./investigation";
 
 export type ViewProps = { query: Query; navigate: Navigate; revision: number; user: User };
 type AlertResponse = { alert: Alert; asset?: Asset; activity: Activity[]; incidents: Incident[];
@@ -104,7 +105,9 @@ export function AlertDetail({ query, navigate, revision, user }: ViewProps) {
             ["Owner", alert.owner], ["First seen", date(alert.firstSeen)], ["Last seen", date(alert.lastSeen)], ["Occurrences", alert.occurrences],
             ["Grouping", alert.groupingReason], ["Asset", asset && <button key="asset" className="link-button" onClick={() => navigate("asset", { id: asset.id })}>{asset.name}</button>],
             ...(alert.source === "wazuh" ? [["Rule ID", alert.ruleId], ["Rule level", alert.ruleLevel], ["Agent", alert.agent],
-              ["Source IP", alert.sourceIp], ["Destination IP", alert.destinationIp], ["MITRE ATT&CK", alert.mitre.join(", ") || "—"]] as [string, ReactNode][] : [])]} />
+              ["Source IP", canEdit && alert.sourceIp ? <button type="button" className="ip-link"
+                onClick={() => navigate("investigation", { ip: alert.sourceIp!, site: alert.site })}>{alert.sourceIp}</button> : alert.sourceIp],
+              ["Destination IP", alert.destinationIp], ["MITRE ATT&CK", alert.mitre.join(", ") || "—"]] as [string, ReactNode][] : [])]} />
         </Panel>
         <Panel title="Source deliveries">{deliveries.length ? deliveries.map(item => <details key={item.id}><summary>{item.eventType} · {date(item.occurredAt)}</summary>
           <div className="muted">Received {date(item.receivedAt)}</div>
@@ -213,6 +216,7 @@ export function IncidentDetail({ query, navigate, revision, user }: ViewProps) {
         {canEdit && <ActionForm submit="Link alerts" onSaved={refresh} onSubmit={f => request("/incidents/" + id, "POST", {
           alertIds: field(f, "alerts").split(/[\s,]+/).filter(Boolean),
         })}><Field label="Alert IDs (comma-separated)" name="alerts" required /></ActionForm>}</Panel>
+      {canEdit && <IncidentEvidence id={id} revision={revision} />}
       <Panel title="Affected assets">{assets.length ? <div className="mini-list">{assets.map(x => <button key={x.id} onClick={() => navigate("asset", { id: x.id })}>{x.name}</button>)}</div> : <State>No affected assets.</State>}</Panel>
       <IncidentServices services={services ?? []} navigate={navigate} />
       <Panel title="AI analysis" action={analysis && <Pill>{analysis.state}</Pill>}>

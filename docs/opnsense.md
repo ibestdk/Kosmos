@@ -1,5 +1,13 @@
 # Direct OPNsense syslog
 
+## Investigate a source IP
+
+Select a source IP in the OPNsense or HAProxy widgets or open **IP Investigation** from the sidebar. Operators and administrators can search the last hour through the last seven days and filter by data source. The optional firewall name applies to OPNsense, Suricata and HAProxy. The optional site applies to Wazuh. These are separate scopes because direct syslog identifies the configured firewall and Wazuh identifies its integration site.
+
+The timeline combines records with the same observed source IP. NAT and shared proxies can make unrelated events appear under the same IP, so confirm the timing, firewall or site and affected service before linking them. Wazuh rows represent alert groups at their last-seen time. Syslog records are included by receive time and display their event time when available. Search shows the latest 100 matches across the selected sources.
+
+Select the records you want to retain, then attach them to an existing incident or create a new one. Open **Investigation evidence** on that incident to review the stored summaries. Evidence is recorded in the incident activity, retained with its incident after source logs expire, and visible to operators and administrators. The snapshots contain normalized event details and exclude raw syslog messages and request URLs.
+
 OPNsense sends firewall records and Suricata EVE alerts directly to KOSMOS core over TCP with mutual TLS. The main Compose file leaves the port closed. The optional overlay opens it on the address you choose. This release configures one trusted firewall identity per receiver.
 
 ## Enable the receiver

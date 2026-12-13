@@ -20,6 +20,7 @@ public static partial class Operations
         MapDesk(api);
         api.MapGet("/overview", Overview);
         Dashboard.Map(api);
+        IpInvestigation.Map(api);
         api.MapGet("/alerts", Alerts);
         api.MapGet("/alerts/{id:guid}", AlertDetail);
         api.MapPost("/alerts/edit", EditAlerts).RequireAuthorization("Operate");
@@ -214,11 +215,12 @@ public static partial class Operations
         return Results.NoContent();
     }
 
-    private static async Task<IResult> Incidents(Store db, string? q, string? status, int? page, CancellationToken ct)
+    private static async Task<IResult> Incidents(Store db, string? q, string? status, bool? demo, int? page, CancellationToken ct)
     {
         var rows = db.Incidents.AsNoTracking();
         if (q is { Length: > 0 and <= 200 }) rows = rows.Where(x => EF.Functions.ILike(x.Title, Pattern(q)));
         if (status is not null) rows = rows.Where(x => x.Status == status);
+        if (demo is not null) rows = rows.Where(x => x.Demo == demo);
         return await Page(rows.OrderByDescending(x => x.OpenedAt).ThenBy(x => x.Id), page, ct);
     }
 

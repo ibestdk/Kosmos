@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { Activity, Bell, ChevronDown, Clock3, LayoutDashboard, LogOut, Moon, RadioTower, Pause, Play, Plug, Search,
+import { useCallback, useEffect, useState, type CSSProperties, type FormEvent } from "react";
+import { Activity, Bell, ChevronDown, Clock3, LayoutDashboard, LogOut, Moon, PanelLeftClose, PanelLeftOpen, RadioTower, Pause, Play, Plug, Search,
   Server, Settings, Shield, Sun, TriangleAlert } from "lucide-react";
 import { HubConnectionBuilder, LogLevel } from "@microsoft/signalr";
 import { Button } from "@/components/ui/button";
@@ -13,11 +13,14 @@ import { OperationsDesk } from "./operations";
 import { Overview } from "./overview";
 import { AlertDetail, AlertList, AssetDetail, AssetList, IncidentDetail, Incidents } from "./views";
 import { Integrations, SettingsView } from "./admin";
+import { IpInvestigation } from "./investigation";
+import { SidebarResize, useSidebar } from "./sidebar";
 
 const links = [
   { title: "Overview", view: "overview", icon: LayoutDashboard },
   { title: "NOC", view: "noc", icon: Server },
   { title: "SOC", view: "soc", icon: Shield },
+  { title: "IP Investigation", view: "investigation", icon: Search, operate: true },
   { title: "Alerts", view: "alerts", icon: Bell },
   { title: "Operations desk", view: "operations", icon: RadioTower },
   { title: "Incidents", view: "incidents", icon: TriangleAlert },
@@ -49,6 +52,7 @@ export function Console() {
   const [light, setLight] = useState(false);
   const [demo, setDemo] = useState(false);
   const [scope, setScope] = useState("24");
+  const sidebar = useSidebar();
 
   const navigate = useCallback((view: string, query: Query = {}) => {
     const params = new URLSearchParams(Object.entries({ view, ...query }).filter(([, value]) => value));
@@ -126,7 +130,7 @@ export function Console() {
   function range(value: string) {
     setScope(value);
     localStorage.setItem("kosmos.hours", value);
-    if (["overview", "alerts", "soc"].includes(route.view)) navigate(route.view, { ...route.query, hours: value, page: "" });
+    if (["overview", "alerts", "soc", "investigation"].includes(route.view)) navigate(route.view, { ...route.query, hours: value, page: "" });
   }
 
   async function logout() {
@@ -154,19 +158,28 @@ export function Console() {
     case "operations": content = <OperationsDesk {...props} />; break;
     case "incidents": content = <Incidents {...props} />; break;
     case "incident": content = <IncidentDetail {...props} />; break;
+    case "investigation": content = user.role === "Viewer" ? <State error="Operator access required." /> :
+      <IpInvestigation {...props} query={{ hours: scope, ...query }} />; break;
     case "integrations": content = user.role === "Admin" ? <Integrations {...props} /> : <State error="Administrator access required." />; break;
     case "settings": content = user.role === "Admin" ? <SettingsView {...props} /> : <State error="Administrator access required." />; break;
     default: content = <Overview hours={query.hours || scope} revision={realtime} navigate={navigate}
       admin={user.role === "Admin"} operate={user.role !== "Viewer"} />;
   }
-  return <div className="console">
-    <aside className="sidebar">
-      <Brand />
-      <nav aria-label="Main navigation">{links.filter(x => !x.admin || user.role === "Admin").map(({ title, view, icon: Icon }) =>
-        <Button key={view} variant="ghost" className="nav-link" aria-label={title} aria-current={view === active ? "page" : undefined}
+  return <div className={sidebar.collapsed ? "console sidebar-collapsed" : "console"}
+    style={{ "--sidebar-width": sidebar.width + "px" } as CSSProperties}>
+    <aside className="sidebar" id="console-sidebar">
+      <div className="sidebar-header"><Brand />
+        <Button className="sidebar-toggle" size="icon-sm" variant="ghost" aria-controls="console-sidebar"
+          aria-expanded={!sidebar.collapsed} aria-label={sidebar.collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          onClick={sidebar.toggle}>{sidebar.collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}</Button>
+      </div>
+      <nav aria-label="Main navigation">{links.filter(x => (!x.admin || user.role === "Admin") &&
+        (!x.operate || user.role !== "Viewer")).map(({ title, view, icon: Icon }) =>
+        <Button key={view} variant="ghost" className="nav-link" title={title} aria-label={title} aria-current={view === active ? "page" : undefined}
           onClick={() => navigate(view)}><Icon size={17} /><span>{title}</span></Button>)}</nav>
       <footer><div className="avatar" aria-hidden>{user.username[0]?.toUpperCase()}</div><div className="account"><strong>{user.username}</strong><span>{user.role}</span></div>
         <Button size="icon-sm" variant="ghost" aria-label="Sign out" onClick={logout}><LogOut /></Button></footer>
+      {!sidebar.collapsed && <SidebarResize width={sidebar.width} onResize={sidebar.resize} />}
     </aside>
     <div className="workspace">
       <header className="toolbar">
