@@ -15,7 +15,7 @@ const proxyPort = process.env.KOSMOS_TEST_PORT || "18080";
 const tlsPort = process.env.KOSMOS_TEST_TLS_PORT || "18443";
 const origin = oidc ? "https://localhost:" + tlsPort : "http://localhost:" + proxyPort;
 const files = ["compose.yaml", "compose.build.yaml", ...(mock ? ["tests/compose.mock.yaml"] : []),
-  ...(oidc ? ["tests/compose.oidc.yaml"] : []), ...(firewall ? ["compose.opnsense.yaml"] : [])]
+  ...(oidc ? ["tests/compose.oidc.yaml"] : []), ...(firewall ? ["compose.opnsense.yaml", "tests/compose.uptime.yaml"] : [])]
   .join(process.platform === "win32" ? ";" : ":");
 const version = (await readFile(new URL("../VERSION", import.meta.url), "utf8")).trim();
 const testImagePrefix = "kosmos-local/" + project;
@@ -170,6 +170,52 @@ try {
       END $verify$;
     `);
     console.log("PASS network rules evaluate complete windows, preview cooldowns, link evidence and honor channel severity");
+    const uptimePath = servicePath + "/uptime";
+    const settings = { name: "Uptime HTTP fixture", enabled: true, intervalSeconds: 900, timeoutSeconds: 5,
+      expectedStatus: 200, failuresToAlert: 2, successesToRecover: 2, severity: 3 };
+    await admin.request(uptimePath, { method: "POST", body: { ...settings, url: "http://uptime-fixture:8080/?token=fixture" }, expected: 400 });
+    const httpCheck = await admin.request(uptimePath, { method: "POST", body: { ...settings, url: "http://uptime-fixture:8080/" } });
+    const httpsCheck = await admin.request(uptimePath, { method: "POST", body: {
+      ...settings, name: "Uptime HTTPS fixture", url: "https://uptime-fixture/",
+    } });
+    const readCheck = async (id, predicate) => eventually(async () => {
+      const check = (await admin.request(uptimePath)).find(x => x.id === id);
+      return check && predicate(check) && check;
+    }, 30_000);
+    const original = await readCheck(httpCheck.id, x => x.state === "Up");
+    const tlsCheck = await readCheck(httpsCheck.id, x => x.state === "Up");
+    assert(tlsCheck.latest.certificateUntil && tlsCheck.latest.statusCode === 200);
+    const rerun = id => compose("exec", "-T", "db", "psql", "-U", "kosmos", "-d", "kosmos", "-v", "ON_ERROR_STOP=1", "-c",
+      `UPDATE "UptimeChecks" SET "NextAt" = CURRENT_TIMESTAMP WHERE "Id" = '${id}';`);
+    compose("exec", "-T", "uptime-fixture", "touch", "/tmp/uptime-down");
+    rerun(httpCheck.id);
+    const firstFailure = await readCheck(httpCheck.id, x => x.lastCheckedAt !== original.lastCheckedAt && x.latest?.statusCode === 503);
+    assert.equal(firstFailure.state, "Up");
+    rerun(httpCheck.id);
+    const down = await readCheck(httpCheck.id, x => x.state === "Down");
+    compose("exec", "-T", "uptime-fixture", "rm", "/tmp/uptime-down");
+    rerun(httpCheck.id);
+    const firstPass = await readCheck(httpCheck.id, x => x.lastCheckedAt !== down.lastCheckedAt && x.latest?.statusCode === 200);
+    assert.equal(firstPass.state, "Down");
+    rerun(httpCheck.id);
+    await readCheck(httpCheck.id, x => x.state === "Up");
+    const got = (await admin.request("/operations/notices")).filter(x => x.key.startsWith("uptime:"));
+    assert.equal(got.length, 2);
+    assert(got.some(x => x.kind.includes("Uptime down")) && got.some(x => x.kind.includes("Uptime recovered")));
+    assert(got.every(x => x.evidencePath.includes(httpCheck.id) && x.severity === 3));
+    const uptimeHistory = await admin.request(uptimePath + "/" + httpCheck.id + "/history");
+    assert.equal(uptimeHistory.recent.length, 5);
+    assert.equal(uptimeHistory.buckets.reduce((sum, row) => sum + row.failed, 0), 2);
+    compose("exec", "-T", "db", "psql", "-U", "kosmos", "-d", "kosmos", "-v", "ON_ERROR_STOP=1", "-c", `
+      DO $verify$ BEGIN
+        IF (SELECT COUNT(*) FROM "NotificationDeliveries" d JOIN "NotificationChannels" c ON c."Id"=d."ChannelId"
+             WHERE d."EventKey" LIKE 'uptime:%' AND d."Kind"='Network' AND c."Name"='network-rule-eligible') <> 2 OR
+           EXISTS (SELECT 1 FROM "NotificationDeliveries" d JOIN "NotificationChannels" c ON c."Id"=d."ChannelId"
+             WHERE d."EventKey" LIKE 'uptime:%' AND c."Name"='network-rule-high-only')
+        THEN RAISE EXCEPTION 'Uptime delivery routing failed'; END IF;
+      END $verify$;
+    `);
+    console.log("PASS HTTP and validated HTTPS uptime checks, down and recovery thresholds, history and existing Network delivery");
   }
   const grants = `DO $verify$
   BEGIN

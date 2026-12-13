@@ -88,6 +88,8 @@ builder.Services.AddHttpClient("OperationsForwarding", c => c.Timeout = TimeSpan
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
     .RemoveAllLoggers();
 builder.Services.AddHostedService<OperationsMonitor>();
+builder.Services.AddSingleton<UptimeProbe>();
+builder.Services.AddHostedService<UptimeWorker>();
 builder.Services.AddSingleton<Notifications>();
 builder.Services.AddHostedService<NotificationWorker>();
 builder.Services.AddHttpClient("Notifications", c => c.Timeout = TimeSpan.FromSeconds(12))

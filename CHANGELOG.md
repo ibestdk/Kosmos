@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.14.0
+
+- Added HTTP/HTTPS uptime checks configured through Service Impact, including status, timeout, interval and consecutive failure/recovery thresholds.
+- Added uptime history, response-time charts and TLS expiry for validated HTTPS connections.
+- Added outage and recovery notifications through existing Network channels with links back to the service.
+- Added an automatic Compose migration and support for explicitly approved private check origins.
+
 ## v0.13.0
 
 - Added a Service Impact view with service owners, exact HAProxy mappings, HTTP and dependency charts, and a combined HAProxy, Zabbix and Wazuh evidence timeline.

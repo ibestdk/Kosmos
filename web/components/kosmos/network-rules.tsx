@@ -19,7 +19,8 @@ const windows: [string, string][] = [1, 5, 10, 15, 30, 60].map(n => [String(n), 
 export function openNetworkEvidence(path: string, navigate: Navigate) {
   if (!path.startsWith("/?")) return;
   const { view, ...query } = Object.fromEntries(new URLSearchParams(path.slice(2)));
-  if (view === "firewall") navigate(view, query);
+  if (view === "firewall" || view === "operations" && query.tab === "Service health" && query.service && query.uptime)
+    navigate(view, query);
 }
 
 export function NetworkRuleSettings({ navigate }: { navigate: Navigate }) {

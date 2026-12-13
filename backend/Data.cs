@@ -28,6 +28,7 @@ public sealed partial class Store(DbContextOptions<Store> options) : IdentityDbC
     {
         base.OnModelCreating(b);
         ConfigureOperations(b);
+        ConfigureUptime(b);
         ConfigureNotifications(b);
         b.Entity<FirewallEvent>().HasIndex(x => x.ReceivedAt);
         b.Entity<FirewallEvent>().HasIndex(x => new { x.Kind, x.ReceivedAt });

@@ -141,7 +141,8 @@ internal sealed class Notifications(IDataProtectionProvider protection, IConfigu
         foreach (var notice in notices)
         {
             var kind = notice.Key.StartsWith("firewall:", StringComparison.Ordinal) ||
-                notice.Key.StartsWith(NetworkRules.Prefix, StringComparison.Ordinal) ? "Network" :
+                notice.Key.StartsWith(NetworkRules.Prefix, StringComparison.Ordinal) ||
+                notice.Key.StartsWith(UptimeWorker.Prefix, StringComparison.Ordinal) ? "Network" :
                 notice.IncidentId.HasValue ? "Incidents" : "Health";
             var severity = notice.Severity ?? (kind == "Incidents" ? 3 : 2);
             db.NotificationDeliveries.AddRange(channels.Where(x => x.Events.Contains(kind) &&
