@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.13.0
+
+- Added a Service Impact view with service owners, exact HAProxy mappings, HTTP and dependency charts, and a combined HAProxy, Zabbix and Wazuh evidence timeline.
+- Linked HAProxy notifications to matching services in their original observation window. Operators can attach selected evidence to an incident and assign it to the service owner.
+- Refreshed the shared console and login interface, added keyboard-accessible mobile navigation and reduced redundant API requests during live updates.
+- Added a Compose-managed migration for service mappings, owners and incident evidence.
+
 ## v0.12.0
 
 - Added GUI-managed HAProxy 5xx rate, repeated Suricata alerts, firewall block burst, and firewall multi-port rules.

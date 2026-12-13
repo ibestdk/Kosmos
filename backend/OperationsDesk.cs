@@ -6,7 +6,7 @@ namespace Kosmos;
 public static partial class Operations
 {
     private const int CorrelationMinutes = 30;
-    private const string IncidentLinkLock = "SELECT pg_advisory_xact_lock(712904021)";
+    internal const string IncidentLinkLock = "SELECT pg_advisory_xact_lock(712904021)";
     private static readonly string[] ChecklistSteps = ["Triage evidence", "Verify recovery", "Record handoff and follow-up"];
 
     public sealed record CorrelationInput(Guid ZabbixId, Guid WazuhId);
@@ -113,11 +113,26 @@ public static partial class Operations
         var user = c.User.Identity?.Name?.ToUpperInvariant();
         var isAdmin = c.User.IsInRole("Admin");
         var canOperate = isAdmin || c.User.IsInRole("Operator");
-        return Results.Ok(await db.OperationsNotices
+        var notices = await db.OperationsNotices
             .Where(x => (x.Recipient == null && canOperate) || (x.Recipient != null && (isAdmin || (canOperate && x.Recipient.ToUpper() == user))))
             .OrderByDescending(x => x.At).ThenBy(x => x.Key).Take(100)
             .Select(x => new { x.Key, x.Kind, x.Message, x.IncidentId, x.At, x.Recipient, x.EvidencePath, x.Severity })
-            .ToListAsync(ct));
+            .ToListAsync(ct);
+        var scopes = notices.ToDictionary(x => x.Key, x => ServiceImpact.NoticeScope(x.EvidencePath));
+        var firewalls = scopes.Values.Where(x => x.HasValue).Select(x => x!.Value.Firewall).Distinct().ToArray();
+        var backends = scopes.Values.Where(x => x.HasValue).Select(x => x!.Value.Backend).Distinct().ToArray();
+        var bindings = firewalls.Length == 0 ? [] : await db.ServiceProxyBackends
+            .Where(b => firewalls.Contains(b.Firewall) && backends.Contains(b.Backend))
+            .Join(db.MonitoredServices, b => b.ServiceId, s => s.Id, (b, s) => new { b.Firewall, b.Backend, s.Id, s.Name, s.Site })
+            .OrderBy(x => x.Site).ThenBy(x => x.Name).ToListAsync(ct);
+        var byBackend = bindings.ToLookup(x => (x.Firewall, x.Backend));
+        return Results.Ok(notices.Select(x => new
+        {
+            x.Key, x.Kind, x.Message, x.IncidentId, x.At, x.Recipient, x.EvidencePath, x.Severity,
+            services = scopes[x.Key] is { } scope
+                ? byBackend[(scope.Firewall, scope.Backend)].Select(s => new ServiceImpact.Link(s.Id, s.Name, s.Site, scope.From, scope.Until))
+                : Array.Empty<ServiceImpact.Link>()
+        }));
     }
 
     private static Task<Incident?> LockIncident(Guid id, Store db, CancellationToken ct) =>

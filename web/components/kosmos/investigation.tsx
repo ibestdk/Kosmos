@@ -125,7 +125,7 @@ function AttachEvidence({ rows, ip, query, navigate, clear }: {
   </Panel>;
 }
 
-function IncidentPicker({ incident, setIncident, demo }: {
+export function IncidentPicker({ incident, setIncident, demo }: {
   incident: Incident | null; setIncident: (incident: Incident | null) => void; demo: boolean;
 }) {
   const [q, setQ] = useState("");

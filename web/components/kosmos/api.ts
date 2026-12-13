@@ -4,7 +4,7 @@ export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
 
-export async function request<T>(path: string, method = "GET", body?: object): Promise<T> {
+export async function request<T>(path: string, method = "GET", body?: object, signal?: AbortSignal): Promise<T> {
   const headers: Record<string, string> = {};
   if (method !== "GET") {
     const result = await request<{ token: string }>("/auth/csrf");
@@ -12,7 +12,7 @@ export async function request<T>(path: string, method = "GET", body?: object): P
     if (body !== undefined) headers["Content-Type"] = "application/json";
   }
   const response = await fetch("/api/v1" + path, {
-    method, headers, credentials: "same-origin", cache: "no-store",
+    method, headers, credentials: "same-origin", cache: "no-store", signal,
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (!response.ok) {
@@ -33,11 +33,16 @@ export function useRead<T>(path: string, revision = 0) {
   const [result, set] = useState<{ path: string; value?: T; error?: string }>({ path: "" });
   const [retry, refresh] = useState(0);
   useEffect(() => {
-    let active = true;
-    request<T>(path).then(value => { if (active) set({ path, value }); }).catch(e => {
-      if (active) set({ path, error: e instanceof Error ? e.message : "Connection unavailable." });
+    const controller = new AbortController();
+    request<T>(path, "GET", undefined, controller.signal).then(value => {
+      if (!controller.signal.aborted) set({ path, value });
+    }).catch(e => {
+      if (controller.signal.aborted) return;
+      const retain = !(e instanceof ApiError) || e.status >= 500 || e.status === 429;
+      set(last => ({ path, value: retain && last.path === path ? last.value : undefined,
+        error: e instanceof Error ? e.message : "Connection unavailable." }));
     });
-    return () => { active = false; };
+    return () => controller.abort();
   }, [path, revision, retry]);
   return { value: result.path === path ? result.value : undefined,
     error: result.path === path ? result.error : undefined, refresh: useCallback(() => refresh(x => x + 1), []) };
@@ -69,9 +74,16 @@ export type Integration = { id: string; name: string; source: string; instance: 
 export const levels = ["Informational", "Low", "Medium", "High", "Critical"];
 export const teamStates = ["New", "Acknowledged", "In Progress", "Resolved", "Suppressed"];
 export const incidentStates = ["Open", "In Progress", "Resolved", "Closed"];
+const dateFormats = new Map<string, Intl.DateTimeFormat>();
 export function date(value?: string | null, timezone = "Asia/Bangkok") {
   if (!value) return "—";
-  return new Intl.DateTimeFormat("en-GB", { timeZone: timezone, dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
+  let format = dateFormats.get(timezone);
+  if (!format) {
+    format = new Intl.DateTimeFormat("en-GB", { timeZone: timezone, dateStyle: "medium", timeStyle: "short" });
+    dateFormats.set(timezone, format);
+  }
+  const time = Date.parse(value);
+  return Number.isFinite(time) ? format.format(time) : "—";
 }
 export function searchString(query: Query) {
   return new URLSearchParams(Object.entries(query).filter(([, value]) => value.length > 0)).toString();

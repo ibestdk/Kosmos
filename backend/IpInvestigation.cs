@@ -5,6 +5,7 @@ namespace Kosmos;
 
 public sealed class IncidentEvidence
 {
+    public Guid? ServiceId { get; set; }
     public Guid IncidentId { get; set; }
     public Guid EventId { get; set; }
     public string Source { get; set; } = "";
@@ -18,7 +19,7 @@ public sealed class IncidentEvidence
 internal static class IpInvestigation
 {
     private const int TimelineLimit = 100;
-    private const int EvidenceLimit = 200;
+    internal const int EvidenceLimit = 200;
     private static readonly string[] Sources = ["Firewall", "Suricata", "HAProxy", "Wazuh"];
 
     private sealed record Match(Guid Id, string Source, string SourceIp, string Origin, DateTimeOffset At,

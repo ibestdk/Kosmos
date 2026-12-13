@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState, type CSSProperties, type FormEvent } from "react";
-import { Activity, Bell, ChevronDown, Clock3, LayoutDashboard, LogOut, Moon, PanelLeftClose, PanelLeftOpen, RadioTower, Pause, Play, Plug, Search, ShieldCheck,
-  Server, Settings, Shield, Sun, TriangleAlert } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, useTransition, type CSSProperties, type FormEvent } from "react";
+import { Activity, Bell, ChevronDown, Clock3, LayoutDashboard, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, RadioTower, Pause, Play, Plug, Search, ShieldCheck,
+  Server, Settings, Shield, Sun, TriangleAlert, X } from "lucide-react";
 import { HubConnectionBuilder, LogLevel } from "@microsoft/signalr";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -54,12 +54,22 @@ export function Console() {
   const [light, setLight] = useState(false);
   const [demo, setDemo] = useState(false);
   const [scope, setScope] = useState("24");
+  const [mobileMenu, setMobileMenu] = useState(false);
+  const [pending, transition] = useTransition();
+  const main = useRef<HTMLElement>(null);
+  const moveFocus = useRef(false);
+  const navTrigger = useRef<HTMLButtonElement>(null);
+  const mobileClose = useRef<HTMLButtonElement>(null);
   const sidebar = useSidebar();
 
   const navigate = useCallback((view: string, query: Query = {}) => {
+    const current = readView();
     const params = new URLSearchParams(Object.entries({ view, ...query }).filter(([, value]) => value));
-    window.history.pushState(null, "", "/?" + params);
-    setRoute({ view, query });
+    const next = "/?" + params;
+    if (next !== window.location.pathname + window.location.search) window.history.pushState(null, "", next);
+    if (current.view !== view || current.query.service !== query.service || current.query.id !== query.id) moveFocus.current = true;
+    setMobileMenu(false);
+    transition(() => setRoute({ view, query }));
   }, []);
 
   const loadUser = useCallback(async () => {
@@ -95,9 +105,29 @@ export function Console() {
   }, [light]);
 
   useEffect(() => {
+    if (!moveFocus.current) return;
+    moveFocus.current = false;
+    window.scrollTo({ top: 0, behavior: "instant" });
+    main.current?.focus({ preventScroll: true });
+  }, [route]);
+
+  useEffect(() => {
+    if (!mobileMenu) return;
+    mobileClose.current?.focus();
+    const close = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setMobileMenu(false);
+      navTrigger.current?.focus();
+    };
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [mobileMenu]);
+
+  useEffect(() => {
     if (!username) return;
     let active = true;
     let starting = false;
+    let refresh: number | undefined;
     const connection = new HubConnectionBuilder().withUrl("/hubs/updates").withAutomaticReconnect()
       .configureLogging(LogLevel.None).build();
     const start = async () => {
@@ -107,13 +137,16 @@ export function Console() {
       catch { if (active) setOnline(false); }
       finally { starting = false; }
     };
-    connection.on("changed", () => { if (active) bump(x => x + 1); });
+    connection.on("changed", () => {
+      if (!active || refresh != null) return;
+      refresh = window.setTimeout(() => { refresh = undefined; bump(x => x + 1); }, 500);
+    });
     connection.onreconnecting(() => { if (active) setOnline(false); });
     connection.onreconnected(() => { if (active) { setOnline(true); bump(x => x + 1); } });
     connection.onclose(() => { if (active) setOnline(false); });
     void start();
     const poll = window.setInterval(() => { void start(); bump(x => x + 1); void loadUser(); }, 30_000);
-    return () => { active = false; window.clearInterval(poll); void connection.stop(); };
+    return () => { active = false; window.clearTimeout(refresh); window.clearInterval(poll); void connection.stop(); };
   }, [username, loadUser]); // The hub follows the signed-in account, not each session refresh.
 
   useEffect(() => {
@@ -169,10 +202,15 @@ export function Console() {
     default: content = <Overview hours={query.hours || scope} revision={realtime} navigate={navigate}
       admin={user.role === "Admin"} operate={user.role !== "Viewer"} />;
   }
-  return <div className={sidebar.collapsed ? "console sidebar-collapsed" : "console"}
+  return <div className={`console${sidebar.collapsed ? " sidebar-collapsed" : ""}${mobileMenu ? " mobile-menu-open" : ""}`}
     style={{ "--sidebar-width": sidebar.width + "px" } as CSSProperties}>
+    <a className="skip-console" href="#console-main">Skip to content</a>
+    {mobileMenu && <button type="button" tabIndex={-1} className="sidebar-backdrop" aria-label="Close navigation"
+      onClick={() => { setMobileMenu(false); navTrigger.current?.focus(); }} />}
     <aside className="sidebar" id="console-sidebar">
       <div className="sidebar-header"><Brand />
+        <Button ref={mobileClose} type="button" className="sidebar-mobile-close" size="icon-sm" variant="ghost" aria-label="Close navigation menu"
+          onClick={() => { setMobileMenu(false); navTrigger.current?.focus(); }}><X /></Button>
         <Button className="sidebar-toggle" size="icon-sm" variant="ghost" aria-controls="console-sidebar"
           aria-expanded={!sidebar.collapsed} aria-label={sidebar.collapsed ? "Expand sidebar" : "Collapse sidebar"}
           onClick={sidebar.toggle}>{sidebar.collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}</Button>
@@ -186,8 +224,12 @@ export function Console() {
       {!sidebar.collapsed && <SidebarResize width={sidebar.width} onResize={sidebar.resize} />}
     </aside>
     <div className="workspace">
-      <header className="toolbar">
-        <div className="crumb"><Activity size={16} /><span>{page?.title || "Overview"}</span>{demo && <span className="demo">Demo data</span>}</div>
+      <header className="toolbar" data-pending={pending}>
+        <div className="crumb">
+          <Button ref={navTrigger} type="button" className="sidebar-trigger" size="icon-sm" variant="outline"
+            aria-label="Open navigation" aria-controls="console-sidebar" aria-expanded={mobileMenu}
+            onClick={() => setMobileMenu(x => !x)}><Menu /></Button>
+          <Activity size={16} /><span>{page?.title || "Overview"}</span>{demo && <span className="demo">Demo data</span>}</div>
         <div className="toolbar-actions">
           <form className="global-search" onSubmit={search}><Search size={15} /><Input aria-label="Search alerts" name="q" placeholder="Search alerts…" maxLength={200} /></form>
           {view !== "firewall" && <label className="range"><Clock3 size={15} /><select aria-label="Time range" value={query.hours || scope} onChange={e => range(e.target.value)}>
@@ -196,10 +238,10 @@ export function Console() {
           <AppearanceToggle light={light} onToggle={theme} />
         </div>
       </header>
-      <main className="workspace-body">
+      <main className="workspace-body" id="console-main" tabIndex={-1} ref={main} aria-busy={pending}>
         <div className="connection" title="Live updates over SignalR"><span className={online ? "online" : ""} /><span role="status">{online ? "Live updates" : "Disconnected · polling"}</span><span className="timezone">Asia/Bangkok</span></div>
         {failed && <State error={failed} retry={loadUser} />}
-        {content}
+        <div className="console-page" key={view}>{content}</div>
       </main>
     </div>
   </div>;

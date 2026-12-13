@@ -4,6 +4,7 @@ import "react-grid-layout/css/styles.css";
 import "react-resizable/css/styles.css";
 import "./kosmos.css";
 import "./dashboard.css";
+import "./console-refresh.css";
 
 export const metadata: Metadata = {
   title: "KOSMOS core — Security and Network Operations",

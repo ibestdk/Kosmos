@@ -83,8 +83,8 @@ function buildSeries(data: Data, gaps: boolean) {
   return { labels, buckets };
 }
 
-function TimeChart({ data, display, gaps = false, unit, title }: {
-  data: Data; display: Display; gaps?: boolean; unit?: string; title: string;
+export function TimeChart({ data, display, gaps = false, unit, title, fixedPercentage = true }: {
+  data: Data; display: Display; gaps?: boolean; unit?: string; title: string; fixedPercentage?: boolean;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [active, setActive] = useState<number>();
@@ -93,11 +93,12 @@ function TimeChart({ data, display, gaps = false, unit, title }: {
   useEffect(() => {
     const node = canvas.current;
     if (!node) return;
-    const observer = new ResizeObserver(() => draw(node, buckets, labels.length, display, selected, unit));
+    const lockScale = unit === "%" && fixedPercentage;
+    const observer = new ResizeObserver(() => draw(node, buckets, labels.length, display, selected, lockScale));
     observer.observe(node);
-    draw(node, buckets, labels.length, display, selected, unit);
+    draw(node, buckets, labels.length, display, selected, lockScale);
     return () => observer.disconnect();
-  }, [buckets, labels.length, display, selected, unit]);
+  }, [buckets, labels.length, display, selected, unit, fixedPercentage]);
   const latest = buckets[selected];
   return <div className="time-chart">
     <canvas ref={canvas} tabIndex={0} role="img" aria-label={title + ". Use left or right arrow to read another time bucket."}
@@ -121,7 +122,7 @@ function TimeChart({ data, display, gaps = false, unit, title }: {
   </div>;
 }
 
-function draw(node: HTMLCanvasElement, buckets: Bucket[], series: number, display: Display, selected: number, unit?: string) {
+function draw(node: HTMLCanvasElement, buckets: Bucket[], series: number, display: Display, selected: number, fixedPercentage: boolean) {
   const width = node.clientWidth;
   const height = node.clientHeight;
   const context = node.getContext("2d");
@@ -137,7 +138,7 @@ function draw(node: HTMLCanvasElement, buckets: Bucket[], series: number, displa
   const band = plot / buckets.length;
   const peak = Math.max(1, ...buckets.map(bucket => display === "stacked" ?
     bucket.values.reduce<number>((sum, value) => sum + (value ?? 0), 0) : Math.max(0, ...bucket.values.map(value => value ?? 0))));
-  const max = unit === "%" ? 100 : peak;
+  const max = fixedPercentage ? 100 : peak;
   const y = (value: number) => bottom - value / max * (bottom - 10);
   const x = (index: number) => left + (index + 0.5) * band;
   context.font = "10px system-ui, sans-serif";
