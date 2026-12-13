@@ -70,7 +70,8 @@ function Triage({ user, navigate, revision }: ViewProps) {
                 from: service.from || "", until: service.until || "" })}>Service impact · {service.name}</Button>)}
             {x.incidentId && <Button type="button" size="sm" variant="outline" onClick={() => navigate("incident", { id: x.incidentId! })}>Open incident</Button>}
             {x.evidencePath && <Button type="button" size="sm" variant="outline"
-              onClick={() => openNetworkEvidence(x.evidencePath!, navigate)}>View matching events</Button>}
+              onClick={() => openNetworkEvidence(x.evidencePath!, navigate)}>
+              {x.key.startsWith("uptime:") ? "View uptime checks" : "View matching events"}</Button>}
           </div>}
         </article>)}</div>}
     </Panel>}

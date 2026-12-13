@@ -10,6 +10,22 @@ In-app notices are available without an external service. Configure `OPERATIONS_
 
 ## Service dependencies and availability
 
+### End-to-end uptime
+
+Open a service in **Operations desk → Service health**, then choose **Add HTTP check** in **End-to-end uptime**. Set the endpoint, expected HTTP status, interval, timeout, failure threshold, recovery threshold and notification severity. A new check starts paused unless you select **Enable check**.
+
+Checks perform an HTTP GET from the KOSMOS API container's network. Each probe uses verified TLS and checks the status of the selected URL. Record history includes response times, validated TLS certificate expiry and diagnostic outcomes. **Sampled uptime** divides successful results by completed success and failure results. Blocked targets and periods without observations are shown separately from outage results.
+
+An initial success establishes Up quietly. A check switches to Down after the configured consecutive failures and switches back to Up after the configured consecutive successes. Both transitions appear in **Operations desk → Triage** and use existing **Network** notification channels at the same configured severity.
+
+Public endpoints can use standard HTTP and HTTPS ports. Private endpoints require an exact origin and its approved address in the API environment. Update the release Compose file before adding this variable to the environment of an existing deployment. For example:
+
+```dotenv
+KOSMOS_UPTIME_INTERNAL_TARGETS=https://storefront.internal=172.16.209.24,http://health.internal:8080=172.16.209.25
+```
+
+Use DNS names that resolve to the configured private IP from the API container. The API connects only to the vetted address. Redirects, embedded credentials, query strings, loopback and link-local addresses are disallowed. Use the final URL and a publicly trusted certificate or a CA trusted by the API host environment. The check reports reachability from KOSMOS's network. Place your monitoring deployment on the intended network path to observe conditions relevant to its users.
+
 Operators can open a service in **Operations desk → Service health** to see its impact. Administrators can use **Configure impact** to set a service owner and map exact firewall and HAProxy backend names. The mappings provide service context for monitored traffic and leave dependency-based availability history intact.
 
 HAProxy network notices link to each matching service in their original observation window. The service view shows HTTP 5xx rate and p95 timing for 2xx and 3xx responses by backend, sampled dependency health, and Zabbix and Wazuh alert groups on assigned assets. Use the time and source filters to investigate related events.

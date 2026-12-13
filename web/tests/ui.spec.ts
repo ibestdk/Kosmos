@@ -203,6 +203,12 @@ test("sign-in and operations dashboard", async ({ page }) => {
     await expect(page.getByLabel("Impact window")).toHaveValue("fixed");
     await expect(page.getByRole("img", { name: /Service HTTP 5xx rate/ })).toBeVisible();
     await expect(page.getByText("66.67%", { exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "End-to-end uptime" })).toBeVisible();
+    await page.getByRole("button", { name: "Add HTTP check" }).click();
+    await page.getByLabel("Check name").fill("Browser check");
+    await page.getByLabel("HTTP/HTTPS URL").fill("https://service.example.com/health");
+    await page.getByRole("button", { name: "Save check" }).click();
+    await expect(page.getByRole("button", { name: /Browser check.*Paused/ })).toBeVisible();
   }
   await page.getByRole("button", { name: "On call", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Daily on-call coverage" })).toBeVisible();

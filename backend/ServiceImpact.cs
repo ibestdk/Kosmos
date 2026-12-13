@@ -23,6 +23,7 @@ internal static class ServiceImpact
         group.MapGet("/impact", Get);
         group.MapPut("/bindings", Save).RequireAuthorization("Admin");
         group.MapPost("/evidence", Attach);
+        UptimeApi.Map(group);
     }
 
     private static async Task<IResult> Save(Guid id, Settings input, Store db, HttpContext http,

@@ -219,6 +219,8 @@ assert(incidentDetail.services.some(x => x.id === service.id));
 assert(incidentDetail.incident.closedAt && incidentDetail.activity.some(x => x.action === "Resolution updated"));
 const servicePath = "/operations/services/" + service.id;
 await viewer.request(servicePath + "/impact", { expected: 403 });
+await viewer.request(servicePath + "/uptime", { expected: 403 });
+await operator.request(servicePath + "/uptime", { method: "POST", body: {}, expected: 403 });
 await operator.request(servicePath + "/bindings", { method: "PUT", body: { owner: user, backends: [] }, expected: 403 });
 const impact = await operator.request(servicePath + "/impact");
 assert.equal(impact.site, site);

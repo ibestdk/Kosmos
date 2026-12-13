@@ -6,6 +6,7 @@ import { IncidentPicker } from "./investigation";
 import { openNetworkEvidence } from "./network-rules";
 import { ActionForm, Choice, Field, Fields, Panel, Pill, State, field } from "./shared";
 import type { ViewProps } from "./views";
+import { UptimePanel } from "./uptime";
 
 type Binding = { firewall: string; backend: string };
 type Event = { id: string; at: string; source: string; title: string; detail: string; alertId?: string; path?: string };
@@ -17,10 +18,11 @@ const impactQuery = (id: string, query: Query) => ({ tab: "Service health", serv
 
 export function ServiceImpactView({ id, query, navigate, user }: Pick<ViewProps, "query" | "navigate" | "user"> & { id: string }) {
   const range: Query = query.from && query.until ? { from: query.from, until: query.until } : { hours: query.hours || "24" };
-  return <ImpactDetail key={id + searchString(range)} id={id} range={range} navigate={navigate} admin={user.role === "Admin"} />;
+  return <ImpactDetail key={id + searchString(range) + (query.uptime || "")} id={id} range={range}
+    navigate={navigate} admin={user.role === "Admin"} uptime={query.uptime} />;
 }
 
-function ImpactDetail({ id, range, navigate, admin }: { id: string; range: Query; navigate: Navigate; admin: boolean }) {
+function ImpactDetail({ id, range, navigate, admin, uptime }: { id: string; range: Query; navigate: Navigate; admin: boolean; uptime?: string }) {
   const data = useRead<Impact>("/operations/services/" + id + "/impact?" + searchString(range));
   const [editing, edit] = useState(false);
   const [source, setSource] = useState("");
@@ -62,6 +64,7 @@ function ImpactDetail({ id, range, navigate, admin }: { id: string; range: Query
       <p className="muted">{value.backends.length ? value.backends.map(x => x.firewall + " / " + x.backend).join(" · ") : "No HAProxy backends mapped."}</p>
     </Panel>
     {editing && <ImpactSettings value={value} onSaved={() => { edit(false); data.refresh(); }} />}
+    <UptimePanel service={id} admin={admin} range={range} initialCheck={uptime} />
     <div className="impact-charts">
       <Panel title="HTTP 5xx rate">
         {rates.length ? <TimeChart data={{ ...window, rows: rates }} display="line" gaps unit="%" fixedPercentage={false}

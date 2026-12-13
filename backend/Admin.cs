@@ -218,6 +218,7 @@ public sealed class RetentionWorker(IServiceScopeFactory scopes, ILogger<Retenti
                 await db.NotificationDeliveries.Where(x => x.CreatedAt < operationsRetention).ExecuteDeleteAsync(ct);
                 await db.OperationsNotices.Where(x => x.At < operationsRetention).ExecuteDeleteAsync(ct);
                 await db.FirewallEvents.Where(x => x.ReceivedAt < operationsRetention).ExecuteDeleteAsync(ct);
+                await db.UptimeResults.Where(x => x.At < operationsRetention).ExecuteDeleteAsync(ct);
                 await db.Database.ExecuteSqlRawAsync("SELECT public.kosmos_expire_audit()", ct);
             }
             catch (Exception ex) when (!ct.IsCancellationRequested) { log.LogWarning("Retention run failed ({Type})", ex.GetType().Name); }
