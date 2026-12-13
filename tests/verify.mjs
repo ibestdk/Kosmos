@@ -77,7 +77,18 @@ try {
       FROM unnest(ARRAY[INTERVAL '-1 minute', INTERVAL '1 second']) period
       CROSS JOIN (VALUES ('192.0.2.77', 'wan-test'), ('fe80::77', 'wan-test'), ('192.0.2.88', 'lan-test')) v(source, iface)
       CROSS JOIN generate_series(8300, 8302) port;
+      INSERT INTO "FirewallEvents" ("Id", "ReceivedAt", "Firewall", "Kind", "Action", "SourceIp",
+        "DestinationIp", "DestinationPort", "Interface", "Direction", "Protocol", "Rule")
+      SELECT gen_random_uuid(), CURRENT_TIMESTAMP, 'firewall-test', 'Firewall', 'Passed', '203.0.113.222',
+        '203.0.113.4', 443, 'lan-test', 'out', 'TCP', 'paging-test' FROM generate_series(1, 51);
     `);
+    const paging = "/firewall/events?kind=Firewall&sourceIp=203.0.113.222";
+    const first = await admin.request(paging);
+    assert.equal(first.items.length, 50);
+    const next = await admin.request(paging + "&" + new URLSearchParams({ until: first.until, ...first.next }));
+    assert.equal(next.items.length, 1);
+    assert.equal(next.next, null);
+    assert(!first.items.some(item => item.id === next.items[0].id));
     const notices = await eventually(async () => {
       const result = (await admin.request("/operations/notices")).filter(x => x.key.startsWith("firewall:"));
       return result.length >= 2 && result;

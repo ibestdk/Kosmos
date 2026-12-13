@@ -8,6 +8,8 @@ import { type DashboardLayout, type WidgetId, widgetAccess, widgetTitles } from 
 import { FirewallWidget } from "./firewall";
 import { ProxyWidget } from "./haproxy";
 import { SourceWidget, sourceWidgets } from "./source-widgets";
+import { chartIds } from "./chart-catalog";
+import { ChartWidget } from "./chart-widget";
 import { Panel, Pill, State } from "./shared";
 
 type OverviewData = { now: string; freshness: string; hours: number; active: number; assets: number;
@@ -29,10 +31,15 @@ export function Overview({ hours, revision, navigate, admin, operate }: {
   const systemWidgets = Object.fromEntries(sourceWidgets.map(id => [id, canAdd(id) ?
     <SourceWidget id={id} hours={data.hours} revision={revision} navigate={navigate} /> :
     <Panel title={widgetTitles[id]}><State>Access restricted.</State></Panel>])) as Record<typeof sourceWidgets[number], ReactNode>;
+  const chartWidgets = Object.fromEntries(chartIds.map(id => [id, canAdd(id) ?
+    <ChartWidget id={id} hours={data.hours} /> :
+    <Panel title={widgetTitles[id]}><State>Access restricted.</State></Panel>])) as Record<typeof chartIds[number], ReactNode>;
   const investigate = (ip: string, firewall = "") => navigate("investigation", { ip, firewall, hours: String(data.hours) });
   const widgets: Record<WidgetId, ReactNode> = {
     ...systemWidgets,
-    firewall: operate ? <FirewallWidget hours={data.hours} revision={revision} investigate={investigate} /> :
+    ...chartWidgets,
+    firewall: operate ? <FirewallWidget hours={data.hours} revision={revision} investigate={investigate}
+      openEvents={() => navigate("firewall", { hours: String(data.hours) })} /> :
       <Panel title={widgetTitles.firewall}><State>Available to operators and administrators.</State></Panel>,
     haproxy: operate ? <ProxyWidget hours={data.hours} revision={revision} investigate={investigate} /> :
       <Panel title={widgetTitles.haproxy}><State>Available to operators and administrators.</State></Panel>,

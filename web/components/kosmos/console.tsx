@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type CSSProperties, type FormEvent } from "react";
-import { Activity, Bell, ChevronDown, Clock3, LayoutDashboard, LogOut, Moon, PanelLeftClose, PanelLeftOpen, RadioTower, Pause, Play, Plug, Search,
+import { Activity, Bell, ChevronDown, Clock3, LayoutDashboard, LogOut, Moon, PanelLeftClose, PanelLeftOpen, RadioTower, Pause, Play, Plug, Search, ShieldCheck,
   Server, Settings, Shield, Sun, TriangleAlert } from "lucide-react";
 import { HubConnectionBuilder, LogLevel } from "@microsoft/signalr";
 import { Button } from "@/components/ui/button";
@@ -14,12 +14,14 @@ import { Overview } from "./overview";
 import { AlertDetail, AlertList, AssetDetail, AssetList, IncidentDetail, Incidents } from "./views";
 import { Integrations, SettingsView } from "./admin";
 import { IpInvestigation } from "./investigation";
+import { FirewallView } from "./firewall-view";
 import { SidebarResize, useSidebar } from "./sidebar";
 
 const links = [
   { title: "Overview", view: "overview", icon: LayoutDashboard },
   { title: "NOC", view: "noc", icon: Server },
   { title: "SOC", view: "soc", icon: Shield },
+  { title: "Firewall", view: "firewall", icon: ShieldCheck, operate: true },
   { title: "IP Investigation", view: "investigation", icon: Search, operate: true },
   { title: "Alerts", view: "alerts", icon: Bell },
   { title: "Operations desk", view: "operations", icon: RadioTower },
@@ -158,6 +160,8 @@ export function Console() {
     case "operations": content = <OperationsDesk {...props} />; break;
     case "incidents": content = <Incidents {...props} />; break;
     case "incident": content = <IncidentDetail {...props} />; break;
+    case "firewall": content = user.role === "Viewer" ? <State error="Operator access required." /> :
+      <FirewallView {...props} query={{ hours: scope, ...query }} />; break;
     case "investigation": content = user.role === "Viewer" ? <State error="Operator access required." /> :
       <IpInvestigation {...props} query={{ hours: scope, ...query }} />; break;
     case "integrations": content = user.role === "Admin" ? <Integrations {...props} /> : <State error="Administrator access required." />; break;
@@ -186,9 +190,9 @@ export function Console() {
         <div className="crumb"><Activity size={16} /><span>{page?.title || "Overview"}</span>{demo && <span className="demo">Demo data</span>}</div>
         <div className="toolbar-actions">
           <form className="global-search" onSubmit={search}><Search size={15} /><Input aria-label="Search alerts" name="q" placeholder="Search alerts…" maxLength={200} /></form>
-          <label className="range"><Clock3 size={15} /><select aria-label="Time range" value={query.hours || scope} onChange={e => range(e.target.value)}>
+          {view !== "firewall" && <label className="range"><Clock3 size={15} /><select aria-label="Time range" value={query.hours || scope} onChange={e => range(e.target.value)}>
             <option value="1">Last hour</option><option value="24">Last 24 hours</option><option value="72">Last 3 days</option><option value="168">Last 7 days</option>
-          </select><ChevronDown size={13} /></label>
+          </select><ChevronDown size={13} /></label>}
           <AppearanceToggle light={light} onToggle={theme} />
         </div>
       </header>

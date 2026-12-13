@@ -140,6 +140,21 @@ export async function verifySyslog(fixture, origin, username, password) {
   assert.equal((await widget("ids-signatures"))[0].value, 1);
   assert.equal((await widget("proxy-errors")).find(x => x.label === "shop").detail, "1 HTTP 5xx");
   assert.equal((await widget("proxy-latency")).find(x => x.label === "shop").value, 17);
+  const events = await admin.request("/firewall/events?kind=Firewall&action=Blocked&sourceIp=192.0.2.3&port=443&protocol=tcp");
+  assert.equal(events.items.length, 1);
+  assert.equal(events.items[0].rule, "primary-rule");
+  assert.equal(events.totals[0].count, 1);
+  const proxyEvents = await admin.request("/firewall/events?kind=HAProxy&backend=shop&status=503");
+  assert.equal(proxyEvents.items[0].backendServer, "app1");
+  assert(!JSON.stringify(proxyEvents).includes("proxy-test-secret"));
+  const chart = id => admin.request("/overview/charts/" + id + "?hours=1");
+  for (const id of ["fw-volume", "fw-actions", "fw-protocols", "fw-interfaces", "fw-directions", "fw-block-heatmap",
+    "ids-volume", "ids-protocols", "proxy-volume", "proxy-status", "proxy-p95-trend", "proxy-frontends"]) {
+    const result = await chart(id);
+    assert(result.rows.length > 0, id + " must contain fixture telemetry");
+  }
+  assert.deepEqual((await chart("proxy-status")).rows.map(row => [row.label, row.value]), [["4xx", 1], ["5xx", 1]]);
+  assert.equal((await chart("proxy-p95-trend")).rows[0].value, 17);
   console.log("PASS direct OPNsense mutual TLS, IPv4/IPv6 filterlog, EVE framing, source rankings and IP filter");
   console.log("PASS HAProxy status, IPv6 peer, p95, backend filter and request redaction");
   return admin;

@@ -14,15 +14,15 @@ public sealed class DashboardPreference
 
 internal static class Dashboard
 {
-    private const int MaximumRows = 300;
+    private const int MaximumRows = 600;
     private const int MaxOriginAddresses = 1000;
-    private static readonly HashSet<string> WidgetIds = new(StringComparer.Ordinal)
+    private static readonly HashSet<string> WidgetIds = new(new[]
     {
         "incidents", "active-alerts", "assets", "availability", "security-alerts", "map",
         "trend", "severity", "health", "affected-assets", "recent-incidents", "integrations", "ai", "firewall", "haproxy",
         "firewall-ports", "ids-signatures", "proxy-errors", "proxy-latency", "wazuh-rules", "zabbix-sites",
         "incident-queue", "sign-in-outcomes"
-    };
+    }.Concat(ChartWidgets.Ids), StringComparer.Ordinal);
 
     internal sealed record Widget(string Id, int X, int Y, int W, int H);
     internal sealed record Layout(Widget[] Desktop, Widget[] Mobile);
@@ -38,6 +38,8 @@ internal static class Dashboard
         api.MapGet("/overview/firewall", FirewallDashboard.Get).RequireAuthorization("Operate");
         api.MapGet("/overview/haproxy", FirewallDashboard.GetProxy).RequireAuthorization("Operate");
         api.MapGet("/overview/source-widgets/{widget}", SourceWidgets.Get);
+        api.MapGet("/overview/charts/{widget}", ChartWidgets.Get);
+        api.MapGet("/firewall/events", FirewallExplorer.Get).RequireAuthorization("Operate");
     }
 
     private static async Task<IResult> GetLayout(HttpContext c, Store db, CancellationToken ct)

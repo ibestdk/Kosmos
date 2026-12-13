@@ -62,6 +62,11 @@ await viewer.request("/overview/connections?source=opnsense", { expected: 403 })
 assert.equal(typeof (await operator.request("/overview/connections?source=opnsense")).total, "number");
 await viewer.request("/overview/firewall", { expected: 403 });
 await viewer.request("/overview/haproxy", { expected: 403 });
+await viewer.request("/firewall/events", { expected: 403 });
+await viewer.request("/overview/charts/fw-volume", { expected: 403 });
+await operator.request("/overview/charts/sign-in-failures-chart", { expected: 403 });
+await operator.request("/firewall/events?sourceIp=invalid", { expected: 400 });
+await operator.request("/firewall/events?port=99999", { expected: 400 });
 await viewer.request("/investigation/ip?ip=192.0.2.3", { expected: 403 });
 await viewer.request("/overview/source-widgets/firewall-ports", { expected: 403 });
 await operator.request("/overview/source-widgets/sign-in-outcomes", { expected: 403 });
@@ -143,6 +148,14 @@ const detail = await viewer.request("/alerts/" + wazuh.id);
 assert(detail.deliveries.some(d => d.rawPayload?.password === "[REDACTED]"));
 assert(!JSON.stringify(detail).includes("test-sensitive-value"));
 const summary = await viewer.request("/overview?hours=24");
+for (const chart of ["wazuh-severity-chart", "wazuh-mitre", "wazuh-trend-chart", "zabbix-trend-chart",
+  "zabbix-severity-chart", "assets-resource-chart", "incident-lifecycle", "sign-in-failures-chart"]) {
+  const response = await client.request("/overview/charts/" + chart + "?hours=24");
+  assert.equal(response.step, 60);
+  assert(response.rows.every(row => typeof row.label === "string" && Number.isFinite(row.value)));
+}
+const usageSeries = await viewer.request("/overview/charts/assets-resource-chart");
+assert(usageSeries.rows.some(row => row.label === "CPU" && row.bucket && row.value > 0));
 for (const status of ["Healthy", "Unknown", "Stale"]) assert(summary.states.some(x => x.status === status), status + " should be present");
 const assets = await viewer.request("/assets?site=" + site);
 assert(assets.items.some(x => x.status === "Healthy" && x.metrics?.cpu === 38.6));
