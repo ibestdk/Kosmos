@@ -49,8 +49,8 @@ internal static class FirewallExplorer
             .Select(g => new { g.Key.Kind, g.Key.Action, Count = g.LongCount() }).ToListAsync(ct);
         if (filters.Before is DateTimeOffset before && filters.BeforeId is Guid beforeId)
         {
-            var cursor = ValueTuple.Create(before.ToUniversalTime(), beforeId);
-            rows = rows.Where(x => EF.Functions.LessThan(ValueTuple.Create(x.ReceivedAt, x.Id), cursor));
+            var stamp = before.ToUniversalTime();
+            rows = rows.Where(x => x.ReceivedAt < stamp || x.ReceivedAt == stamp && x.Id.CompareTo(beforeId) < 0);
         }
         const int size = 50;
         var items = await rows.OrderByDescending(x => x.ReceivedAt).ThenByDescending(x => x.Id).Take(size + 1).ToListAsync(ct);
