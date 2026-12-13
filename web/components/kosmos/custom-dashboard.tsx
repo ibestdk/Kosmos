@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type ReactNode, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import GridLayout, { type Layout, useContainerWidth } from "react-grid-layout";
 import { getCompactor } from "react-grid-layout/core";
 import { ArrowUpToLine, Grip, Pencil, Plus, RotateCcw, X } from "lucide-react";
@@ -10,6 +10,60 @@ import { columns, defaultLayout, findPlace, fits, insertWidget, maxRows, minimum
 const compactor = getCompactor(null, true);
 const route = "/overview/layout";
 const directions: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+const rowHeight = 15;
+const gap = 8;
+
+function clientY(event: Event) {
+  if (event instanceof MouseEvent) return event.clientY;
+  if (event instanceof TouchEvent) return event.changedTouches[0]?.clientY;
+}
+
+function usePageDragScroll() {
+  const offset = useRef(0);
+  const drag = useRef<{ y: number; started: number; frame: number; board: HTMLElement } | null>(null);
+  function stop() {
+    const current = drag.current;
+    if (!current) return;
+    cancelAnimationFrame(current.frame);
+    current.board.style.removeProperty("--dashboard-drag-scroll");
+    drag.current = null;
+  }
+  useEffect(() => stop, []);
+  function start(event: Event, element: HTMLElement | null) {
+    const y = clientY(event);
+    const board = element?.closest<HTMLElement>(".dashboard-board");
+    if (y === undefined || !board || !element) return;
+    stop();
+    const current = { y, started: window.scrollY, frame: 0, board };
+    let adjustment = 0;
+    const scroll = () => {
+      const edge = 48;
+      const direction = current.y < edge ? -1 : current.y > window.innerHeight - edge ? 1 : 0;
+      if (direction) window.scrollBy({ top: 16 * direction, behavior: "instant" });
+      if (window.scrollY !== current.started || adjustment) {
+        const top = Math.max(current.y - offset.current, board.getBoundingClientRect().top);
+        adjustment += top - element.getBoundingClientRect().top;
+        board.style.setProperty("--dashboard-drag-scroll", `${adjustment}px`);
+      }
+      current.frame = requestAnimationFrame(scroll);
+    };
+    drag.current = current;
+    current.frame = requestAnimationFrame(scroll);
+  }
+  function track(event: Event) {
+    const y = clientY(event);
+    if (drag.current && y !== undefined) drag.current.y = y;
+  }
+  function finish(event: Event, fallback: number, height: number) {
+    const current = drag.current;
+    const y = clientY(event);
+    stop();
+    if (!current || current.started === window.scrollY || y === undefined) return fallback;
+    const row = Math.round((y - current.board.getBoundingClientRect().top - offset.current) / (rowHeight + gap));
+    return Math.min(maxRows - height, Math.max(0, row));
+  }
+  return { offset, start, track, finish };
+}
 
 export function CustomDashboard({ initialLayout, widgets, canAdd }: {
   initialLayout: DashboardLayout | null; widgets: Record<WidgetId, ReactNode>; canAdd: (id: WidgetId) => boolean;
@@ -21,6 +75,7 @@ export function CustomDashboard({ initialLayout, widgets, canAdd }: {
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [gridVersion, resetGrid] = useState(0);
+  const dragScroll = usePageDragScroll();
   const { width, containerRef, mounted } = useContainerWidth();
   const breakpoint = width < 680 ? "mobile" : "desktop";
   const current = draft ?? saved;
@@ -145,19 +200,24 @@ export function CustomDashboard({ initialLayout, widgets, canAdd }: {
         layout={items.map(({ id, x, y, w, h }) => ({
           i: id, x, y, w, h, minW: minimum(id).w, minH: minimum(id).h, maxH: 60,
         }))}
-        gridConfig={{ cols: columns[breakpoint], rowHeight: 15, margin: [8, 8], containerPadding: [0, 0], maxRows }}
+        gridConfig={{ cols: columns[breakpoint], rowHeight, margin: [gap, gap], containerPadding: [0, 0], maxRows }}
         compactor={compactor}
         dragConfig={{ enabled: !!draft && !saving, handle: ".dashboard-grip" }}
         resizeConfig={{ enabled: !!draft && !saving, handles: ["se", "sw", "nw", "ne"] }}
-        onDragStop={(_, __, position) => {
+        onDragStart={(_, old, next, placeholder, event, element) => dragScroll.start(event, element)}
+        onDrag={(_, old, next, placeholder, event) => dragScroll.track(event)}
+        onDragStop={(_, __, position, ___, event) => {
+          const row = dragScroll.finish(event, position?.y ?? 0, position?.h ?? 0);
           const item = items.find(widget => widget.id === position?.i);
-          if (item && position) move({ ...item, x: position.x, y: position.y });
+          if (item && position) move({ ...item, x: position.x, y: row });
         }}
         onResizeStop={replaceItems}
       >
         {items.map(item => <article key={item.id} className="dashboard-tile" aria-label={widgetTitles[item.id]}>
           {draft && <div className="dashboard-widget-tools">
             <button type="button" className="dashboard-grip" aria-label={"Move or resize " + widgetTitles[item.id]} aria-describedby="dashboard-edit-help"
+              onPointerDown={event => { dragScroll.offset.current = event.clientY -
+                (event.currentTarget.closest("article")?.getBoundingClientRect().top ?? event.clientY); }}
               onKeyDown={event => adjust(event, item)} disabled={saving}><Grip size={16} /><span>{widgetTitles[item.id]}</span></button>
             <Button size="icon-sm" variant="ghost" aria-label={"Move " + widgetTitles[item.id] + " to top"}
               onClick={() => move({ ...item, y: 0 })} disabled={saving || item.y === 0}><ArrowUpToLine /></Button>

@@ -24,6 +24,7 @@
 .dashboard-board-editing .react-grid-item>.react-resizable-handle::after{border-color:var(--teal);border-width:0 2px 2px 0;right:3px;bottom:3px}
 .dashboard-board-editing .react-grid-item:focus-within{outline:2px solid var(--ring);outline-offset:1px}
 .dashboard-board-editing .react-grid-item.react-draggable-dragging{z-index:4}
+.dashboard-board-editing :is(.react-draggable-dragging,.react-grid-placeholder){translate:0 var(--dashboard-drag-scroll,0px)}
 .ip-link { color:var(--teal); text-decoration:underline; text-underline-offset:.15em; overflow-wrap:anywhere; text-align:left; }
 .opnsense-rank>div { display:flex; align-items:center; gap:.4rem; }
 .source-widget-rows>div,.source-widget-rows>button { position:relative; align-items:flex-start; padding-bottom:.8rem; }
