@@ -138,9 +138,9 @@ test("sign-in and operations dashboard", async ({ page }) => {
   const added = page.getByRole("button", { name: "Move or resize Active Zabbix problems by site" });
   const addedGrip = (await added.boundingBox())!;
   const board = (await page.locator(".dashboard-board").boundingBox())!;
-  await page.mouse.move(addedGrip.x + 8, addedGrip.y + 8);
+  await page.mouse.move(addedGrip.x + 12, addedGrip.y + addedGrip.height / 2);
   await page.mouse.down();
-  await page.mouse.move(board.x + 14, board.y + 10, { steps: 22 });
+  await page.mouse.move(board.x + 30, board.y + 10, { steps: 22 });
   await page.mouse.up();
   await page.getByRole("button", { name: "Save layout" }).click();
   await expect(page.getByText("Dashboard layout saved.", { exact: true })).toBeVisible();

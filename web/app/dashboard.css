@@ -14,7 +14,7 @@
 .dashboard-tile-content .panel-head{flex:none}
 .dashboard-tile-content>.metric-card{align-content:center;overflow:hidden}
 .dashboard-tile-content .metric-card>span{white-space:normal;line-height:1.15}
-.dashboard-widget-tools{display:flex;align-items:center;justify-content:space-between;min-width:0;padding:0 .25rem 0 .5rem;flex:none}
+.dashboard-widget-tools{display:flex;align-items:center;justify-content:space-between;min-width:0;padding:0 1.1rem;flex:none}
 .dashboard-grip{border:0;background:transparent;color:var(--muted-foreground);cursor:grab;display:flex;align-items:center;gap:.35rem;min-width:0;text-align:left;flex:1;touch-action:none;font-size:.72rem}
 .dashboard-grip:active{cursor:grabbing}
 .dashboard-grip svg{flex:none}

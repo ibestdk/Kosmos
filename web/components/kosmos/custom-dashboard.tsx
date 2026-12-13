@@ -7,8 +7,7 @@ import { request } from "./api";
 import { columns, defaultLayout, findPlace, fits, insertWidget, maxRows, minimum, widgetGroups, widgetTitles,
   type DashboardLayout, type Widget, type WidgetId } from "./dashboard-layout";
 
-const resizeCompactor = getCompactor(null, false, true);
-const dragCompactor = getCompactor(null, true);
+const compactor = getCompactor(null, true);
 const route = "/overview/layout";
 const directions: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 
@@ -21,7 +20,6 @@ export function CustomDashboard({ initialLayout, widgets, canAdd }: {
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
-  const [dragging, setDragging] = useState(false);
   const [gridVersion, resetGrid] = useState(0);
   const { width, containerRef, mounted } = useContainerWidth();
   const breakpoint = width < 680 ? "mobile" : "desktop";
@@ -36,6 +34,9 @@ export function CustomDashboard({ initialLayout, widgets, canAdd }: {
     if (items.every(item => fits(item, items, columns[breakpoint]))) {
       setDraft(previous => previous && { ...previous, [breakpoint]: items });
       setError("");
+    } else {
+      setNotice("Resizing here would overlap another widget.");
+      resetGrid(version => version + 1);
     }
   }
 
@@ -145,12 +146,10 @@ export function CustomDashboard({ initialLayout, widgets, canAdd }: {
           i: id, x, y, w, h, minW: minimum(id).w, minH: minimum(id).h, maxH: 60,
         }))}
         gridConfig={{ cols: columns[breakpoint], rowHeight: 15, margin: [8, 8], containerPadding: [0, 0], maxRows }}
-        compactor={dragging ? dragCompactor : resizeCompactor}
+        compactor={compactor}
         dragConfig={{ enabled: !!draft && !saving, handle: ".dashboard-grip" }}
         resizeConfig={{ enabled: !!draft && !saving, handles: ["se", "sw", "nw", "ne"] }}
-        onDragStart={() => setDragging(true)}
         onDragStop={(_, __, position) => {
-          setDragging(false);
           const item = items.find(widget => widget.id === position?.i);
           if (item && position) move({ ...item, x: position.x, y: position.y });
         }}
