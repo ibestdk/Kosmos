@@ -1,0 +1,154 @@
+import { useEffect, useMemo, useState } from "react";
+import { alpha2ToNumeric } from "i18n-iso-countries";
+import { Button } from "@/components/ui/button";
+import { date, request, useRead, type Navigate, type Query, type User } from "./api";
+import { countryName, WorldMap } from "./connections-map";
+import { ActionForm, field, Panel, Pill, State } from "./shared";
+
+const sources = [["firewall", "OPNsense"], ["suricata", "Suricata"], ["haProxy", "HAProxy"], ["wazuh", "Wazuh"]] as const;
+const pageSize = 25;
+type Indicator = {
+  id: string; ip: string; label: string; source: string; country?: string;
+  addedAt: string; lastSeen?: string; firewall: number; suricata: number; haProxy: number; wazuh: number;
+};
+type Result = { indicators: Indicator[]; limit: number; geoIpConfigured: boolean; dbIpAttribution: boolean };
+const endpoint = "/threat-intelligence";
+const number = (value: number) => value.toLocaleString();
+
+export function ThreatIntelligence({ query, navigate, user }: { query: Query; navigate: Navigate; user: User }) {
+  const hours = query.hours || "24";
+  const { value, error, refresh } = useRead<Result>(endpoint + "?" + new URLSearchParams({ hours }));
+  const [importOpen, setImportOpen] = useState(false);
+  const [imported, setImported] = useState("");
+  const [onlyMatches, setOnlyMatches] = useState(false);
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(0);
+  const [remove, setRemove] = useState<string | null>(null);
+  const admin = user.role === "Admin";
+  const country = /^(?:[A-Z]{2}|unknown)$/.test(query.country ?? "") ? query.country : "";
+
+  useEffect(() => {
+    const timer = window.setInterval(refresh, 45_000);
+    return () => window.clearInterval(timer);
+  }, [refresh]);
+
+  const countries = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const row of value?.indicators ?? []) {
+      if (row.lastSeen) {
+        const code = row.country || "unknown";
+        counts.set(code, (counts.get(code) ?? 0) + 1);
+      }
+    }
+    return Array.from(counts, ([code, count]) => ({ country: code, count })).sort((a, b) => b.count - a.count);
+  }, [value]);
+  const mapped = useMemo(() => new Map(countries.flatMap(row => {
+    const id = alpha2ToNumeric(row.country);
+    return id ? [[id, row] as const] : [];
+  })), [countries]);
+
+  function selectCountry(code: string | null) {
+    setPage(0);
+    navigate("threat-intelligence", { hours, country: code || "" });
+  }
+
+  const scoped = (value?.indicators ?? []).filter(row => !country || (row.country || "unknown") === country);
+  const matches = scoped.filter(row => row.lastSeen).length;
+  const totals = sources.map(([key, title]) => ({ title, count: scoped.reduce((sum, row) => sum + row[key], 0) }));
+  const needle = search.trim().toLowerCase();
+  const filtered = scoped.filter(row => (!onlyMatches || row.lastSeen) &&
+    [row.ip, row.label, row.source].some(part => part.toLowerCase().includes(needle)));
+  const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const current = Math.min(page, pages - 1);
+
+  return <div className="stack">
+    <div className="page-heading">
+      <div><h1>Threat Intelligence</h1><p>Match your IP watchlist against local security telemetry.</p></div>
+      <div className="actions">
+        <Button size="sm" variant="outline" onClick={refresh}>Refresh</Button>
+        {admin && <Button size="sm" aria-expanded={importOpen} onClick={() => setImportOpen(x => !x)}>Import indicators</Button>}
+      </div>
+    </div>
+    {importOpen && admin && <Panel title="Import IP indicators">
+      <ActionForm submit="Add to watchlist" onSaved={() => { refresh(); setPage(0); }}
+        onSubmit={async form => {
+          const result = await request<{ added: number; duplicates: number }>(endpoint + "/indicators", "POST",
+            { addresses: field(form, "addresses"), label: field(form, "label"), source: field(form, "source") });
+          setImported(`${result.added} added · ${result.duplicates} duplicates skipped`);
+        }}>
+        <label className="field"><span>Label</span><input name="label" required maxLength={160} placeholder="Campaign or advisory" /></label>
+        <label className="field"><span>Intelligence source</span><input name="source" required maxLength={160} placeholder="Publisher or report URL" /></label>
+        <label className="field wide"><span>IPv4 or IPv6 addresses</span>
+          <textarea name="addresses" required maxLength={10000} rows={4} placeholder="Paste up to 100 IPs, separated by a new line or comma" /></label>
+      </ActionForm>
+      {imported && <p role="status" className="muted">{imported}</p>}
+    </Panel>}
+    {!value ? <State error={error} retry={refresh} /> : <>
+      <div className="health-grid">
+        <div><span>Watchlist IPs</span><strong>{number(scoped.length)}</strong></div>
+        <div><span>Matched IPs</span><strong>{number(matches)}</strong></div>
+        {totals.map(row => <div key={row.title}><span>{row.title}{row.title === "Wazuh" ? " alert groups" : " records"}</span>
+          <strong>{number(row.count)}</strong></div>)}
+      </div>
+      <Panel title="Matched IP origins" action={<span className="muted">Last {hours}h</span>}>
+        <div className="connection-map-grid threat-map-grid">
+          <div className="connection-map-visual">
+            <WorldMap mapped={mapped} selected={country || null} onSelect={selectCountry} label="World map of matched IPs by country" />
+            <div className="connection-map-caption"><span>Distinct matched IPs by GeoIP</span><span className="muted">
+              {value.dbIpAttribution && <><a href="https://db-ip.com/">IP Geolocation by DB-IP</a> · </>}Natural Earth</span></div>
+          </div>
+          <div className="connection-map-ranking">
+            <label className="field"><span>Origin country</span>
+              <select value={country} onChange={event => selectCountry(event.target.value)}>
+                <option value="">All countries</option>
+                {[...new Set(["TH", ...countries.map(row => row.country), ...(country ? [country] : [])])].filter(code => code !== "unknown")
+                  .map(code => <option key={code} value={code}>{countryName(code)}</option>)}
+                <option value="unknown">Unknown origin</option>
+              </select>
+            </label>
+            {countries.length ? <ul className="connection-country-list">
+              {countries.slice(0, 8).map(row => <li key={row.country}>
+                <button type="button" aria-pressed={country === row.country} onClick={() => selectCountry(country === row.country ? null : row.country)}>
+                  <span>{row.country === "unknown" ? "Unknown origin" : countryName(row.country)}</span><strong>{number(row.count)}</strong>
+                </button>
+              </li>)}
+            </ul> : <p className="muted">No watched IPs were seen in this window.</p>}
+            {!value.geoIpConfigured && <p className="muted">Configure GeoIP to filter matches by country.</p>}
+          </div>
+        </div>
+      </Panel>
+      <Panel title="IP watchlist" action={<span className="muted">{number(value.indicators.length)} / {number(value.limit)}</span>}>
+        {error && <State error={error} retry={refresh} />}
+        <div className="actions">
+          <label className="field"><span>Search indicators</span>
+            <input type="search" value={search} placeholder="IP, label or source" onChange={event => { setSearch(event.target.value); setPage(0); }} /></label>
+          <label className="session-switch"><input type="checkbox" checked={onlyMatches}
+            onChange={event => { setOnlyMatches(event.target.checked); setPage(0); }} /> Matches only</label>
+        </div>
+        {filtered.length ? <>
+          <div className="table-wrap"><table>
+            <thead><tr><th>Source IP</th><th>Indicator</th><th>Country</th><th>Local matches</th><th>Last seen</th>{admin && <th>Manage</th>}</tr></thead>
+            <tbody>{filtered.slice(current * pageSize, (current + 1) * pageSize).map(row => <tr key={row.id}>
+              <td><Button size="sm" variant="ghost" onClick={() => navigate("investigation", { ip: row.ip, hours })}>{row.ip}</Button></td>
+              <td>{row.label}<div className="muted">{row.source}</div></td>
+              <td>{row.country ? countryName(row.country) : "Unknown"}</td>
+              <td>{row.lastSeen ? sources.filter(([key]) => row[key] > 0).map(([key, label]) =>
+                <Pill key={key}>{label} {number(row[key])}</Pill>) : "—"}</td>
+              <td>{date(row.lastSeen)}</td>
+              {admin && <td>{remove === row.id ? <div className="actions">
+                <ActionForm submit="Confirm removal" onSubmit={() => request(endpoint + "/indicators/" + row.id, "DELETE")}
+                  onSaved={() => { setRemove(null); refresh(); }} />
+                <Button size="sm" variant="ghost" onClick={() => setRemove(null)}>Cancel</Button>
+              </div> : <Button size="sm" variant="ghost" onClick={() => setRemove(row.id)} aria-label={"Remove " + row.ip}>Remove</Button>}</td>}
+            </tr>)}</tbody>
+          </table></div>
+          {pages > 1 && <div className="actions" aria-label="Watchlist pages">
+            <Button size="sm" variant="outline" disabled={current === 0} onClick={() => setPage(current - 1)}>Previous</Button>
+            <span>{current + 1} / {pages}</span>
+            <Button size="sm" variant="outline" disabled={current === pages - 1} onClick={() => setPage(current + 1)}>Next</Button>
+          </div>}
+        </> : <State>{value.indicators.length ? "No indicators match these filters." : "Import IP indicators to start matching local events."}</State>}
+      </Panel>
+    </>}
+  </div>;
+}

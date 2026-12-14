@@ -21,6 +21,7 @@ public static partial class Operations
         api.MapGet("/overview", Overview);
         Dashboard.Map(api);
         IpInvestigation.Map(api);
+        ThreatIntelligence.Map(api);
         api.MapGet("/alerts", Alerts);
         api.MapGet("/alerts/{id:guid}", AlertDetail);
         api.MapPost("/alerts/edit", EditAlerts).RequireAuthorization("Operate");

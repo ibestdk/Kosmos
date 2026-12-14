@@ -1069,6 +1069,35 @@ namespace Kosmos.Api.Migrations
                     b.ToTable("Sites");
                 });
 
+            modelBuilder.Entity("Kosmos.ThreatIndicator", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("AddedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Ip")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Label")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Ip")
+                        .IsUnique();
+
+                    b.ToTable("ThreatIndicators");
+                });
+
             modelBuilder.Entity("Kosmos.UptimeAgent", b =>
                 {
                     b.Property<Guid>("Id")

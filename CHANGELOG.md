@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.16.0
+
+- Added a Threat Intelligence dashboard for matching an IP watchlist with inbound OPNsense records, Suricata alerts, HAProxy traffic and Wazuh alert groups.
+- Added a GeoIP country map with a Thailand filter, source counts, watchlist search and links to the IP Investigation timeline.
+- Added administrator-only indicator imports and removal with audit records. The watchlist table is created by the standard upgrade migration.
+
 ## v0.15.0
 
 - Assign HTTP/HTTPS checks to Headquarters and up to eight external Docker probes. Service Impact shows each location's status, response times, sampled uptime and TLS history.

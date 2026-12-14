@@ -30,6 +30,8 @@ for (const [account, role] of [[viewer, "Viewer"], [operator, "Operator"]]) {
 await viewer.request("/audit", { expected: 403 });
 await viewer.request("/auth-audit", { expected: 403 });
 await operator.request("/integrations", { expected: 403 });
+await viewer.request("/threat-intelligence", { expected: 403 });
+await operator.request("/threat-intelligence/indicators", { method: "POST", body: {}, expected: 403 });
 await operator.request("/operations/network-rules", { expected: 403 });
 await viewer.request("/operations/network-rules/preview", { method: "POST", body: {}, expected: 403 });
 await client.request("/operations/network-rules", { method: "POST", body: {
@@ -143,6 +145,19 @@ assert(!JSON.stringify(wazuhOrigins).includes("192.0.2.24"));
 console.log("PASS dashboard isolation, layout validation and restart persistence, map aggregation and audit authorization");
 
 const zabbix = alerts.find(x => x.occurrences === 3), wazuh = alerts.find(x => x.source === "wazuh");
+const threatPath = "/threat-intelligence";
+const fixtureIndicator = { label: "Watchlist fixture", source: "Verification", addresses: wazuh.sourceIp };
+await client.request(threatPath + "/indicators", {
+  method: "POST", body: { ...fixtureIndicator, addresses: wazuh.sourceIp + ",192.0.2.0/24" }, expected: 400,
+});
+assert(!(await operator.request(threatPath)).indicators.some(x => x.ip === wazuh.sourceIp));
+assert.deepEqual(await client.request(threatPath + "/indicators", { method: "POST", body: fixtureIndicator }), { added: 1, duplicates: 0 });
+assert.deepEqual(await client.request(threatPath + "/indicators", { method: "POST", body: fixtureIndicator }), { added: 0, duplicates: 1 });
+const indicator = (await operator.request(threatPath)).indicators.find(x => x.ip === wazuh.sourceIp);
+assert(indicator?.lastSeen && indicator.wazuh === 1);
+await client.request(threatPath + "/indicators/" + indicator.id, { method: "DELETE", expected: 204 });
+assert(!(await operator.request(threatPath)).indicators.some(x => x.id === indicator.id));
+console.log("PASS audited IP watchlist persistence, validation, duplicate handling and Wazuh correlation");
 const wazuhTimeline = await operator.request("/investigation/ip?" + new URLSearchParams({ ip: wazuh.sourceIp, site }));
 assert(wazuhTimeline.items.some(x => x.source === "Wazuh" && x.id === wazuh.id));
 assert(!(await operator.request("/investigation/ip?" + new URLSearchParams({ ip: wazuh.sourceIp, site: "other-site" })))
