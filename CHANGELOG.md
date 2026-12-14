@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.15.0
+
+- Assign HTTP/HTTPS checks to Headquarters and up to eight external Docker probes. Service Impact shows each location's status, response times, sampled uptime and TLS history.
+- Send distinct Network notices for single-site outages, multi-site outages, service recovery, and probe disconnects or reconnects.
+- Deploy outbound-only probes using the standalone Compose asset, individual rotatable credentials and a target-origin allowlist per deployment.
+- Automatic database migration preserves existing checks, results and alert state as Headquarters observations.
+
 ## v0.14.0
 
 - Added HTTP/HTTPS uptime checks configured through Service Impact, including status, timeout, interval and consecutive failure/recovery thresholds.

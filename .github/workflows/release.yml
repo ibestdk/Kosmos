@@ -125,6 +125,10 @@ jobs:
             if [[ -f "$notice" ]]; then bundle+=("$notice"); fi
           done
           assets=("kosmos-$VERSION-deploy.tar.gz" compose.yaml kosmos.env.example)
+          if [[ -f compose.uptime-probe.yaml ]]; then
+            bundle+=(compose.uptime-probe.yaml)
+            assets+=(compose.uptime-probe.yaml)
+          fi
           if [[ -f compose.opnsense.yaml ]]; then
             bundle+=(compose.opnsense.yaml)
             assets+=(compose.opnsense.yaml)

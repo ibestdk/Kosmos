@@ -1,0 +1,18 @@
+name: kosmos-uptime-probe
+
+services:
+  uptime-probe:
+    image: ${KOSMOS_IMAGE_REPOSITORY:-ghcr.io/ibestdk/kosmos}-api:${KOSMOS_VERSION:-0.15.0}
+    command: ["uptime-probe"]
+    restart: unless-stopped
+    environment:
+      KOSMOS_PROBE_SERVER: ${KOSMOS_PROBE_SERVER:?Set the central KOSMOS HTTPS URL}
+      KOSMOS_PROBE_TOKEN: ${KOSMOS_PROBE_TOKEN:?Set the probe token from KOSMOS settings}
+      KOSMOS_PROBE_TARGET_ORIGINS: ${KOSMOS_PROBE_TARGET_ORIGINS:?Set the approved HTTP or HTTPS origins}
+      KOSMOS_UPTIME_INTERNAL_TARGETS: ${KOSMOS_UPTIME_INTERNAL_TARGETS:-}
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: ["ALL"]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 64
+    mem_limit: 192m

@@ -5,10 +5,13 @@ import { TimeChart } from "./chart-widget";
 import { ActionForm, Choice, Field, Fields, Panel, Pill, State, field } from "./shared";
 
 type Result = { outcome: string; statusCode?: number; durationMs: number; certificateUntil?: string; reason?: string };
+type Location = { id: string | null; name: string; state: string; lastCheckedAt?: string };
+type Probe = { id: string; name: string; enabled: boolean; status: string; lastSeen?: string };
 type Check = {
   id: string; name: string; url: string; enabled: boolean; state: string; stateSince?: string; lastCheckedAt?: string;
   intervalSeconds: number; timeoutSeconds: number; expectedStatus: number; failuresToAlert: number;
   successesToRecover: number; severity: number; configBlocked: boolean; latest?: Result;
+  headquarters: boolean; overall: string; locations: Location[];
 };
 type History = { start: string; end: string; step: number; recent: (Result & { id: string; at: string })[];
   buckets: { at: string; passed: number; failed: number; blocked: number; meanMs: number | null }[] };
@@ -16,17 +19,23 @@ const path = (service: string) => "/operations/services/" + service + "/uptime";
 
 export function UptimePanel({ service, admin, range, initialCheck }: { service: string; admin: boolean; range: Query; initialCheck?: string }) {
   const checks = useRead<Check[]>(path(service));
+  const probes = useRead<Probe[]>("/uptime-probes");
+  const refreshChecks = checks.refresh;
+  const refreshProbes = probes.refresh;
   const [selected, select] = useState(initialCheck || "");
   const [editing, edit] = useState("");
   const [working, setWorking] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [manage, setManage] = useState(false);
+  const [location, setLocation] = useState("");
   const check = checks.value?.find(row => row.id === selected) ?? checks.value?.[0];
   const subject = checks.value?.find(row => row.id === editing);
+  const point = check?.locations?.find(x => (x.id ?? "") === location) ?? check?.locations?.[0];
   useEffect(() => {
-    const timer = window.setInterval(checks.refresh, 15_000);
+    const timer = window.setInterval(() => { refreshChecks(); if (manage || editing) refreshProbes(); }, 15_000);
     return () => window.clearInterval(timer);
-  }, [checks.refresh]);
+  }, [refreshChecks, refreshProbes, manage, editing]);
   async function run(id: string) {
     if (working) return;
     setError("");
@@ -40,22 +49,25 @@ export function UptimePanel({ service, admin, range, initialCheck }: { service: 
     finally { setWorking(false); }
   }
   return <section className="stack" aria-label="Service uptime">
-    <Panel title="End-to-end uptime" action={admin &&
-      <Button type="button" size="sm" variant="outline" onClick={() => edit("new")}>Add HTTP check</Button>}>
-      <p className="muted">HTTP checks run from the KOSMOS deployment network.</p>
+    <Panel title="End-to-end uptime" action={admin && <div className="actions">
+      <Button type="button" size="sm" variant="outline" onClick={() => { setManage(x => !x); probes.refresh(); }}>Manage probes</Button>
+      <Button type="button" size="sm" variant="outline" onClick={() => edit("new")}>Add HTTP check</Button>
+    </div>}>
       {!checks.value ? <State error={checks.error} retry={checks.refresh} /> : !check ? <State>No HTTP checks configured.</State> : <>
         <div className="actions" aria-label="Uptime checks">{checks.value.map(row => {
-          const state = !row.enabled ? "Paused" : row.configBlocked ? "Blocked" : row.state;
+          const state = !row.enabled ? "Paused" : row.overall || row.state;
           return <Button type="button" size="sm" key={row.id} aria-pressed={row.id === check.id}
             variant={row.id === check.id ? "secondary" : "outline"}
-            onClick={() => { select(row.id); setMessage(""); setError(""); }}>{row.name} <Pill>{state}</Pill></Button>;
+            onClick={() => { select(row.id); setLocation(""); setMessage(""); setError(""); }}>{row.name} <Pill>{state}</Pill></Button>;
         })}</div>
+        {!!check.locations?.length && <div className="actions" aria-label="Probe locations">{check.locations.map(site =>
+          <Button type="button" size="sm" key={site.id ?? "headquarters"} aria-pressed={site.id === point?.id}
+            variant={site.id === point?.id ? "secondary" : "ghost"} onClick={() => setLocation(site.id ?? "")}>
+            {site.name} <Pill>{site.state}</Pill>
+          </Button>)}</div>}
         <Fields entries={[
           ["Endpoint", <span className="uptime-url" key="endpoint">{check.url}</span>],
-          ["Last checked", date(check.lastCheckedAt)],
-          ["Last response", check.latest?.statusCode == null ? check.latest?.reason : "HTTP " + check.latest.statusCode],
-          ["Last result", check.latest?.outcome],
-          ["TLS expires", date(check.latest?.certificateUntil)],
+          ["Last checked", date(point?.lastCheckedAt)],
         ]} />
         {admin && <div className="actions">
           <Button type="button" size="sm" variant="outline" onClick={() => edit(check.id)}>Edit check</Button>
@@ -66,13 +78,17 @@ export function UptimePanel({ service, admin, range, initialCheck }: { service: 
         {error && <p className="error" role="alert">{error}</p>}
       </>}
     </Panel>
-    {editing && (editing === "new" || subject) && <UptimeEditor key={editing} service={service} check={subject}
+    {manage && admin && <ManageProbes probes={probes.value} error={probes.error} refresh={probes.refresh} />}
+    {editing && (editing === "new" || subject) && <UptimeEditor key={editing} service={service} check={subject} probes={probes.value ?? []}
       onCancel={() => edit("")} onSaved={() => { edit(""); checks.refresh(); }} />}
-    {check && <UptimeHistory key={check.id} service={service} id={check.id} range={range} />}
+    {check && point && <UptimeHistory key={check.id + (point.id ?? "")} service={service} id={check.id}
+      probe={point.id} name={point.name} checkedAt={point.lastCheckedAt} range={range} />}
   </section>;
 }
 
-function UptimeEditor({ service, check, onSaved, onCancel }: { service: string; check?: Check; onSaved: () => void; onCancel: () => void }) {
+function UptimeEditor({ service, check, probes, onSaved, onCancel }: {
+  service: string; check?: Check; probes: Probe[]; onSaved: () => void; onCancel: () => void;
+}) {
   const [confirm, setConfirm] = useState(false);
   const target = path(service) + (check ? "/" + check.id : "");
   return <Panel title={check ? "Edit HTTP check" : "Add HTTP check"} action={
@@ -82,6 +98,7 @@ function UptimeEditor({ service, check, onSaved, onCancel }: { service: string; 
       intervalSeconds: Number(field(form, "interval")), timeoutSeconds: Number(field(form, "timeout")),
       expectedStatus: Number(field(form, "status")), failuresToAlert: Number(field(form, "failures")),
       successesToRecover: Number(field(form, "successes")), severity: Number(field(form, "severity")),
+      headquarters: form.has("headquarters"), probes: form.getAll("probe").map(String),
     })}>
       <Field label="Check name" name="name" value={check?.name} required />
       <Field label="HTTP/HTTPS URL" name="url" type="url" value={check?.url} placeholder="https://service.example/health" required />
@@ -93,6 +110,13 @@ function UptimeEditor({ service, check, onSaved, onCancel }: { service: string; 
       <Field label="Consecutive successes after outage" name="successes" type="number" value={check?.successesToRecover ?? 2} required />
       <Choice label="Notification severity" name="severity" options={levels.slice(1).map((level, index) => [String(index + 1), level])}
         value={String(check?.severity ?? 3)} />
+      <fieldset className="ops-fieldset wide"><legend>Check locations</legend>
+        <div className="ops-choices">
+          <label><input type="checkbox" name="headquarters" defaultChecked={check?.headquarters ?? true} /> Headquarters</label>
+          {probes.map(probe => <label key={probe.id}><input type="checkbox" name="probe" value={probe.id}
+            defaultChecked={check?.locations?.some(x => x.id === probe.id)} /> {probe.name} · {probe.status}</label>)}
+        </div>
+      </fieldset>
       <label className="session-switch"><input type="checkbox" name="enabled" defaultChecked={check?.enabled ?? false} /> Enable check</label>
     </ActionForm>
     {check && (confirm ? <ActionForm submit="Confirm removal" onSaved={onSaved} onSubmit={() => request(target, "DELETE")}>
@@ -101,12 +125,11 @@ function UptimeEditor({ service, check, onSaved, onCancel }: { service: string; 
   </Panel>;
 }
 
-function UptimeHistory({ service, id, range }: { service: string; id: string; range: Query }) {
-  const data = useRead<History>(path(service) + "/" + id + "/history?" + searchString(range));
-  useEffect(() => {
-    const timer = window.setInterval(data.refresh, 15_000);
-    return () => window.clearInterval(timer);
-  }, [data.refresh]);
+function UptimeHistory({ service, id, probe, range, name, checkedAt }: {
+  service: string; id: string; probe: string | null; range: Query; name: string; checkedAt?: string;
+}) {
+  const revision = checkedAt ? Date.parse(checkedAt) : 0;
+  const data = useRead<History>(path(service) + "/" + id + "/history?" + searchString({ ...range, probe: probe ?? "" }), revision);
   const value = data.value;
   if (!value) return <Panel title="Uptime history"><State error={data.error} retry={data.refresh} /></Panel>;
   const passed = value.buckets.reduce((sum, bucket) => sum + bucket.passed, 0);
@@ -115,13 +138,17 @@ function UptimeHistory({ service, id, range }: { service: string; id: string; ra
   const timing = value.buckets.flatMap(bucket => bucket.meanMs == null ? [] : [{ bucket: bucket.at, label: "Successful requests", value: bucket.meanMs }]);
   const checks = value.buckets.flatMap(x => [{ bucket: x.at, label: "Passed", value: x.passed },
     { bucket: x.at, label: "Failed", value: x.failed }, { bucket: x.at, label: "Blocked", value: x.blocked }]);
-  return <Panel title="Uptime history" action={<p className="muted">{date(value.start)} – {date(value.end)}</p>}>
+  return <Panel title={"Uptime history · " + name} action={<p className="muted">{date(value.start)} – {date(value.end)}</p>}>
     <div className="health-grid">
       <div><span>Sampled uptime</span><strong>{passed + failed > 0 ? (100 * passed / (passed + failed)).toFixed(2) + "%" : "No data"}</strong></div>
       <div><span>Passed checks</span><strong>{passed.toLocaleString()}</strong></div>
       <div><span>Failed checks</span><strong>{failed.toLocaleString()}</strong></div>
       <div><span>Blocked checks</span><strong>{blocked.toLocaleString()}</strong></div>
     </div>
+    {value.recent[0] && <Fields entries={[
+      ["Last response in window", value.recent[0].statusCode == null ? value.recent[0].reason : "HTTP " + value.recent[0].statusCode],
+      ["TLS expires", date(value.recent.find(x => x.certificateUntil)?.certificateUntil)],
+    ]} />}
     {checks.length > 0 && <div className="uptime-charts">
       <TimeChart data={{ ...value, rows: checks }} display="stacked" title="Uptime check results over time" />
       {timing.length > 0 && <TimeChart data={{ ...value, rows: timing }} display="line" gaps unit="ms" title="Mean successful check response time" />}
@@ -132,5 +159,40 @@ function UptimeHistory({ service, id, range }: { service: string; id: string; ra
       <td>{date(row.at)}</td><td><Pill>{row.outcome}</Pill></td><td>{row.statusCode ?? "—"}</td>
       <td>{row.durationMs} ms</td><td>{row.reason || "—"}</td>
     </tr>)}</tbody></table></div> : <State>No checks were recorded in this window.</State>}
+  </Panel>;
+}
+
+function ManageProbes({ probes, error, refresh }: { probes?: Probe[]; error?: string; refresh: () => void }) {
+  const [token, setToken] = useState("");
+  const [copied, setCopied] = useState(false);
+  async function save(target: string, method: string, data: object) {
+    const result = await request<{ token?: string } | undefined>(target, method, data);
+    if (result?.token) { setToken(result.token); setCopied(false); }
+    refresh();
+  }
+  return <Panel title="Remote uptime probes">
+    <ActionForm submit="Create probe" onSubmit={form => save("/uptime-probes", "POST", { name: field(form, "name") })}>
+      <Field label="Probe name" name="name" placeholder="External VPS" required />
+    </ActionForm>
+    {token && <div className="stack">
+      <label className="field"><span>One-time probe token</span><input readOnly value={token} onFocus={e => e.currentTarget.select()} /></label>
+      <div className="actions">
+        {globalThis.navigator?.clipboard && <Button type="button" size="sm" variant="outline" onClick={async () => {
+          try { await navigator.clipboard.writeText(token); setCopied(true); }
+          catch { setCopied(false); }
+        }}>{copied ? "Copied" : "Copy token"}</Button>}
+        <Button type="button" size="sm" variant="ghost" onClick={() => setToken("")}>Hide token</Button>
+      </div>
+    </div>}
+    {!probes ? <State error={error} retry={refresh} /> : <div className="ops-list">{probes.map(probe => <article key={probe.id}>
+      <h3>{probe.name} <Pill>{probe.status}</Pill></h3>
+      <p className="muted">Last heartbeat · {date(probe.lastSeen)}</p>
+      <div className="actions">
+        <ActionForm submit={probe.enabled ? "Disable" : "Enable"} onSubmit={() =>
+          save("/uptime-probes/" + probe.id, "PUT", { enabled: !probe.enabled, rotate: false })} />
+        <ActionForm submit="Rotate token" onSubmit={() =>
+          save("/uptime-probes/" + probe.id, "PUT", { enabled: probe.enabled, rotate: true })} />
+      </div>
+    </article>)}</div>}
   </Panel>;
 }
