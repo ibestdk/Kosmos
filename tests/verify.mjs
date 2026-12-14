@@ -255,7 +255,8 @@ try {
     const due = probe => sql(`UPDATE "UptimeAgentChecks" SET "NextAt"=CURRENT_TIMESTAMP
       WHERE "CheckId"='${multi.id}' AND "ProbeId"='${probe.id}'`);
     const check = async () => (await admin.request(uptimePath)).find(x => x.id === multi.id);
-    const noticeKind = kind => eventually(async () => (await admin.request("/operations/notices")).find(x => x.kind.startsWith(kind)));
+    const noticeKind = (kind, subject) => eventually(async () => (await admin.request("/operations/notices"))
+      .find(x => x.kind.startsWith(kind) && x.kind.includes(subject)));
     const firstJob = await poll(east);
     assert.equal(firstJob.checkId, multi.id);
     await result(west, firstJob, 200, 409);
@@ -267,16 +268,16 @@ try {
     due(east);
     await result(east, await poll(east), 503);
     assert.equal((await check()).overall, "One site down");
-    await noticeKind("Uptime down at one site");
+    await noticeKind("Uptime down at one site", "Multi-site fixture");
     due(west);
     await result(west, await poll(west), 503);
     assert.equal((await check()).overall, "Multiple sites down");
-    await noticeKind("Uptime down at multiple sites");
+    await noticeKind("Uptime down at multiple sites", "Multi-site fixture");
     sql(`UPDATE "UptimeAgents" SET "LastSeen"=CURRENT_TIMESTAMP-INTERVAL '2 minutes' WHERE "Id"='${west.id}'`);
-    await noticeKind("Probe disconnected");
+    await noticeKind("Probe disconnected", "External west");
     assert.equal((await check()).locations.find(p => p.id === west.id).state, "Unknown");
     await result(west, await poll(west), 200);
-    await noticeKind("Probe reconnected");
+    await noticeKind("Probe reconnected", "External west");
     due(east);
     await result(east, await poll(east), 200);
     const recovered = (await admin.request("/operations/notices")).find(x => x.kind.startsWith("Uptime recovered") && x.kind.includes("Multi-site fixture"));
