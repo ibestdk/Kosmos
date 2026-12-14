@@ -1,4 +1,7 @@
 services:
+  gateway:
+    command: ['printf "%s\n" "$$KOSMOS_CADDYFILE" | sed "1a local_certs" >/tmp/KosmosCaddyfile; exec caddy run --config /tmp/KosmosCaddyfile --adapter caddyfile']
+
   api:
     environment:
       KOSMOS_UPTIME_INTERNAL_TARGETS: http://uptime-fixture:8080=${KOSMOS_TEST_UPTIME_IP:-172.29.89.4},https://uptime-fixture=${KOSMOS_TEST_UPTIME_IP:-172.29.89.4}

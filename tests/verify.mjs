@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdir, readFile } from "node:fs/promises";
+import { chmod, mkdir, readFile } from "node:fs/promises";
 import { randomBytes, randomUUID } from "node:crypto";
-import { get } from "node:https";
+import { get, request as httpsRequest } from "node:https";
 import { execFileSync } from "node:child_process";
+import { resolve } from "node:path";
 import { eventually } from "../scripts/client.mjs";
 import { createSyslogFixture, verifySyslog } from "./opnsense.mjs";
 
@@ -13,7 +14,7 @@ const oidc = process.argv.includes("--oidc");
 const firewall = process.argv.includes("--browser");
 const proxyPort = process.env.KOSMOS_TEST_PORT || "18080";
 const tlsPort = process.env.KOSMOS_TEST_TLS_PORT || "18443";
-const origin = oidc ? "https://localhost:" + tlsPort : "http://localhost:" + proxyPort;
+const origin = oidc ? "https://localhost:" + tlsPort : "http://" + (firewall ? "127.0.0.1:" : "localhost:") + proxyPort;
 const files = ["compose.yaml", "compose.build.yaml", ...(mock ? ["tests/compose.mock.yaml"] : []),
   ...(oidc ? ["tests/compose.oidc.yaml"] : []), ...(firewall ? ["compose.opnsense.yaml", "tests/compose.uptime.yaml"] : [])]
   .join(process.platform === "win32" ? ";" : ":");
@@ -22,7 +23,8 @@ const testImagePrefix = "kosmos-local/" + project;
 const password = "Aa1_" + randomBytes(20).toString("hex");
 const syslog = firewall ? await createSyslogFixture("artifacts/" + project + "-syslog") : null;
 const env = { ...process.env, ALLOW_INSECURE_HTTP: oidc ? "false" : "true", KOSMOS_PORT: proxyPort, KOSMOS_TLS_PORT: tlsPort,
-  KOSMOS_ADDRESS: oidc ? "https://localhost" : "http://:8080", PUBLIC_ORIGIN: oidc ? origin : "",
+  KOSMOS_ADDRESS: oidc ? "https://localhost" : firewall ? "http://:8080, https://localhost, https://gateway" : "http://:8080",
+  PUBLIC_ORIGIN: oidc ? origin : "",
   KOSMOS_PROXY_IP: process.env.TEST_PROXY_IP || "172.29.89.2", KOSMOS_SUBNET: process.env.TEST_SUBNET || "172.29.89.0/24",
   KOSMOS_DYNAMIC_IP_RANGE: process.env.TEST_DYNAMIC_IP_RANGE || "172.29.89.128/25",
   KOSMOS_DB_PASSWORD: randomBytes(32).toString("hex"), KOSMOS_APP_DB_PASSWORD: randomBytes(32).toString("hex"), COMPOSE_FILE: files,
@@ -35,6 +37,7 @@ const env = { ...process.env, ALLOW_INSECURE_HTTP: oidc ? "false" : "true", KOSM
 };
 const run = (exe, args, input) => execFileSync(exe, args, { env, input, stdio: [input === undefined ? "ignore" : "pipe", "inherit", "inherit"] });
 const compose = (...args) => run("docker", ["compose", "-p", project, ...args]);
+const caFile = "artifacts/" + project + "-ca.crt";
 try {
   await mkdir("artifacts", { recursive: true });
   run("dotnet", ["ef", "migrations", "script", "0", "OpenRouterGui", "--project", "backend", "--output", "artifacts/" + project + ".sql"]);
@@ -45,16 +48,16 @@ try {
     'INSERT INTO "Sites" ("Name","Environment") VALUES (\'upgrade-baseline\',\'Verification\');\n');
   compose("up", "-d", "--build");
   let ca;
-  if (oidc) {
-    const cert = "artifacts/" + project + "-ca.crt";
+  if (oidc || firewall) {
     await eventually(async () => {
-      try { compose("cp", "gateway:/data/caddy/pki/authorities/local/root.crt", cert); return true; }
+      try { compose("cp", "gateway:/data/caddy/pki/authorities/local/root.crt", caFile); return true; }
       catch { return false; }
     });
-    ca = await readFile(cert);
+    await chmod(caFile, 0o644);
+    ca = await readFile(caFile);
   }
   await eventually(async () => {
-    if (ca) return new Promise(resolve => get(origin + "/health/ready", { ca }, response => {
+    if (oidc) return new Promise(resolve => get(origin + "/health/ready", { ca }, response => {
       response.resume();
       resolve(response.statusCode === 200);
     }).on("error", () => resolve(false)));
@@ -216,6 +219,109 @@ try {
       END $verify$;
     `);
     console.log("PASS HTTP and validated HTTPS uptime checks, down and recovery thresholds, history and existing Network delivery");
+    const probePath = "/uptime-probes";
+    const enroll = name => admin.request(probePath, { method: "POST", body: { name } });
+    const east = await enroll("External east");
+    const west = await enroll("External west");
+    const multi = await admin.request(uptimePath, { method: "POST", body: {
+      ...settings, name: "Multi-site fixture", url: "http://uptime-fixture:8080/", headquarters: false,
+      probes: [east.id, west.id], intervalSeconds: 900, failuresToAlert: 1, successesToRecover: 1,
+    } });
+    const ingress = "/api/v1/ingest/uptime-probe/";
+    const insecure = await fetch(origin + ingress + "poll", { method: "POST", headers: { Authorization: "Bearer " + east.token } });
+    assert.equal(insecure.status, 401);
+    const send = (probe, path, body, expected) => new Promise((resolve, reject) => {
+      const payload = body && JSON.stringify(body);
+      const headers = { Authorization: "Bearer " + probe.token };
+      if (payload) Object.assign(headers, { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(payload) });
+      const req = httpsRequest("https://localhost:" + tlsPort + ingress + path, { method: "POST", ca, headers }, res => {
+        res.setEncoding("utf8");
+        let json = "";
+        res.on("data", chunk => { json += chunk; });
+        res.on("end", () => {
+          try {
+            assert.equal(res.statusCode, expected, path + " " + json);
+            resolve(json ? JSON.parse(json) : undefined);
+          } catch (err) { reject(err); }
+        });
+      });
+      req.on("error", reject);
+      req.end(payload);
+    });
+    const poll = probe => send(probe, "poll", undefined, 200);
+    const result = (probe, job, statusCode, expected = 204) => send(probe, "result", {
+      job, statusCode, durationMs: 12, outcome: statusCode === 200 ? "Passed" : "Failed",
+    }, expected);
+    const sql = query => compose("exec", "-T", "db", "psql", "-U", "kosmos", "-d", "kosmos", "-v", "ON_ERROR_STOP=1", "-c", query);
+    const due = probe => sql(`UPDATE "UptimeAgentChecks" SET "NextAt"=CURRENT_TIMESTAMP
+      WHERE "CheckId"='${multi.id}' AND "ProbeId"='${probe.id}'`);
+    const check = async () => (await admin.request(uptimePath)).find(x => x.id === multi.id);
+    const noticeKind = (kind, subject) => eventually(async () => (await admin.request("/operations/notices"))
+      .find(x => x.kind.startsWith(kind) && x.kind.includes(subject)));
+    const firstJob = await poll(east);
+    assert.equal(firstJob.checkId, multi.id);
+    await result(west, firstJob, 200, 409);
+    await result(east, firstJob, 200);
+    await result(east, firstJob, 200, 409);
+    await result(west, await poll(west), 200);
+    assert.deepEqual((await check()).locations.map(p => p.name), ["External east", "External west"]);
+    assert.equal((await check()).overall, "Up");
+    due(east);
+    await result(east, await poll(east), 503);
+    assert.equal((await check()).overall, "One site down");
+    await noticeKind("Uptime down at one site", "Multi-site fixture");
+    due(west);
+    await result(west, await poll(west), 503);
+    assert.equal((await check()).overall, "Multiple sites down");
+    await noticeKind("Uptime down at multiple sites", "Multi-site fixture");
+    sql(`UPDATE "UptimeAgents" SET "LastSeen"=CURRENT_TIMESTAMP-INTERVAL '2 minutes' WHERE "Id"='${west.id}'`);
+    await noticeKind("Probe disconnected", "External west");
+    assert.equal((await check()).locations.find(p => p.id === west.id).state, "Unknown");
+    await result(west, await poll(west), 200);
+    await noticeKind("Probe reconnected", "External west");
+    due(east);
+    await result(east, await poll(east), 200);
+    const recovered = (await admin.request("/operations/notices")).find(x => x.kind.startsWith("Uptime recovered") && x.kind.includes("Multi-site fixture"));
+    assert(recovered?.evidencePath.includes(multi.id));
+    for (const probe of [east, west]) {
+      const history = await admin.request(uptimePath + "/" + multi.id + "/history?probe=" + probe.id);
+      assert.equal(history.recent.length, 3);
+    }
+    const registry = await admin.request(probePath);
+    assert(registry.every(p => !Object.hasOwn(p, "token") && !Object.hasOwn(p, "keyHash")));
+    console.log("PASS HTTPS probe authentication, lease isolation, outage scope, disconnects, recovery and per-location history");
+
+    const dockerProbe = await enroll("Docker fixture");
+    const runnerChecks = [];
+    for (const [name, url] of [["Allowed origin", "http://uptime-fixture:8080/"], ["Unapproved origin", "http://uptime-fixture/"]]) {
+      runnerChecks.push(await admin.request(uptimePath, { method: "POST", body: {
+        ...settings, name, url, headquarters: false, probes: [dockerProbe.id], intervalSeconds: 900,
+      } }));
+    }
+    const runner = project + "-external-probe";
+    Object.assign(env, {
+      KOSMOS_PROBE_SERVER: "https://gateway", KOSMOS_PROBE_TOKEN: dockerProbe.token,
+      KOSMOS_PROBE_TARGET_ORIGINS: "http://uptime-fixture:8080",
+      KOSMOS_UPTIME_INTERNAL_TARGETS: "http://uptime-fixture:8080=" + (env.KOSMOS_TEST_UPTIME_IP || "172.29.89.4"),
+    });
+    run("docker", ["run", "-d", "--rm", "--name", runner, "--network", project + "_core", "--read-only",
+      "--cap-drop", "ALL", "--mount", "type=bind,source=" + resolve(caFile) + ",target=/tmp/kosmos-ca.crt,readonly",
+      "-e", "SSL_CERT_FILE=/tmp/kosmos-ca.crt", "-e", "KOSMOS_PROBE_SERVER", "-e", "KOSMOS_PROBE_TOKEN",
+      "-e", "KOSMOS_PROBE_TARGET_ORIGINS", "-e", "KOSMOS_UPTIME_INTERNAL_TARGETS", testImagePrefix + "-api:" + version, "uptime-probe"]);
+    try {
+      for (const [index, outcome] of ["Passed", "Blocked"].entries()) {
+        const historyPath = uptimePath + "/" + runnerChecks[index].id + "/history?probe=" + dockerProbe.id;
+        const sample = await eventually(async () => (await admin.request(historyPath)).recent[0], 30_000);
+        assert.equal(sample.outcome, outcome);
+      }
+    } catch (error) {
+      run("docker", ["logs", runner]);
+      throw error;
+    } finally {
+      run("docker", ["stop", runner]);
+      delete env.KOSMOS_PROBE_TOKEN;
+    }
+    console.log("PASS outbound Docker probe runs HTTP checks and rejects unapproved origins");
   }
   const grants = `DO $verify$
   BEGIN

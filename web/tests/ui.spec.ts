@@ -204,7 +204,12 @@ test("sign-in and operations dashboard", async ({ page }) => {
     await expect(page.getByRole("img", { name: /Service HTTP 5xx rate/ })).toBeVisible();
     await expect(page.getByText("66.67%", { exact: true })).toBeVisible();
     await expect(page.getByRole("heading", { name: "End-to-end uptime" })).toBeVisible();
+    await page.getByRole("button", { name: /Multi-site fixture/ }).click();
+    await page.getByRole("button", { name: /External west/ }).click();
+    await expect(page.getByRole("heading", { name: "Uptime history · External west" })).toBeVisible();
     await page.getByRole("button", { name: "Add HTTP check" }).click();
+    await expect(page.getByRole("checkbox", { name: "Headquarters" })).toBeChecked();
+    await page.getByRole("checkbox", { name: /External east/ }).check();
     await page.getByLabel("Check name").fill("Browser check");
     await page.getByLabel("HTTP/HTTPS URL").fill("https://service.example.com/health");
     await page.getByRole("button", { name: "Save check" }).click();

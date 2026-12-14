@@ -11,6 +11,11 @@ using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
 var command = args.FirstOrDefault();
+if (command == "uptime-probe")
+{
+    await UptimeProbeRunner.Run();
+    return;
+}
 var builder = WebApplication.CreateBuilder(command is "migrate" or "bootstrap-admin" ? [] : args);
 var config = builder.Configuration;
 builder.Logging.AddJsonConsole();
@@ -157,6 +162,7 @@ Auth.Map(app);
 FirstRunSetup.Map(app);
 Ingestion.Map(app);
 Operations.Map(app);
+UptimeAgents.Map(app);
 AiApi.Map(app);
 await app.RunAsync();
 

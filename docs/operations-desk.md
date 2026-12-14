@@ -14,9 +14,9 @@ In-app notices are available without an external service. Configure `OPERATIONS_
 
 Open a service in **Operations desk → Service health**, then choose **Add HTTP check** in **End-to-end uptime**. Set the endpoint, expected HTTP status, interval, timeout, failure threshold, recovery threshold and notification severity. A new check starts paused unless you select **Enable check**.
 
-Checks perform an HTTP GET from the KOSMOS API container's network. Each probe uses verified TLS and checks the status of the selected URL. Record history includes response times, validated TLS certificate expiry and diagnostic outcomes. **Sampled uptime** divides successful results by completed success and failure results. Blocked targets and periods without observations are shown separately from outage results.
+**Headquarters** runs checks from the KOSMOS API container. Select Headquarters and up to eight registered external probes per check. Select a location in Service Impact to see its response times, TLS certificate expiry and diagnostic outcomes. **Sampled uptime** divides successful results by completed successes and failures. Blocked targets and periods without observations appear as **Unknown**.
 
-An initial success establishes Up quietly. A check switches to Down after the configured consecutive failures and switches back to Up after the configured consecutive successes. Both transitions appear in **Operations desk → Triage** and use existing **Network** notification channels at the same configured severity.
+Each location applies the consecutive failure and recovery thresholds independently. An initial healthy baseline is quiet. One confirmed Down with every other location Up produces a single-site outage. Two or more confirmed Down produce a multi-site outage. Recovery requires all assigned locations to report Up. These notices use the check's severity. A previously connected probe missing for 90 seconds becomes Offline and its locations report Unknown. Probe disconnect and reconnect have their own High-severity notices. All notices appear in **Operations desk → Triage** and use existing **Network** notification channels.
 
 Public endpoints can use standard HTTP and HTTPS ports. Private endpoints require an exact origin and its approved address in the API environment. Update the release Compose file before adding this variable to the environment of an existing deployment. For example:
 
@@ -24,7 +24,21 @@ Public endpoints can use standard HTTP and HTTPS ports. Private endpoints requir
 KOSMOS_UPTIME_INTERNAL_TARGETS=https://storefront.internal=172.16.209.24,http://health.internal:8080=172.16.209.25
 ```
 
-Use DNS names that resolve to the configured private IP from the API container. The API connects only to the vetted address. Redirects, embedded credentials, query strings, loopback and link-local addresses are disallowed. Use the final URL and a publicly trusted certificate or a CA trusted by the API host environment. The check reports reachability from KOSMOS's network. Place your monitoring deployment on the intended network path to observe conditions relevant to its users.
+Use DNS names that resolve to the configured private IP from the checking container. The checker connects only to the vetted address. Redirects, embedded credentials, query strings, loopback and link-local addresses are disallowed. Use the final URL and a publicly trusted certificate or a CA trusted by the checking container.
+
+#### Deploy an external probe
+
+1. In **Operations desk → Service health → End-to-end uptime → Manage probes**, create a probe and copy the one-time token.
+2. Download `compose.uptime-probe.yaml` from the KOSMOS release onto the external Docker host. Create a protected `.env` in the same directory.
+
+   ```dotenv
+   KOSMOS_PROBE_SERVER=https://kosmos.example.com
+   KOSMOS_PROBE_TOKEN=<one-time token>
+   KOSMOS_PROBE_TARGET_ORIGINS=https://storefront.example.com,https://api.example.com
+   ```
+
+3. Start it with `docker compose -f compose.uptime-probe.yaml up -d`. The probe polls over HTTPS with certificate verification and publishes no inbound ports. If a private target is needed, configure its approved origin and address on this probe with `KOSMOS_UPTIME_INTERNAL_TARGETS` as well.
+4. Once **Manage probes** shows **Online**, edit a check and select the new location. Keep **Headquarters** selected for a direct comparison. Rotate the token from **Manage probes** and recreate the probe container whenever you replace its credential.
 
 Operators can open a service in **Operations desk → Service health** to see its impact. Administrators can use **Configure impact** to set a service owner and map exact firewall and HAProxy backend names. The mappings provide service context for monitored traffic and leave dependency-based availability history intact.
 

@@ -1069,11 +1069,85 @@ namespace Kosmos.Api.Migrations
                     b.ToTable("Sites");
                 });
 
+            modelBuilder.Entity("Kosmos.UptimeAgent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("Enabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("KeyHash")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset?>("LastSeen")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<bool>("Offline")
+                        .HasColumnType("boolean");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Name")
+                        .IsUnique();
+
+                    b.ToTable("UptimeAgents");
+                });
+
+            modelBuilder.Entity("Kosmos.UptimeAgentCheck", b =>
+                {
+                    b.Property<Guid>("CheckId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ProbeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("ConfigBlocked")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTimeOffset?>("LastCheckedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("Lease")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("LeaseUntil")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("NextAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int>("Streak")
+                        .HasColumnType("integer");
+
+                    b.HasKey("CheckId", "ProbeId");
+
+                    b.HasIndex("ProbeId", "NextAt");
+
+                    b.ToTable("UptimeAgentChecks");
+                });
+
             modelBuilder.Entity("Kosmos.UptimeCheck", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
+
+                    b.Property<string>("AlertState")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("text")
+                        .HasDefaultValue("Pending");
 
                     b.Property<bool>("ConfigBlocked")
                         .HasColumnType("boolean");
@@ -1089,6 +1163,11 @@ namespace Kosmos.Api.Migrations
 
                     b.Property<int>("FailuresToAlert")
                         .HasColumnType("integer");
+
+                    b.Property<bool>("Headquarters")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true);
 
                     b.Property<int>("IntervalSeconds")
                         .HasColumnType("integer");
@@ -1169,6 +1248,9 @@ namespace Kosmos.Api.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<Guid?>("ProbeId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Reason")
                         .HasColumnType("text");
 
@@ -1179,7 +1261,7 @@ namespace Kosmos.Api.Migrations
 
                     b.HasIndex("At");
 
-                    b.HasIndex("CheckId", "Configuration", "At");
+                    b.HasIndex("CheckId", "Configuration", "ProbeId", "At");
 
                     b.ToTable("UptimeResults");
                 });
@@ -1516,6 +1598,21 @@ namespace Kosmos.Api.Migrations
                     b.HasOne("Kosmos.MonitoredService", null)
                         .WithMany()
                         .HasForeignKey("ServiceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Kosmos.UptimeAgentCheck", b =>
+                {
+                    b.HasOne("Kosmos.UptimeCheck", null)
+                        .WithMany()
+                        .HasForeignKey("CheckId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Kosmos.UptimeAgent", null)
+                        .WithMany()
+                        .HasForeignKey("ProbeId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

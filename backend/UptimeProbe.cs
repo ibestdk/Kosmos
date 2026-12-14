@@ -110,9 +110,9 @@ internal sealed class UptimeProbe(IConfiguration config)
         throw last ?? new SocketException((int)SocketError.HostNotFound);
     }
 
-    private static Uri? Parse(string? value)
+    internal static Uri? Parse(string? value)
     {
-        if (!Ingestion.Required(value, 512) || value!.Any(char.IsControl) ||
+        if (value is null || !Ingestion.Required(value, 512) || value.Any(char.IsControl) ||
             !Uri.TryCreate(value.Trim(), UriKind.Absolute, out var uri) ||
             uri.Scheme is not ("http" or "https") || uri.UserInfo.Length != 0 || uri.Query.Length != 0 ||
             uri.Fragment.Length != 0 || uri.Port <= 0 || uri.IdnHost.Contains('%') || value.Contains('\\')) return null;

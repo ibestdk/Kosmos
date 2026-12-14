@@ -15,6 +15,7 @@ internal sealed class UptimeWorker(IServiceScopeFactory scopes, UptimeProbe prob
         {
             try
             {
+                await UptimeAgents.Sweep(scopes, ct);
                 var due = await Claim(ct);
                 await Parallel.ForEachAsync(due, new ParallelOptions { MaxDegreeOfParallelism = 8, CancellationToken = ct },
                     async (check, token) =>
@@ -46,7 +47,7 @@ internal sealed class UptimeWorker(IServiceScopeFactory scopes, UptimeProbe prob
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var rows = await db.UptimeChecks.FromSqlInterpolated($"""
             SELECT * FROM "UptimeChecks"
-            WHERE "Enabled" AND "NextAt" <= {now} AND ("LeaseUntil" IS NULL OR "LeaseUntil" <= {now})
+            WHERE "Enabled" AND "Headquarters" AND "NextAt" <= {now} AND ("LeaseUntil" IS NULL OR "LeaseUntil" <= {now})
             ORDER BY "NextAt", "Id" LIMIT 8 FOR UPDATE SKIP LOCKED
             """).ToListAsync(ct);
         foreach (var row in rows)
@@ -78,52 +79,12 @@ internal sealed class UptimeWorker(IServiceScopeFactory scopes, UptimeProbe prob
         row.ConfigBlocked = result.Outcome == "Blocked";
 
         var previous = row.State;
-        Advance(row, sample.Outcome, now);
-        var notify = row.State != previous && (row.State == "Down" || previous == "Down" && row.State == "Up");
-        if (notify)
-        {
-            var service = await db.MonitoredServices.SingleAsync(x => x.Id == row.ServiceId, ct);
-            var recovered = row.State == "Up";
-            var evidence = "/" + QueryString.Create(new Dictionary<string, string?>
-            {
-                ["view"] = "operations", ["tab"] = "Service health", ["service"] = service.Id.ToString(), ["uptime"] = row.Id.ToString()
-            });
-            var detail = sample.StatusCode is int status ? $"HTTP {status} · {sample.DurationMs} ms" : sample.Reason ?? "No HTTP response";
-            var notice = new OperationsNotice
-            {
-                Key = $"{Prefix}{row.Id:N}:{sample.Id:N}", At = now, Severity = row.Severity,
-                Kind = $"Uptime {(recovered ? "recovered" : "down")} · {service.Name} / {row.Name}",
-                Message = recovered ? $"Check recovered after {row.SuccessesToRecover} consecutive successes. {detail}" :
-                    $"Check failed {row.FailuresToAlert} times in a row. {detail}",
-                EvidencePath = evidence
-            };
-            db.OperationsNotices.Add(notice);
-            await Notifications.QueueOperations(db, [notice], ct);
-        }
+        (row.State, row.Streak) = UptimeAlerts.Advance(row, row.State, row.Streak, sample.Outcome);
+        if (row.State != previous) row.StateSince = now;
+        await db.SaveChangesAsync(ct);
+        var notify = await UptimeAlerts.Queue(db, row, sample.Id, now, ct);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return notify;
-    }
-
-    private static void Advance(UptimeCheck check, string outcome, DateTimeOffset now)
-    {
-        check.Streak = outcome switch
-        {
-            "Passed" => Math.Max(0, check.Streak) + 1,
-            "Failed" => Math.Min(0, check.Streak) - 1,
-            _ => 0
-        };
-        if (check.State != "Down" && check.Streak <= -check.FailuresToAlert)
-        {
-            check.State = "Down";
-            check.StateSince = now;
-        }
-        else if ((check.State == "Down" && check.Streak >= check.SuccessesToRecover) ||
-                 (check.State == "Pending" && outcome == "Passed"))
-        {
-            check.State = "Up";
-            check.StateSince = now;
-        }
-        check.Streak = Math.Clamp(check.Streak, -check.FailuresToAlert, check.SuccessesToRecover);
     }
 }
