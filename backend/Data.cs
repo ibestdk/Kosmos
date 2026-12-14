@@ -23,6 +23,7 @@ public sealed partial class Store(DbContextOptions<Store> options) : IdentityDbC
     public DbSet<Setting> Settings => Set<Setting>();
     public DbSet<DashboardPreference> DashboardPreferences => Set<DashboardPreference>();
     public DbSet<FirewallEvent> FirewallEvents => Set<FirewallEvent>();
+    public DbSet<ThreatIndicator> ThreatIndicators => Set<ThreatIndicator>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -30,6 +31,7 @@ public sealed partial class Store(DbContextOptions<Store> options) : IdentityDbC
         ConfigureOperations(b);
         ConfigureUptime(b);
         ConfigureNotifications(b);
+        b.Entity<ThreatIndicator>().HasIndex(x => x.Ip).IsUnique();
         b.Entity<FirewallEvent>().HasIndex(x => x.ReceivedAt);
         b.Entity<FirewallEvent>().HasIndex(x => new { x.Kind, x.ReceivedAt });
         b.Entity<FirewallEvent>().HasIndex(x => new { x.SourceIp, x.ReceivedAt });

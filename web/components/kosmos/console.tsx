@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useTransition, type CSSProperties, type FormEvent } from "react";
-import { Activity, Bell, ChevronDown, Clock3, LayoutDashboard, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, RadioTower, Pause, Play, Plug, Search, ShieldCheck,
+import { Activity, Bell, ChevronDown, Clock3, Globe2, LayoutDashboard, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, RadioTower, Pause, Play, Plug, Search, ShieldCheck,
   Server, Settings, Shield, Sun, TriangleAlert, X } from "lucide-react";
 import { HubConnectionBuilder, LogLevel } from "@microsoft/signalr";
 import { Button } from "@/components/ui/button";
@@ -16,11 +16,13 @@ import { Integrations, SettingsView } from "./admin";
 import { IpInvestigation } from "./investigation";
 import { FirewallView } from "./firewall-view";
 import { SidebarResize, useSidebar } from "./sidebar";
+import { ThreatIntelligence } from "./threat-intelligence";
 
 const links = [
   { title: "Overview", view: "overview", icon: LayoutDashboard },
   { title: "NOC", view: "noc", icon: Server },
   { title: "SOC", view: "soc", icon: Shield },
+  { title: "Threat Intelligence", view: "threat-intelligence", icon: Globe2, operate: true },
   { title: "Firewall", view: "firewall", icon: ShieldCheck, operate: true },
   { title: "IP Investigation", view: "investigation", icon: Search, operate: true },
   { title: "Alerts", view: "alerts", icon: Bell },
@@ -165,7 +167,7 @@ export function Console() {
   function range(value: string) {
     setScope(value);
     localStorage.setItem("kosmos.hours", value);
-    if (["overview", "alerts", "soc", "investigation"].includes(route.view)) navigate(route.view, { ...route.query, hours: value, page: "" });
+    if (["overview", "alerts", "soc", "investigation", "threat-intelligence"].includes(route.view)) navigate(route.view, { ...route.query, hours: value, page: "" });
   }
 
   async function logout() {
@@ -197,6 +199,8 @@ export function Console() {
       <FirewallView {...props} query={{ hours: scope, ...query }} />; break;
     case "investigation": content = user.role === "Viewer" ? <State error="Operator access required." /> :
       <IpInvestigation {...props} query={{ hours: scope, ...query }} />; break;
+    case "threat-intelligence": content = user.role === "Viewer" ? <State error="Operator access required." /> :
+      <ThreatIntelligence {...props} query={{ hours: scope, ...query }} />; break;
     case "integrations": content = user.role === "Admin" ? <Integrations {...props} /> : <State error="Administrator access required." />; break;
     case "settings": content = user.role === "Admin" ? <SettingsView {...props} /> : <State error="Administrator access required." />; break;
     default: content = <Overview hours={query.hours || scope} revision={realtime} navigate={navigate}

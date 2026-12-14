@@ -195,6 +195,22 @@ test("sign-in and operations dashboard", async ({ page }) => {
   await page.getByRole("button", { name: /Repeated SSH authentication failures/ }).first().click();
   await expect(page.getByRole("heading", { name: "Alert details" })).toBeVisible();
   await expect(page.getByText("MITRE ATT&CK", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Threat Intelligence", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Threat Intelligence", exact: true })).toBeVisible();
+  await expect(page.getByRole("img", { name: "World map of matched IPs by country" })).toBeVisible();
+  await page.getByLabel("Origin country").selectOption("TH");
+  await expect(page).toHaveURL(/country=TH/);
+  await page.getByLabel("Origin country").selectOption("");
+  await page.getByRole("button", { name: "Import indicators", exact: true }).click();
+  await page.getByLabel("Label", { exact: true }).fill("Browser watchlist fixture");
+  await page.getByLabel("Intelligence source").fill("Verification");
+  await page.getByLabel("IPv4 or IPv6 addresses").fill("198.51.100.123");
+  await page.getByRole("button", { name: "Add to watchlist" }).click();
+  await expect(page.getByRole("button", { name: "198.51.100.123", exact: true })).toBeVisible();
+  if (process.env.KOSMOS_OPNSENSE_FIREWALL) {
+    await page.getByRole("button", { name: "192.0.2.3", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "IP Investigation" })).toBeVisible();
+  }
   await page.getByRole("button", { name: "Operations desk", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Suggested correlations" })).toBeVisible();
   if (process.env.KOSMOS_OPNSENSE_FIREWALL) {

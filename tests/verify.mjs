@@ -72,6 +72,17 @@ try {
   }
   if (syslog) {
     const admin = await verifySyslog(syslog, origin, env.ADMIN_USERNAME, password);
+    const watchlist = "/threat-intelligence";
+    const watched = await admin.request(watchlist + "/indicators", { method: "POST",
+      body: { label: "Network indicator fixture", source: "Verification", addresses: "192.0.2.3,192.0.2.35,2001:0db8:0:0:0:0:0:35" } });
+    assert.equal(watched.added, 3);
+    const watchedRows = (await admin.request(watchlist + "?hours=1")).indicators;
+    const firewallIndicator = watchedRows.find(row => row.ip === "192.0.2.3");
+    assert.equal(firewallIndicator.firewall, 2);
+    assert.equal(firewallIndicator.suricata, 1);
+    assert.equal(watchedRows.find(row => row.ip === "192.0.2.35").haProxy, 1);
+    assert.equal(watchedRows.find(row => row.ip === "2001:db8::35").haProxy, 1);
+    console.log("PASS threat watchlist correlates inbound firewall, Suricata and HAProxy telemetry including IPv6");
     compose("exec", "-T", "db", "psql", "-U", "kosmos", "-d", "kosmos", "-v", "ON_ERROR_STOP=1", "-c", `
       INSERT INTO "FirewallEvents" ("Id", "ReceivedAt", "Firewall", "Kind", "Action", "SourceIp",
         "DestinationIp", "DestinationPort", "Interface", "Direction", "Protocol", "Rule")

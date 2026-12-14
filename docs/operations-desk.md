@@ -50,6 +50,14 @@ An administrator registers a service and selects required assets at one site. Se
 
 The desk shows the trailing 30-day availability percentage, coverage, and error budget consumption over one hour and six hours. Sustained burn at 6× across both windows requires at least 80% of their minutes to be known. A missed trailing target requires at least 60 elapsed minutes and 80% coverage. Samples start when monitoring is configured. Changing the dependency list restarts sampling history. Incidents list the services whose registered dependencies are affected.
 
+## Threat Intelligence
+
+Open **Threat Intelligence** from the sidebar as an Admin or Operator. Use the time range and **Origin country** dropdown or click a highlighted country on the map. The map counts distinct watched source IPs found in the selected time range. Countries come from the configured GeoIP database. Unresolved addresses appear under **Unknown origin**. Wazuh counts represent alert groups.
+
+Administrators can choose **Import indicators** and paste up to 100 exact IPv4 or IPv6 addresses per batch. Use a label and record the publisher or report URL. The registry holds up to 1,000 IPs. Imports skip duplicates and keep the original source. Imports and removals are recorded in the audit log. Indicators are manually supplied, and the dashboard reads local telemetry without fetching URLs or scanning hosts.
+
+Select an address to open **IP Investigation** and examine the underlying Firewall, Suricata, HAProxy and Wazuh records. An IP match is evidence to investigate. GeoIP indicates an approximate network location.
+
 ## AI triage
 
 Configure OpenRouter and approve the bounded evidence policy before turning on automatic triage in **Settings → OpenRouter**. Deployment-managed installations can use `OPERATIONS_AUTO_TRIAGE=true`. The worker queues one analysis for each high or critical real incident opened within the previous 24 hours while it remains open. It reuses the existing budgets, provider validation and redaction boundaries. An Operator can open the evidence alerts from the result and approve or reject the current analysis recommendations. This creates an audit entry; execution and recovery remain part of the incident workflow.

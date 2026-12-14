@@ -87,12 +87,12 @@ export function ConnectionsMap({ hours, revision, admin, operate }: { hours: str
   </Panel>;
 }
 
-function countryName(code: string) {
+export function countryName(code: string) {
   return countryNames.of(code) || code;
 }
 
-function WorldMap({ mapped, selected, onSelect }: {
-  mapped: Map<string, Country>; selected: string | null; onSelect: (country: string | null) => void;
+export function WorldMap({ mapped, selected, onSelect, label = "World map of connection origins by country" }: {
+  mapped: Map<string, Country>; selected: string | null; onSelect: (country: string | null) => void; label?: string;
 }) {
   const element = useRef<HTMLCanvasElement>(null);
   const projectionRef = useRef<GeoProjection | null>(null);
@@ -170,6 +170,6 @@ function WorldMap({ mapped, selected, onSelect }: {
     onSelect(code && selected !== code ? code : null);
   }
 
-  return <canvas ref={element} className="origin-canvas" role="img" aria-label="World map of connection origins by country"
+  return <canvas ref={element} className="origin-canvas" role="img" aria-label={label}
     onClick={selectOnMap} />;
 }
