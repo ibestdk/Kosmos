@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, readFile } from "node:fs/promises";
+import { chmod, mkdir, readFile } from "node:fs/promises";
 import { randomBytes, randomUUID } from "node:crypto";
 import { get, request as httpsRequest } from "node:https";
 import { execFileSync } from "node:child_process";
@@ -53,6 +53,7 @@ try {
       try { compose("cp", "gateway:/data/caddy/pki/authorities/local/root.crt", caFile); return true; }
       catch { return false; }
     });
+    await chmod(caFile, 0o644);
     ca = await readFile(caFile);
   }
   await eventually(async () => {
