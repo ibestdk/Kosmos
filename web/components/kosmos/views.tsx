@@ -7,7 +7,7 @@ import { ActionForm, Back, Choice, Field, Fields, Paging, Panel, Pill, State, Ti
 import { IncidentServices, IncidentWorkflow, type AffectedService } from "./operations";
 import { IncidentEvidence } from "./investigation";
 
-export type ViewProps = { query: Query; navigate: Navigate; revision: number; user: User };
+export type ViewProps = { query: Query; navigate: Navigate; revision: number; user: User; title?: string };
 type AlertResponse = { alert: Alert; asset?: Asset; activity: Activity[]; incidents: Incident[];
   deliveries: { id: string; occurredAt: string; receivedAt: string; eventType: string; rawPayload?: unknown }[] };
 type AssetResponse = { asset: Asset; status: string; identities: { id: string; source: string; instance: string; externalId: string }[];
@@ -31,7 +31,7 @@ function Heading({ title, description, children }: { title: string; description?
   return <div className="page-heading"><div><h1>{title}</h1>{description && <p>{description}</p>}</div>{children}</div>;
 }
 
-export function AlertList({ query, navigate, user, revision, source }: ViewProps & { source?: string }) {
+export function AlertList({ query, navigate, user, revision, source, title }: ViewProps & { source?: string }) {
   const view = source === "wazuh" ? "soc" : "alerts";
   const { value: data, error, refresh } = useRead<Page<Alert>>("/alerts?" + searchString(source ? { ...query, source } : query), revision);
   const [selected, setSelected] = useState<string[]>([]);
@@ -40,7 +40,7 @@ export function AlertList({ query, navigate, user, revision, source }: ViewProps
   const ids = selected.filter(id => data?.items.some(x => x.id === id));
   function setQuery(values: Query) { setSelected([]); setAction(null); navigate(view, values); }
   return <>
-    <Heading title={source ? "Security operations" : "Alerts"} description={source ? "Wazuh security events" : "Monitor and triage source alerts"} />
+    <Heading title={title || (source ? "Security operations" : "Alerts")} description={source ? "Wazuh security events" : "Monitor and triage source alerts"} />
     <Filters query={query} onApply={setQuery}>
       <Field label="Search" name="q" value={query.q} />
       {!source && <Choice label="Source" name="source" options={[["zabbix", "Zabbix"], ["wazuh", "Wazuh"]]} value={query.source} optional="All sources" />}
@@ -136,10 +136,10 @@ export function AlertDetail({ query, navigate, revision, user }: ViewProps) {
   </>;
 }
 
-export function AssetList({ query, navigate, revision }: ViewProps) {
+export function AssetList({ query, navigate, revision, title }: ViewProps) {
   const { value, error, refresh } = useRead<Page<Asset>>("/assets?" + searchString(query), revision);
   const problems = useRead<Page<Alert>>("/alerts?" + searchString({ ...query, source: "zabbix", status: "Active" }), revision);
-  return <><Heading title="Network operations" description="Host status and active infrastructure problems" />
+  return <><Heading title={title || "Network operations"} description="Host status and active infrastructure problems" />
     <Filters query={query} onApply={q => navigate("noc", q)}>
       <Field label="Host name" name="q" value={query.q} /><Field label="Site" name="site" value={query.site} />
       <Field label="Environment" name="environment" value={query.environment} /><Field label="Host group" name="group" value={query.group} />
@@ -181,9 +181,11 @@ export function AssetDetail({ query, navigate, revision, user }: ViewProps) {
     </div></div></>;
 }
 
-export function Incidents({ query, navigate, revision }: ViewProps) {
+export function Incidents({ query, navigate, revision, title }: ViewProps) {
   const { value, error, refresh } = useRead<Page<Incident>>("/incidents?" + searchString(query), revision);
-  return <><Heading title="Incidents" description="Track investigation, ownership, and resolution">
+  const description = title === "Incident Timeline" ? "Select an incident to view its activity and evidence." :
+    query.minPriority === "3" ? "High and critical incidents" : "Track investigation, ownership, and resolution";
+  return <><Heading title={title || "Incidents"} description={description}>
       <Button variant="outline" onClick={() => navigate("operations", { tab: "Triage" })}>Open triage</Button>
     </Heading>
     <Filters query={query} onApply={q => navigate("incidents", q)}><Field label="Search" name="q" value={query.q} />

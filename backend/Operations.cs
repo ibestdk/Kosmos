@@ -216,12 +216,21 @@ public static partial class Operations
         return Results.NoContent();
     }
 
-    private static async Task<IResult> Incidents(Store db, string? q, string? status, bool? demo, int? page, CancellationToken ct)
+    private static async Task<IResult> Incidents(Store db, HttpContext http, string? q, string? status, bool? demo,
+        bool? mine, int? minPriority, int? page, CancellationToken ct)
     {
         var rows = db.Incidents.AsNoTracking();
         if (q is { Length: > 0 and <= 200 }) rows = rows.Where(x => EF.Functions.ILike(x.Title, Pattern(q)));
         if (status is not null) rows = rows.Where(x => x.Status == status);
         if (demo is not null) rows = rows.Where(x => x.Demo == demo);
+        if (minPriority is < 0 or > 4) return Results.BadRequest();
+        if (minPriority is not null) rows = rows.Where(x => x.Priority >= minPriority);
+        if (mine == true)
+        {
+            var username = http.User.Identity?.Name;
+            if (string.IsNullOrEmpty(username)) return Results.Forbid();
+            rows = rows.Where(x => x.Owner == username);
+        }
         return await Page(rows.OrderByDescending(x => x.OpenedAt).ThenBy(x => x.Id), page, ct);
     }
 

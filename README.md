@@ -76,6 +76,10 @@ Enter an inference key through HTTPS. Kosmos verifies the key without incident e
 
 An operator can request analysis from an incident. Automatic high-priority triage is optional. GUI-managed requests ask OpenRouter to deny provider data collection, and Zero Data Retention routing is enabled by default in the GUI. Availability depends on whether a compatible endpoint meets those settings. The evidence payload is limited to alert IDs, source, severity, status, timestamps and counts. Raw payloads and event text stay in Kosmos. See [OpenRouter provider routing](https://openrouter.ai/docs/guides/routing/provider-selection).
 
+### NOC workspace
+
+Select **NOC** from the main sidebar to open `/noc`. Expand a group to open a shareable page, or select **Main menu** to return to the main console. **My Incidents** shows incidents assigned to your account. **Major Incidents** shows high and critical priorities. **TV / Wallboard Mode** shows live operations status and supports fullscreen where the browser permits it. Menu items marked **Planned** have a dedicated route and await implementation. Existing `/?view=noc` links open **Network Devices**.
+
 ### Operations desk
 
 Correlate Zabbix and Wazuh alerts, triage incidents, manage service dependencies and SLOs, and monitor ingestion and evidence. Configure on-call coverage from **Operations desk → On call**. See [the operations desk runbook](docs/operations-desk.md) for the correlation rule, data coverage, AI opt-in, notification delivery, and backup testing.

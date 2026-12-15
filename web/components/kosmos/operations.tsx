@@ -25,13 +25,14 @@ type Service = { service: { id: string; name: string; site: string; target: numb
 export type AffectedService = { id: string; name: string; site: string };
 
 export function OperationsDesk(props: ViewProps) {
-  const { query, navigate, revision, user } = props;
+  const { query, navigate, revision, user, title } = props;
   const tabs = ["Triage", "Service health", "On call", "Pipeline health"].filter(x => x !== "Pipeline health" || user.role !== "Viewer");
   const tab = tabs.find(x => x === query.tab) ?? "Triage";
-  return <><div className="page-heading"><div><h1>Operations desk</h1><p>Investigate related alerts and coordinate the response</p></div></div>
-    <nav className="actions" aria-label="Operations desk">{tabs.map(item => <Button type="button" key={item}
+  return <><div className="page-heading"><div><h1>{title || "Operations desk"}</h1>
+    {!title && <p>Investigate related alerts and coordinate the response</p>}</div></div>
+    {!title && <nav className="actions" aria-label="Operations desk">{tabs.map(item => <Button type="button" key={item}
       variant={tab === item ? "secondary" : "outline"} aria-current={tab === item ? "page" : undefined}
-      onClick={() => navigate("operations", { tab: item })}>{item}</Button>)}</nav>
+      onClick={() => navigate("operations", { tab: item })}>{item}</Button>)}</nav>}
     {tab === "Triage" && <Triage {...props} />}
     {tab === "Service health" && <Services {...props} />}
     {tab === "On call" && <DutySchedule admin={user.role === "Admin"} revision={revision} />}

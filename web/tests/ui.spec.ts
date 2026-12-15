@@ -2,6 +2,43 @@ import { expect, test } from "@playwright/test";
 
 test.use({ baseURL: process.env.KOSMOS_URL || "http://localhost:8080" });
 
+test("NOC workspace has shareable routes and a grouped sidebar", async ({ page }) => {
+  const username = process.env.KOSMOS_ADMIN_USERNAME;
+  const password = process.env.KOSMOS_ADMIN_PASSWORD;
+  if (!username || !password) throw new Error("Set KOSMOS_ADMIN_USERNAME and KOSMOS_ADMIN_PASSWORD.");
+  await page.goto("/");
+  await page.getByRole("textbox", { name: "Username" }).fill(username);
+  await page.getByLabel("Password").fill(password);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.getByRole("button", { name: "NOC", exact: true }).click();
+  await expect(page).toHaveURL(/\/noc$/);
+  await expect(page.getByRole("heading", { name: "NOC Overview" })).toBeVisible();
+  const noc = page.getByRole("navigation", { name: "NOC navigation" });
+  await expect(noc.locator("summary")).toHaveCount(17);
+  await noc.getByText("Network", { exact: true }).click();
+  await noc.getByRole("link", { name: "Network Devices", exact: true }).click();
+  await expect(page).toHaveURL(/\/noc\/network\/network-devices$/);
+  await expect(page.getByRole("heading", { name: "Network Devices", exact: true })).toBeVisible();
+  await page.reload();
+  await expect(noc.getByRole("link", { name: "Network Devices", exact: true })).toHaveAttribute("aria-current", "page");
+  await noc.getByRole("link", { name: /Network Topology/ }).click();
+  await expect(page.getByRole("heading", { name: "Network Topology" })).toBeVisible();
+  await expect(page.getByText("Planned for a future release.")).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("heading", { name: "Network Devices", exact: true })).toBeVisible();
+  await page.goto("/?view=noc");
+  await expect(page).toHaveURL(/\/noc\/network\/network-devices$/);
+  await expect(page.getByRole("heading", { name: "Network Devices", exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.getByRole("button", { name: "Open navigation", exact: true }).click();
+  await noc.getByText("Incident Management", { exact: true }).click();
+  await noc.getByRole("link", { name: "My Incidents", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "My Incidents", exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/my-incidents$/);
+  await noc.getByRole("button", { name: "Main menu", exact: true }).click();
+  await expect(page.getByRole("navigation", { name: "Main navigation" })).toBeVisible();
+});
+
 test("sign-in and operations dashboard", async ({ page }) => {
   const username = process.env.KOSMOS_ADMIN_USERNAME;
   const password = process.env.KOSMOS_ADMIN_PASSWORD;

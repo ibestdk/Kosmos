@@ -12,11 +12,13 @@ import { BootstrapForm } from "./setup";
 import { OperationsDesk } from "./operations";
 import { Overview } from "./overview";
 import { AlertDetail, AlertList, AssetDetail, AssetList, IncidentDetail, Incidents } from "./views";
-import { Integrations, SettingsView } from "./admin";
+import { Integrations, SettingsView, SitesPanel } from "./admin";
 import { IpInvestigation } from "./investigation";
 import { FirewallView } from "./firewall-view";
 import { SidebarResize, useSidebar } from "./sidebar";
 import { ThreatIntelligence } from "./threat-intelligence";
+import { canOpenNoc, nocDetail, nocDevices, nocHome, nocPages, nocTarget, type NocPage } from "./noc-routes";
+import { NocSidebar } from "./noc-sidebar";
 
 const links = [
   { title: "Overview", view: "overview", icon: LayoutDashboard },
@@ -32,9 +34,16 @@ const links = [
   { title: "Settings", view: "settings", icon: Settings, admin: true },
 ];
 
-function readView() {
-  const { view = "overview", ...query } = Object.fromEntries(new URLSearchParams(window.location.search));
-  return { view, query };
+type Route = { view: string; query: Query; noc?: NocPage };
+
+function readView(): Route {
+  const { view = "overview", detail, ...query } = Object.fromEntries(new URLSearchParams(window.location.search));
+  const noc = nocPages.find(page => page.path === window.location.pathname.replace(/\/$/, ""))
+    ?? (view === "noc" ? nocDevices : undefined);
+  if (!noc) return { view, query };
+  const target = noc.destination;
+  return { noc, view: detail && Object.hasOwn(nocDetail, detail) && nocDetail[detail] === target?.view ? detail : target?.view || "planned",
+    query: { ...query, ...target?.query } };
 }
 
 function Brand() {
@@ -50,7 +59,7 @@ export function Console() {
   const [user, setUser] = useState<User | null>();
   const username = user?.username;
   const [failed, setFailed] = useState("");
-  const [route, setRoute] = useState<{ view: string; query: Query }>({ view: "overview", query: {} });
+  const [route, setRoute] = useState<Route>({ view: "overview", query: {} });
   const [online, setOnline] = useState(false);
   const [realtime, bump] = useState(0);
   const [light, setLight] = useState(false);
@@ -64,24 +73,36 @@ export function Console() {
   const mobileClose = useRef<HTMLButtonElement>(null);
   const sidebar = useSidebar();
 
+  const changeRoute = useCallback((path: string, query: Query = {}) => {
+    const current = readView();
+    const params = new URLSearchParams(Object.entries(query).filter(([, value]) => value));
+    const next = path + (params.size ? "?" + params : "");
+    if (next !== window.location.pathname + window.location.search) window.history.pushState(null, "", next);
+    const route = readView();
+    if (current.view !== route.view || current.noc !== route.noc || current.query.service !== route.query.service ||
+      current.query.id !== route.query.id) moveFocus.current = true;
+    setMobileMenu(false);
+    transition(() => setRoute(route));
+  }, []);
+
   const navigate = useCallback((view: string, query: Query = {}) => {
     const current = readView();
-    const params = new URLSearchParams(Object.entries({ view, ...query }).filter(([, value]) => value));
-    const next = "/?" + params;
-    if (next !== window.location.pathname + window.location.search) window.history.pushState(null, "", next);
-    if (current.view !== view || current.query.service !== query.service || current.query.id !== query.id) moveFocus.current = true;
-    setMobileMenu(false);
-    transition(() => setRoute({ view, query }));
-  }, []);
+    const page = current.noc ? nocTarget(current.noc, view, query) : view === "noc" ? nocDevices : undefined;
+    if (!page) { changeRoute("/", { ...query, view }); return; }
+    const params = { ...query };
+    for (const key of Object.keys(page.destination?.query ?? {})) delete params[key];
+    if (Object.hasOwn(nocDetail, view)) params.detail = view;
+    changeRoute(page.path, params);
+  }, [changeRoute]);
 
   const loadUser = useCallback(async () => {
     try {
       const account = await request<User>("/auth/me");
       setUser(account);
       setFailed("");
-      if (account.role === "Admin" && !window.location.search.includes("view=")) {
+      if (account.role === "Admin" && window.location.pathname === "/" && !window.location.search.includes("view=")) {
         const setup = await request<{ needsSetup: boolean }>("/setup/wizard").catch(() => undefined);
-        if (setup?.needsSetup && !window.location.search.includes("view=")) navigate("settings", { tab: "setup" });
+        if (setup?.needsSetup && window.location.pathname === "/" && !window.location.search.includes("view=")) navigate("settings", { tab: "setup" });
       }
     }
     catch (e) {
@@ -92,6 +113,11 @@ export function Console() {
 
   useEffect(() => {
     const update = () => setRoute(readView());
+    if (window.location.pathname === "/" && new URLSearchParams(window.location.search).get("view") === "noc") {
+      const params = new URLSearchParams(window.location.search);
+      params.delete("view");
+      window.history.replaceState(null, "", nocDevices.path + (params.size ? "?" + params : ""));
+    }
     update();
     window.addEventListener("popstate", update);
     queueMicrotask(() => {
@@ -171,7 +197,7 @@ export function Console() {
   }
 
   async function logout() {
-    try { await request("/auth/logout", "POST"); setUser(null); navigate("overview"); }
+    try { await request("/auth/logout", "POST"); setUser(null); changeRoute("/"); }
     catch (e) { setFailed(e instanceof Error ? e.message : "Logout failed."); }
   }
 
@@ -182,12 +208,21 @@ export function Console() {
 
   if (user === undefined) return <div className="splash"><Brand /><State error={failed || undefined} retry={loadUser}>Connecting to KOSMOS core…</State></div>;
   if (!user) return <Login onSignIn={loadUser} query={route.query} light={light} onToggleTheme={theme} />;
-  const { view, query } = route;
+  const { view, query, noc } = route;
   const active = ({ alert: "alerts", asset: "noc", incident: "incidents" } as Record<string, string>)[view] || view;
-  const page = links.find(x => x.view === active);
-  const props = { query, navigate, revision: realtime, user };
+  const page = noc ?? links.find(x => x.view === active);
+  const props = { query, navigate, revision: realtime, user, title: noc?.title };
   let content;
-  switch (view) {
+  if (noc && !canOpenNoc(noc, user.role)) content = <State error="This NOC section requires elevated access." />;
+  else switch (view) {
+    case "planned": content = <div className="page-heading"><div><h1>{noc?.title}</h1><p>Planned for a future release.</p></div></div>; break;
+    case "sites": content = <><div className="page-heading"><h1>Sites &amp; Locations</h1></div><SitesPanel /></>; break;
+    case "runbooks": content = <div className="stack"><div className="page-heading"><h1>Runbooks</h1></div>
+      <div className="mini-list">
+        <a href="https://docs.kosmoscore.app/">KOSMOS documentation</a>
+        <a href="https://github.com/ibestdk/Kosmos/blob/main/docs/operations.md">Deployment, backup and recovery</a>
+        <a href="https://github.com/ibestdk/Kosmos/blob/main/docs/operations-desk.md">Operations desk and incident response</a>
+      </div></div>; break;
     case "noc": content = <AssetList {...props} />; break;
     case "asset": content = <AssetDetail {...props} />; break;
     case "soc": case "alerts": content = <AlertList key={view} {...props} source={view === "soc" ? "wazuh" : undefined} />; break;
@@ -204,9 +239,9 @@ export function Console() {
     case "integrations": content = user.role === "Admin" ? <Integrations {...props} /> : <State error="Administrator access required." />; break;
     case "settings": content = user.role === "Admin" ? <SettingsView {...props} /> : <State error="Administrator access required." />; break;
     default: content = <Overview hours={query.hours || scope} revision={realtime} navigate={navigate}
-      admin={user.role === "Admin"} operate={user.role !== "Viewer"} />;
+      admin={user.role === "Admin"} operate={user.role !== "Viewer"} mode={noc?.title} />;
   }
-  return <div className={`console${sidebar.collapsed ? " sidebar-collapsed" : ""}${mobileMenu ? " mobile-menu-open" : ""}`}
+  return <div className={`console${sidebar.collapsed ? " sidebar-collapsed" : ""}${mobileMenu ? " mobile-menu-open" : ""}${noc ? " noc-console" : ""}`}
     style={{ "--sidebar-width": sidebar.width + "px" } as CSSProperties}>
     <a className="skip-console" href="#console-main">Skip to content</a>
     {mobileMenu && <button type="button" tabIndex={-1} className="sidebar-backdrop" aria-label="Close navigation"
@@ -219,10 +254,12 @@ export function Console() {
           aria-expanded={!sidebar.collapsed} aria-label={sidebar.collapsed ? "Expand sidebar" : "Collapse sidebar"}
           onClick={sidebar.toggle}>{sidebar.collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}</Button>
       </div>
+      {noc ? <NocSidebar active={noc} role={user.role} openPage={page => changeRoute(page.path)} exit={() => changeRoute("/")}
+        expand={() => sidebar.collapsed && window.matchMedia("(min-width: 911px)").matches ? sidebar.toggle() : setMobileMenu(true)} /> :
       <nav aria-label="Main navigation">{links.filter(x => (!x.admin || user.role === "Admin") &&
         (!x.operate || user.role !== "Viewer")).map(({ title, view, icon: Icon }) =>
         <Button key={view} variant="ghost" className="nav-link" title={title} aria-label={title} aria-current={view === active ? "page" : undefined}
-          onClick={() => navigate(view)}><Icon size={17} /><span>{title}</span></Button>)}</nav>
+          onClick={() => view === "noc" ? changeRoute(nocHome.path) : changeRoute("/", { view })}><Icon size={17} /><span>{title}</span></Button>)}</nav>}
       <footer><div className="avatar" aria-hidden>{user.username[0]?.toUpperCase()}</div><div className="account"><strong>{user.username}</strong><span>{user.role}</span></div>
         <Button size="icon-sm" variant="ghost" aria-label="Sign out" onClick={logout}><LogOut /></Button></footer>
       {!sidebar.collapsed && <SidebarResize width={sidebar.width} onResize={sidebar.resize} />}
@@ -233,7 +270,7 @@ export function Console() {
           <Button ref={navTrigger} type="button" className="sidebar-trigger" size="icon-sm" variant="outline"
             aria-label="Open navigation" aria-controls="console-sidebar" aria-expanded={mobileMenu}
             onClick={() => setMobileMenu(x => !x)}><Menu /></Button>
-          <Activity size={16} /><span>{page?.title || "Overview"}</span>{demo && <span className="demo">Demo data</span>}</div>
+          <Activity size={16} /><span>{noc && "NOC / "}{page?.title || "Overview"}</span>{demo && <span className="demo">Demo data</span>}</div>
         <div className="toolbar-actions">
           <form className="global-search" onSubmit={search}><Search size={15} /><Input aria-label="Search alerts" name="q" placeholder="Search alerts…" maxLength={200} /></form>
           {view !== "firewall" && <label className="range"><Clock3 size={15} /><select aria-label="Time range" value={query.hours || scope} onChange={e => range(e.target.value)}>
@@ -245,7 +282,7 @@ export function Console() {
       <main className="workspace-body" id="console-main" tabIndex={-1} ref={main} aria-busy={pending}>
         <div className="connection" title="Live updates over SignalR"><span className={online ? "online" : ""} /><span role="status">{online ? "Live updates" : "Disconnected · polling"}</span><span className="timezone">Asia/Bangkok</span></div>
         {failed && <State error={failed} retry={loadUser} />}
-        <div className="console-page" key={view}>{content}</div>
+        <div className="console-page" key={(noc?.path ?? "/") + ":" + view}>{content}</div>
       </main>
     </div>
   </div>;

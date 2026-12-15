@@ -1,5 +1,5 @@
 import { Activity, AlertTriangle, Crosshair, Server, Shield, Sparkles } from "lucide-react";
-import type { ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { type Incident, type Integration, type Navigate, date, levels, useRead } from "./api";
 import { ConnectionsMap } from "./connections-map";
@@ -19,9 +19,11 @@ type OverviewData = { now: string; freshness: string; hours: number; active: num
   top: { id: string; name: string; count: number }[]; recentIncidents: Incident[];
   integrations: Integration[]; ai: { calls: number; cost: number | null } };
 
-export function Overview({ hours, revision, navigate, admin, operate }: {
-  hours: string; revision: number; navigate: Navigate; admin: boolean; operate: boolean;
+export function Overview({ hours, revision, navigate, admin, operate, mode }: {
+  hours: string; revision: number; navigate: Navigate; admin: boolean; operate: boolean; mode?: string;
 }) {
+  const wallboard = useRef<HTMLDivElement>(null);
+  const [fullscreenError, setFullscreenError] = useState(false);
   const { value: data, error, refresh } = useRead<OverviewData>("/overview?hours=" + encodeURIComponent(hours), revision);
   const preferences = useRead<DashboardLayout | null>("/overview/layout");
   if (!data) return <State error={error} retry={refresh} />;
@@ -83,10 +85,30 @@ export function Overview({ hours, revision, navigate, admin, operate }: {
     </Panel>,
   };
 
+  if (mode === "TV / Wallboard Mode") return <div ref={wallboard} className="noc-wallboard stack">
+    <div className="page-heading"><div><h1>NOC Wallboard</h1><p>Last event received {date(data.latestReceived)}</p></div>
+      <Button variant="outline" onClick={() => {
+        const action = document.fullscreenElement ? document.exitFullscreen() : wallboard.current?.requestFullscreen();
+        setFullscreenError(!action);
+        void action?.catch(() => setFullscreenError(true));
+      }}>Toggle fullscreen</Button>
+    </div>
+    {fullscreenError && <p role="status">Fullscreen is unavailable in this browser.</p>}
+    <div className="kpis">{widgets.assets}{widgets.availability}{widgets["active-alerts"]}{widgets.incidents}</div>
+    <div className="detail-grid">{widgets.health}{widgets.trend}{widgets["affected-assets"]}{widgets["recent-incidents"]}</div>
+  </div>;
+
+  if (mode === "NOC Dashboard") return <div className="stack">
+    <div className="page-heading"><div><h1>NOC Dashboard</h1><p>Infrastructure health and active operations</p></div></div>
+    <div className="kpis">{widgets.assets}{widgets.availability}{widgets["active-alerts"]}{widgets.incidents}</div>
+    <div className="detail-grid">{widgets.health}{widgets.trend}{widgets.integrations}{widgets["affected-assets"]}</div>
+  </div>;
+
   return <>
-    <div className="page-heading overview-heading"><div><h1>Operations overview</h1><p>Security and infrastructure at a glance</p></div>
+    <div className="page-heading overview-heading"><div><h1>{mode === "Overview" ? "NOC Overview" : mode || "Operations overview"}</h1>
+      <p>Security and infrastructure at a glance</p></div>
       <span className="muted last-update">Last event received {date(data.latestReceived)}</span></div>
-    <CustomDashboard initialLayout={preferences.value} widgets={widgets} canAdd={canAdd} />
+    <CustomDashboard initialLayout={preferences.value} widgets={widgets} canAdd={canAdd} startEditing={mode === "Custom Dashboard"} />
   </>;
 }
 

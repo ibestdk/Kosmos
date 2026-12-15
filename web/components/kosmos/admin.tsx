@@ -13,7 +13,7 @@ type Account = { id: string; userName: string; roles: string[] };
 type Site = { name: string; environment: string };
 type Setting = { key: string; value: string };
 
-export function Integrations({ query, navigate, revision }: ViewProps) {
+export function Integrations({ query, navigate, revision, title }: ViewProps) {
   const data = useRead<Integration[]>("/integrations", revision);
   const sites = useRead<Site[]>("/sites");
   const state = query.state || "Failed";
@@ -30,7 +30,7 @@ export function Integrations({ query, navigate, revision }: ViewProps) {
       data.refresh();
     } catch (e) { setError(e instanceof Error ? e.message : "Credential action failed."); }
   }
-  return <><div className="page-heading"><div><h1>Integrations</h1><p>Manage source scopes, ingestion keys and delivery health</p></div></div>
+  return <><div className="page-heading"><div><h1>{title || "Integrations"}</h1><p>Manage source scopes, ingestion keys and delivery health</p></div></div>
     <div className="stack">
       {secret && <Panel title="Ingestion key" action={<Button size="sm" variant="ghost" onClick={() => setSecret(undefined)}>Dismiss</Button>}>
         <p>Copy this key to your n8n credential. Kosmos displays it once.</p><pre>{secret.key}</pre>
@@ -88,13 +88,14 @@ const settingLabels = [
 ];
 
 export function SettingsView(props: ViewProps) {
-  const { query, navigate } = props;
+  const { query, navigate, title } = props;
   const tab = query.tab || "system";
-  return <><div className="page-heading"><div><h1>Settings</h1><p>Access, operations policy and audit evidence</p></div></div>
-    <div className="actions" aria-label="Settings sections">
+  return <><div className="page-heading"><div><h1>{title || "Settings"}</h1>
+    {!title && <p>Access, operations policy and audit evidence</p>}</div></div>
+    {!title && <div className="actions" aria-label="Settings sections">
       {[["system", "System"], ["openrouter", "OpenRouter"], ["notifications", "Notifications"], ["network-rules", "Network rules"], ["setup", "Setup"], ["users", "Users"], ["auth", "Login audit"], ["audit", "Activity audit"]].map(([key, label]) =>
         <Button key={key} size="sm" variant={tab === key ? "default" : "outline"} onClick={() => navigate("settings", { tab: key })}>{label}</Button>)}
-    </div>
+    </div>}
     {tab === "auth" || tab === "audit" ? <Audit key={tab} {...props} auth={tab === "auth"} /> :
       tab === "users" ? <Users {...props} /> : tab === "openrouter" ? <OpenRouterSettings /> :
       tab === "notifications" ? <NotificationSettings revision={props.revision} /> : tab === "network-rules" ? <NetworkRuleSettings navigate={navigate} /> :
@@ -121,18 +122,22 @@ function Users({ query, navigate }: ViewProps) {
   </div>;
 }
 
-function SystemSettings() {
+export function SitesPanel() {
   const sites = useRead<Site[]>("/sites");
-  const settings = useRead<Setting[]>("/settings");
-  const [confirm, setConfirm] = useState(false);
-  return <div className="stack">
-    <Panel title="Sites and environments">
+  return <Panel title="Sites and environments">
       {!sites.value ? <State error={sites.error} retry={sites.refresh} /> : <div className="mini-list">{sites.value.map(x =>
         <div key={x.name}><strong>{x.name}</strong><span>{x.environment}</span></div>)}</div>}
       <ActionForm submit="Create site" onSaved={sites.refresh}
         onSubmit={f => request("/sites", "POST", { name: field(f, "name"), environment: field(f, "environment") })}>
         <Field label="Site" name="name" required /><Field label="Environment" name="environment" required /></ActionForm>
-    </Panel>
+    </Panel>;
+}
+
+function SystemSettings() {
+  const settings = useRead<Setting[]>("/settings");
+  const [confirm, setConfirm] = useState(false);
+  return <div className="stack">
+    <SitesPanel />
     <Panel title="Grouping, freshness and retention">
       {!settings.value ? <State error={settings.error} retry={settings.refresh} /> : <div className="mini-list">
         {settingLabels.map(([key, label, defaultValue]) => <div key={key}>

@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.17.0
+
+- Added a dedicated NOC workspace at `/noc` with 17 expandable sidebar groups, shareable pages and a main-menu shortcut.
+- Added a NOC dashboard and live fullscreen wallboard. Existing alert filters, incident records, firewall data, service checks, and on-call tools are available from the NOC menu.
+- Added My Incidents and Major Incidents filters. Sidebar pages for future integrations are marked Planned.
+- Existing `?view=noc` bookmarks continue to open the network device inventory.
+
 ## v0.16.0
 
 - Added a Threat Intelligence dashboard for matching an IP watchlist with inbound OPNsense records, Suricata alerts, HAProxy traffic and Wazuh alert groups.

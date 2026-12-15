@@ -65,11 +65,12 @@ function usePageDragScroll() {
   return { offset, start, track, finish };
 }
 
-export function CustomDashboard({ initialLayout, widgets, canAdd }: {
+export function CustomDashboard({ initialLayout, widgets, canAdd, startEditing = false }: {
   initialLayout: DashboardLayout | null; widgets: Record<WidgetId, ReactNode>; canAdd: (id: WidgetId) => boolean;
+  startEditing?: boolean;
 }) {
   const [saved, setSaved] = useState(initialLayout ?? defaultLayout);
-  const [draft, setDraft] = useState<DashboardLayout | null>(null);
+  const [draft, setDraft] = useState<DashboardLayout | null>(startEditing ? initialLayout ?? defaultLayout : null);
   const [selection, setSelection] = useState<WidgetId | "">("");
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
