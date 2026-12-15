@@ -13,6 +13,8 @@ test.describe("Cosmos login", () => {
       const scene = page.locator(".login-scene");
       await expect(scene).toHaveAttribute("data-engine", "webgl");
       await expect(scene.locator("canvas")).toBeVisible();
+      await expect(page.locator(".login-backdrop")).toHaveAttribute("src", /andromeda[^/]*\.webp/);
+      await expect(page.locator(".login-box .brand-mark")).toHaveCount(0);
       await expect(page.locator(".login-box")).toHaveCSS("backdrop-filter", "blur(24px) saturate(1.3)");
       await page.getByRole("button", { name: "Pause galaxy rotation" }).click();
       await expect(scene).toHaveAttribute("data-motion", "still");
@@ -37,7 +39,8 @@ test.describe("Cosmos login", () => {
     });
     await page.goto("/");
     const fallback = page.locator(".login-backdrop");
-    await expect(fallback).toHaveCSS("background-image", /galaxy[^/]*\.webp/);
+    await expect(fallback).toHaveAttribute("src", /andromeda[^/]*\.webp/);
+    await expect(fallback).toHaveJSProperty("naturalWidth", 1920);
     await expect(page.locator(".login-canvas")).toBeHidden();
     await expect(page.getByRole("textbox", { name: "Username" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeInViewport();
