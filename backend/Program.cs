@@ -73,6 +73,12 @@ builder.Services.AddRateLimiter(o =>
 });
 builder.Services.AddSignalR();
 builder.Services.AddSingleton<GeoIp>();
+builder.Services.AddSingleton<OpenVpnAudit>();
+builder.Services.AddHttpClient("OpenVpnAudit", client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(2);
+    client.MaxResponseContentBufferSize = 2 * 1024 * 1024;
+}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 if (command is not ("migrate" or "bootstrap-admin")) Authentik.Configure(builder);
 builder.Services.AddSingleton<IngressQuota>();
 builder.Services.AddHostedService<DeliveryWorker>();

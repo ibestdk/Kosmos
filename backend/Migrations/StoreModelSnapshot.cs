@@ -109,6 +109,18 @@ namespace Kosmos.Api.Migrations
                     b.Property<string>("UserAgent")
                         .HasColumnType("text");
 
+                    b.Property<string>("VpnCommonName")
+                        .HasColumnType("text");
+
+                    b.Property<string>("VpnInstance")
+                        .HasColumnType("text");
+
+                    b.Property<string>("VpnPeerIp")
+                        .HasColumnType("text");
+
+                    b.Property<string>("VpnUsername")
+                        .HasColumnType("text");
+
                     b.HasKey("Id");
 
                     b.HasIndex("Entity", "At", "Id");

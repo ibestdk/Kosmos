@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.17.5
+
+- Added optional OPNsense OpenVPN attribution for successful logins using a unique active tunnel session. Saved VPN identity and peer IP in the administrator authentication audit.
+
 ## v0.17.4
 
 - Added NOC entry points for incident investigation and post-incident review, with recorded resolutions visible in the closed-incident list.

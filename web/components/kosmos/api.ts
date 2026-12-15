@@ -65,6 +65,7 @@ export type Incident = { id: string; title: string; description?: string; status
   acknowledgedAt?: string; acknowledgedBy?: string; checklist?: string[]; reviewedAnalysisId?: string;
   analysisDecision?: "Approved" | "Rejected"; analysisReviewedBy?: string };
 export type Activity = { id: number; at: string; action: string; actor: string; detail?: string; entity?: string; entityId?: string;
+  vpnUsername?: string; vpnCommonName?: string; vpnInstance?: string; vpnPeerIp?: string;
   ipAddress?: string; userAgent?: string; outcome?: string; authenticationMethod?: string; country?: string; region?: string;
   city?: string; deviceName?: string; deviceSource?: string; platform?: string; asn?: number; network?: string;
   requestId?: string; issuer?: string; providerSubject?: string; assurance?: string; authenticationFactors?: string; role?: string };

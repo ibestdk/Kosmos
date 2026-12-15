@@ -69,3 +69,31 @@ Set `KOSMOS_OPNSENSE_BURST_ALERTS=true` in the existing `.env` and apply the Com
 - The HAProxy widget shows observed HTTP requests, 4xx and 5xx counts, p95 request duration, backend breakdowns and recent records with the source IP, frontend, backend and server. The source IP is the address logged by HAProxy and can be an upstream proxy. p95 uses completed duration samples only. KOSMOS discards URL paths, query strings, headers, cookies and original log lines. TCP passthrough, custom log formats and backend health-check messages need separate inputs.
 
 See the OPNsense [remote logging](https://docs.opnsense.org/manual/settingsmenu.html#logging) and [Intrusion Detection](https://docs.opnsense.org/manual/ips.html) documentation.
+
+## Attribute KOSMOS sign-ins to OpenVPN sessions
+
+Create a dedicated OPNsense API user with the OpenVPN status privilege. Use an
+HTTPS management address whose certificate is trusted by the KOSMOS API
+container. Limit network access to that management endpoint to the required hosts.
+
+Set the following in the deployment environment and make sure the API service
+receives all four variables. If you deploy with a custom Compose file, copy the
+four environment mappings from the release Compose file into your API service.
+
+```dotenv
+OPNSENSE_OPENVPN_AUDIT_URL=https://firewall.example.internal
+OPNSENSE_OPENVPN_AUDIT_CIDR=10.99.0.0/24
+OPNSENSE_OPENVPN_AUDIT_KEY=
+OPNSENSE_OPENVPN_AUDIT_SECRET=
+```
+
+Use the actual tunnel CIDR and fill in the API credentials on the server. Run
+Compose pull and up with your existing overrides so the migration runs.
+
+At each successful sign-in from the tunnel pool, KOSMOS reads the current
+OpenVPN sessions. It saves the VPN identity and peer IP only if the tunnel
+address matches a single client session that had already started at login time.
+The original IP remains visible. When a public peer matches, the configured
+local GeoIP databases supply location and ASN. Historical logins are not
+backfilled. Timeouts, unavailable sessions and ambiguous results leave the VPN
+fields empty. Keep the OPNsense and KOSMOS clocks synchronized.

@@ -195,11 +195,12 @@ function Audit({ query, navigate, auth }: ViewProps & { auth: boolean }) {
         {auth ? <><th>Method</th><th>Outcome</th><th>Observed IP / Location</th><th>Reported device</th></> : <><th>Entity</th><th>Detail</th><th>IP</th></>}<th>Evidence</th></tr></thead>
         <tbody>{value.items.map(x => <tr key={x.id}><td>{date(x.at)}</td><td>{x.actor}</td><td>{x.action}</td>
           {auth ? <><td>{x.authenticationMethod}</td><td><Pill>{x.outcome || "Unknown"}</Pill></td>
-            <td>{x.ipAddress || "Unknown"}<div className="muted">{[x.country, x.region, x.city].filter(Boolean).join(" / ") || "Location unavailable"}</div>
+            <td>{x.ipAddress || "Unknown"}{x.vpnPeerIp && <div className="muted">VPN peer: {x.vpnPeerIp}</div>}<div className="muted">{[x.country, x.region, x.city].filter(Boolean).join(" / ") || "Location unavailable"}</div>
               {x.network && <div className="muted">{x.network}{x.asn ? " · AS" + x.asn : ""}</div>}</td>
             <td><span>{x.deviceName || "Unknown"}</span><div className="muted">{x.deviceSource}</div><div className="muted">{reportedClient(x)}</div></td></> : <><td>{x.entity}</td><td>{x.detail}</td><td>{x.ipAddress}</td></>}
           <td><details><summary>View</summary><Fields entries={[["Request ID", x.requestId], ["User agent", x.userAgent], ["Platform", x.platform],
-            ["City", x.city], ["Region", x.region], ["ASN", x.asn], ["ASN organization", x.network], ["Role", x.role], ["Issuer", x.issuer],
+            ["VPN username", x.vpnUsername], ["VPN certificate CN", x.vpnCommonName], ["VPN instance", x.vpnInstance],
+            ["VPN peer IP", x.vpnPeerIp], ["City", x.city], ["Region", x.region], ["ASN", x.asn], ["ASN organization", x.network], ["Role", x.role], ["Issuer", x.issuer],
             ["Subject", x.providerSubject], ["Authentication factors", x.authenticationFactors], ["Assurance", x.assurance], ["Detail", x.detail]]} /></details></td>
         </tr>)}</tbody></table></div>}
     {value && <Paging data={value} onPage={page => navigate("settings", { ...query, tab: auth ? "auth" : "audit", page: String(page) })} />}
