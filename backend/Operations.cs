@@ -229,7 +229,8 @@ public static partial class Operations
         {
             var username = http.User.Identity?.Name;
             if (string.IsNullOrEmpty(username)) return Results.Forbid();
-            rows = rows.Where(x => x.Owner == username);
+            var normalized = username.ToUpperInvariant();
+            rows = rows.Where(x => x.Owner != null && x.Owner.ToUpper() == normalized);
         }
         return await Page(rows.OrderByDescending(x => x.OpenedAt).ThenBy(x => x.Id), page, ct);
     }
