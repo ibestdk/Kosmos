@@ -1,26 +1,30 @@
-import { expect, test } from "@playwright/test";
+import { chromium, expect, test } from "@playwright/test";
 
-test.use({
-  baseURL: process.env.KOSMOS_URL || "http://localhost:8080",
-  launchOptions: { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] },
-});
+const baseURL = process.env.KOSMOS_URL || "http://localhost:8080";
+test.use({ baseURL });
 
 test.describe("Cosmos login", () => {
-  test("renders the Three.js scene and respects motion preferences", async ({ page }, info) => {
-    await page.goto("/");
-    await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
-    const scene = page.locator(".login-scene");
-    await expect(scene).toHaveAttribute("data-engine", "webgl");
-    await expect(scene.locator("canvas")).toBeVisible();
-    await expect(page.locator(".login-box")).toHaveCSS("backdrop-filter", "blur(24px) saturate(1.3)");
-    await page.getByRole("button", { name: "Pause galaxy rotation" }).click();
-    await expect(scene).toHaveAttribute("data-motion", "still");
-    await page.screenshot({ path: info.outputPath("cosmos-login.png") });
-    await page.getByRole("button", { name: "Resume galaxy rotation" }).click();
-    await expect(scene).toHaveAttribute("data-motion", "running");
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    await expect(scene).toHaveAttribute("data-motion", "still");
-    await expect(page.getByRole("button", { name: "Pause galaxy rotation" })).toBeHidden();
+  test("renders the Three.js scene and respects motion preferences", async ({}, info) => {
+    const browser = await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+    try {
+      const page = await browser.newPage({ baseURL });
+      await page.goto("/");
+      await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+      const scene = page.locator(".login-scene");
+      await expect(scene).toHaveAttribute("data-engine", "webgl");
+      await expect(scene.locator("canvas")).toBeVisible();
+      await expect(page.locator(".login-box")).toHaveCSS("backdrop-filter", "blur(24px) saturate(1.3)");
+      await page.getByRole("button", { name: "Pause galaxy rotation" }).click();
+      await expect(scene).toHaveAttribute("data-motion", "still");
+      await page.screenshot({ path: info.outputPath("cosmos-login.png") });
+      await page.getByRole("button", { name: "Resume galaxy rotation" }).click();
+      await expect(scene).toHaveAttribute("data-motion", "running");
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await expect(scene).toHaveAttribute("data-motion", "still");
+      await expect(page.getByRole("button", { name: "Pause galaxy rotation" })).toBeHidden();
+    } finally {
+      await browser.close();
+    }
   });
 
   test("keeps login usable on mobile without WebGL", async ({ page }, info) => {
