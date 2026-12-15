@@ -214,6 +214,7 @@ public sealed class Activity
     public string? Platform { get; set; }
     public string? DeviceName { get; set; }
     public string? DeviceSource { get; set; }
+    public string? VpnType { get; set; }
     public string? VpnUsername { get; set; }
     public string? VpnCommonName { get; set; }
     public string? VpnInstance { get; set; }

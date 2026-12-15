@@ -22,6 +22,17 @@ public static partial class Operations
             Page(db.Activities.Where(x => entity == null || x.Entity == entity).Where(x => x.Entity != "Authentication").OrderByDescending(x => x.At)
                 .ThenByDescending(x => x.Id), page, ct));
         admin.MapGet("/integrations", Integrations);
+        admin.MapGet("/integrations/syslog-status", async (Store db, IConfiguration config, CancellationToken ct) =>
+        {
+            var enabled = config.GetValue<bool>("OPNSENSE_SYSLOG_ENABLED");
+            var firewall = config["OPNSENSE_SYSLOG_FIREWALL"]?.Trim();
+            var lastReceived = enabled && !string.IsNullOrEmpty(firewall)
+                ? await db.FirewallEvents.Where(row => row.Firewall == firewall).OrderByDescending(row => row.ReceivedAt)
+                    .Select(row => (DateTimeOffset?)row.ReceivedAt).FirstOrDefaultAsync(ct)
+                : null;
+            return Results.Ok(new { enabled, lastReceived });
+        });
+        admin.MapGet("/integrations/openvpn-status", async (OpenVpnAudit vpn) => Results.Ok(await vpn.Status()));
         admin.MapPost("/integrations", AddIntegration);
         admin.MapPost("/integrations/{id:guid}/credential/{action}", Credential);
         admin.MapGet("/jobs", Jobs);
