@@ -2,7 +2,7 @@ name: kosmos-uptime-probe
 
 services:
   uptime-probe:
-    image: ${KOSMOS_IMAGE_REPOSITORY:-ghcr.io/ibestdk/kosmos}-api:${KOSMOS_VERSION:-0.17.6}
+    image: ${KOSMOS_IMAGE_REPOSITORY:-ghcr.io/ibestdk/kosmos}-api:${KOSMOS_VERSION:-0.17.7}
     command: ["uptime-probe"]
     restart: unless-stopped
     environment:
