@@ -19,6 +19,7 @@ import { SidebarResize, useSidebar } from "./sidebar";
 import { ThreatIntelligence } from "./threat-intelligence";
 import { canOpenNoc, nocDetail, nocDevices, nocHome, nocPages, nocTarget, type NocPage } from "./noc-routes";
 import { NocSidebar } from "./noc-sidebar";
+import { LoginCosmos } from "./login-cosmos";
 
 const links = [
   { title: "Overview", view: "overview", icon: LayoutDashboard },
@@ -315,7 +316,7 @@ function Login({ onSignIn, query, light, onToggleTheme }: {
     } finally { setBusy(false); }
   }
   return <main className="login">
-    <div className="login-scene" aria-hidden="true"><div className="login-galaxy" data-paused={motionPaused} /></div>
+    <LoginCosmos paused={motionPaused} />
     <div className="login-appearance">
       <Button className="login-motion" type="button" size="icon-sm" variant="outline"
         aria-label={motionPaused ? "Resume galaxy rotation" : "Pause galaxy rotation"}

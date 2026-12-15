@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.17.1
+
+- Redesigned sign-in with a Three.js galaxy, a frosted glass card, and layouts for desktop and mobile.
+- Added a static background for browsers without WebGL. The 3D scene supports pause and reduced motion, and stops rendering in background tabs.
+
 ## v0.17.0
 
 - Added a dedicated NOC workspace at `/noc` with 17 expandable sidebar groups, shareable pages and a main-menu shortcut.
