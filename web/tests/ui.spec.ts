@@ -2,6 +2,44 @@ import { expect, test } from "@playwright/test";
 
 test.use({ baseURL: process.env.KOSMOS_URL || "http://localhost:8080" });
 
+test.describe("Cosmos login", () => {
+  test.use({ launchOptions: { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] } });
+
+  test("renders the Three.js scene and respects motion preferences", async ({ page }, info) => {
+    await page.goto("/");
+    await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+    const scene = page.locator(".login-scene");
+    await expect(scene).toHaveAttribute("data-engine", "webgl");
+    await expect(scene.locator("canvas")).toBeVisible();
+    await expect(page.locator(".login-box")).toHaveCSS("backdrop-filter", "blur(24px) saturate(1.3)");
+    await page.getByRole("button", { name: "Pause galaxy rotation" }).click();
+    await expect(scene).toHaveAttribute("data-motion", "still");
+    await page.screenshot({ path: info.outputPath("cosmos-login.png") });
+    await page.getByRole("button", { name: "Resume galaxy rotation" }).click();
+    await expect(scene).toHaveAttribute("data-motion", "running");
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await expect(scene).toHaveAttribute("data-motion", "still");
+    await expect(page.getByRole("button", { name: "Pause galaxy rotation" })).toBeHidden();
+  });
+
+  test("keeps login usable on mobile without WebGL", async ({ page }, info) => {
+    await page.setViewportSize({ width: 390, height: 800 });
+    await page.addInitScript(() => {
+      const getContext = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (type: string, ...args: unknown[]) {
+        return type.startsWith("webgl") ? null : Reflect.apply(getContext, this, [type, ...args]);
+      } as typeof getContext;
+    });
+    await page.goto("/");
+    const fallback = page.locator(".login-backdrop");
+    await expect(fallback).toHaveCSS("background-image", /galaxy[^/]*\.webp/);
+    await expect(page.locator(".login-canvas")).toBeHidden();
+    await expect(page.getByRole("textbox", { name: "Username" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeInViewport();
+    await page.screenshot({ path: info.outputPath("cosmos-login-mobile.png") });
+  });
+});
+
 test("NOC workspace has shareable routes and a grouped sidebar", async ({ page }) => {
   const username = process.env.KOSMOS_ADMIN_USERNAME;
   const password = process.env.KOSMOS_ADMIN_PASSWORD;
@@ -43,24 +81,9 @@ test("sign-in and operations dashboard", async ({ page }) => {
   const username = process.env.KOSMOS_ADMIN_USERNAME;
   const password = process.env.KOSMOS_ADMIN_PASSWORD;
   if (!username || !password) throw new Error("Set KOSMOS_ADMIN_USERNAME and KOSMOS_ADMIN_PASSWORD.");
-  const galaxyResponse = page.waitForResponse(response => /\/galaxy[^/]*\.webp$/.test(new URL(response.url()).pathname));
   await page.goto("/");
   const login = page.getByRole("heading", { name: "Sign in", exact: true });
   await expect(login).toBeVisible();
-  const galaxy = await galaxyResponse;
-  expect(galaxy.ok()).toBe(true);
-  expect(galaxy.headers()["content-type"]).toContain("image/webp");
-  const galaxyScene = page.locator(".login-galaxy");
-  const pauseGalaxy = page.getByRole("button", { name: "Pause galaxy rotation" });
-  await expect(galaxyScene).toHaveCSS("animation-name", "galaxy-rotation");
-  await pauseGalaxy.click();
-  await expect(galaxyScene).toHaveCSS("animation-play-state", "paused");
-  await page.getByRole("button", { name: "Resume galaxy rotation" }).click();
-  await expect(galaxyScene).toHaveCSS("animation-play-state", "running");
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await expect(galaxyScene).toHaveCSS("animation-name", "none");
-  await expect(pauseGalaxy).toBeHidden();
-  await page.emulateMedia({ reducedMotion: "no-preference" });
   const iconUrl = await page.locator('link[rel="icon"]').getAttribute("href");
   expect(iconUrl).toBeTruthy();
   const icon = await page.request.get(iconUrl!);
