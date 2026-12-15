@@ -26,7 +26,7 @@ test.describe("Cosmos login", () => {
     await page.setViewportSize({ width: 390, height: 800 });
     await page.addInitScript(() => {
       const getContext = HTMLCanvasElement.prototype.getContext;
-      HTMLCanvasElement.prototype.getContext = function (type: string, ...args: unknown[]) {
+      HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, type: string, ...args: unknown[]) {
         return type.startsWith("webgl") ? null : Reflect.apply(getContext, this, [type, ...args]);
       } as typeof getContext;
     });
