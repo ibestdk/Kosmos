@@ -73,8 +73,10 @@ See the OPNsense [remote logging](https://docs.opnsense.org/manual/settingsmenu.
 ## Attribute KOSMOS sign-ins to OpenVPN sessions
 
 Create a dedicated OPNsense API user with the OpenVPN status privilege. Use an
-HTTPS management address whose certificate is trusted by the KOSMOS API
-container. Limit network access to that management endpoint to the required hosts.
+management address reachable from the KOSMOS API container. For HTTPS,
+the container must trust the server certificate. An explicit HTTP URL sends
+the API key and secret without encryption. Use HTTP only on a trusted
+management network. The client does not follow redirects. Limit network access to that management endpoint to the required hosts.
 
 Set the following in the deployment environment and make sure the API service
 receives all four variables. If you deploy with a custom Compose file, copy the

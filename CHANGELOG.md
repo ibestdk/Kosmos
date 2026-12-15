@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.17.7
+
+- Accept explicitly configured HTTP origins for OPNsense OpenVPN audit and identify redirect responses in Connection status. HTTPS remains supported.
+
 ## v0.17.6
 
 - Display tunnel and peer addresses together, with country flag, VPN type and certificate Common Name in login audit. Recognize OpenVPN transport prefixes on peer addresses.

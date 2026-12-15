@@ -57,7 +57,7 @@ public sealed class OpenVpnAudit(IConfiguration config, IHttpClientFactory clien
         var secret = config["OPNSENSE_OPENVPN_AUDIT_SECRET"];
         if (new[] { url, key, secret, config["OPNSENSE_OPENVPN_AUDIT_CIDR"] }.All(string.IsNullOrWhiteSpace))
             return ("Not configured", null);
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var origin) || origin.Scheme != Uri.UriSchemeHttps ||
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var origin) || (origin.Scheme != Uri.UriSchemeHttps && origin.Scheme != Uri.UriSchemeHttp) ||
             origin.UserInfo.Length != 0 || string.IsNullOrWhiteSpace(key) || string.IsNullOrWhiteSpace(secret) ||
             !IPNetwork.TryParse(config["OPNSENSE_OPENVPN_AUDIT_CIDR"], out _))
             return ("Invalid configuration", null);
@@ -71,6 +71,7 @@ public sealed class OpenVpnAudit(IConfiguration config, IHttpClientFactory clien
             using var response = await client.SendAsync(request);
             if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
                 return ("Access denied", null);
+            if ((int)response.StatusCode is >= 300 and < 400) return ("Redirected by OPNsense", null);
             if (!response.IsSuccessStatusCode) return ("HTTP " + (int)response.StatusCode, null);
             var payload = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync());
             if (ReadRows(payload.RootElement, out _)) return ("Connected", payload);
