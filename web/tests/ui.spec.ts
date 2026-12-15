@@ -1,10 +1,11 @@
 import { expect, test } from "@playwright/test";
 
-test.use({ baseURL: process.env.KOSMOS_URL || "http://localhost:8080" });
+test.use({
+  baseURL: process.env.KOSMOS_URL || "http://localhost:8080",
+  launchOptions: { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] },
+});
 
 test.describe("Cosmos login", () => {
-  test.use({ launchOptions: { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] } });
-
   test("renders the Three.js scene and respects motion preferences", async ({ page }, info) => {
     await page.goto("/");
     await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
