@@ -1,9 +1,5 @@
 # Third-party notices
 
-## Andromeda photograph
-
-The sign-in background uses [M31, the Andromeda Galaxy (now with h-alpha)](https://commons.wikimedia.org/wiki/File:Andromeda_Galaxy_(with_h-alpha).jpg) by Adam Evans, distributed under [Creative Commons Attribution 2.0](https://creativecommons.org/licenses/by/2.0/). The photograph was resized, re-encoded as WebP, and framed and shaded for display.
-
 ## World Atlas
 
 The Connection origins map uses the TopoJSON distributed with [World Atlas 2.0.2](https://github.com/topojson/world-atlas), derived from [Natural Earth](https://www.naturalearthdata.com/about/terms-of-use/) data.

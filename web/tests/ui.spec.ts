@@ -8,12 +8,23 @@ test.describe("Cosmos login", () => {
     const browser = await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
     try {
       const page = await browser.newPage({ baseURL });
+      await page.addInitScript(() => {
+        const gl = WebGL2RenderingContext.prototype;
+        const draw = gl.drawArrays;
+        gl.drawArrays = function (mode, first, count) {
+          if (mode === this.POINTS && count > 10000 && this.canvas instanceof HTMLCanvasElement) {
+            this.canvas.dataset.stars = "rendered";
+          }
+          draw.call(this, mode, first, count);
+        };
+      });
       await page.goto("/");
       await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
       const scene = page.locator(".login-scene");
       await expect(scene).toHaveAttribute("data-engine", "webgl");
       await expect(scene.locator("canvas")).toBeVisible();
-      await expect(page.locator(".login-backdrop")).toHaveAttribute("src", /andromeda[^/]*\.webp/);
+      await expect(scene.locator("canvas")).toHaveAttribute("data-stars", "rendered");
+      await expect(scene.locator("img")).toHaveCount(0);
       await expect(page.locator(".login-box .brand-mark")).toHaveCount(0);
       await expect(page.locator(".login-box")).toHaveCSS("backdrop-filter", "blur(24px) saturate(1.3)");
       await page.getByRole("button", { name: "Pause galaxy rotation" }).click();
@@ -38,9 +49,7 @@ test.describe("Cosmos login", () => {
       } as typeof getContext;
     });
     await page.goto("/");
-    const fallback = page.locator(".login-backdrop");
-    await expect(fallback).toHaveAttribute("src", /andromeda[^/]*\.webp/);
-    await expect(fallback).toHaveJSProperty("naturalWidth", 1920);
+    await expect(page.locator(".login-scene")).toHaveAttribute("data-engine", "static");
     await expect(page.locator(".login-canvas")).toBeHidden();
     await expect(page.getByRole("textbox", { name: "Username" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeInViewport();

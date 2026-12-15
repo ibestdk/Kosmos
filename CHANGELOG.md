@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.17.3
+
+- Built a rotating 3D Andromeda scene for sign-in with layered spiral arms, dust lanes, a luminous core and foreground stars. Removed the photograph and kept the glass card icon-free.
+- Added a CSS fallback for devices without WebGL.
+
 ## v0.17.2
 
 - Replaced the procedural sign-in backdrop with an Andromeda photograph, displayed in the Three.js scene with subtle parallax and a static fallback.

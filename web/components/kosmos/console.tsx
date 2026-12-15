@@ -338,8 +338,5 @@ function Login({ onSignIn, query, light, onToggleTheme }: {
       {setupAvailable && <Button type="button" variant="outline" onClick={() => setSetup(true)}>Set up KOSMOS core</Button>}
       </>}
     </section>
-    <a className="login-credit" href="https://commons.wikimedia.org/wiki/File:Andromeda_Galaxy_(with_h-alpha).jpg">
-      Andromeda photograph · Adam Evans
-    </a>
   </main>;
 }

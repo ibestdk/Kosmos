@@ -1,20 +1,20 @@
-import {
-  Mesh, MeshBasicMaterial, PerspectiveCamera, PlaneGeometry, Scene, SRGBColorSpace, Texture, WebGLRenderer,
-} from "three";
+import { Group, PerspectiveCamera, Scene, WebGLRenderer } from "three";
+import { andromeda } from "./andromeda";
 
-export function createCosmos(host: HTMLDivElement, canvas: HTMLCanvasElement, image: HTMLImageElement) {
-  const renderer = new WebGLRenderer({ canvas, alpha: true, antialias: false, powerPreference: "low-power" });
+export function createCosmos(host: HTMLDivElement, canvas: HTMLCanvasElement) {
+  const renderer = new WebGLRenderer({ canvas, alpha: false, antialias: false, powerPreference: "low-power" });
+  renderer.setClearColor(0x080d1c);
   const scene = new Scene();
   const camera = new PerspectiveCamera(40, 1, 0.1, 100);
   camera.position.z = 32;
-  const aspect = image.naturalWidth / image.naturalHeight;
-  const texture = new Texture(image);
-  texture.colorSpace = SRGBColorSpace;
-  texture.needsUpdate = true;
-  const photo = new Mesh(new PlaneGeometry(aspect, 1), new MeshBasicMaterial({ map: texture }));
-  scene.add(photo);
-
   const compact = window.matchMedia("(max-width: 700px)");
+  const { disk, satellites, sky, layers } = andromeda(compact.matches);
+  const tilt = new Group();
+  tilt.rotation.order = "ZXY";
+  tilt.rotation.z = -.43;
+  tilt.rotation.x = -1.31;
+  tilt.add(disk);
+  scene.add(tilt, satellites, sky);
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
   let paused = false;
   let lost = false;
@@ -28,9 +28,11 @@ export function createCosmos(host: HTMLDivElement, canvas: HTMLCanvasElement, im
   function tick(now: number) {
     if (previous) elapsed += Math.min((now - previous) / 1000, 0.05);
     previous = now;
-    photo.rotation.z = Math.sin(elapsed * 0.14) * 0.055;
-    photo.rotation.y += (pointerX * 0.037 - photo.rotation.y) * 0.04;
-    photo.rotation.x += (pointerY * 0.029 - photo.rotation.x) * 0.04;
+    satellites.rotation.z = elapsed * .006;
+    disk.rotation.z = elapsed * .027;
+    camera.position.x += (pointerX * 1.8 - camera.position.x) * .055;
+    camera.position.y += (-pointerY * 1.4 - camera.position.y) * .055;
+    camera.lookAt(0, 0, 0);
     draw();
     frame = requestAnimationFrame(tick);
   }
@@ -53,9 +55,14 @@ export function createCosmos(host: HTMLDivElement, canvas: HTMLCanvasElement, im
     const viewHeight = 2 * Math.tan(camera.fov * Math.PI / 360) * camera.position.z;
     const viewWidth = viewHeight * camera.aspect;
     const mobile = compact.matches;
-    const cover = Math.max(viewHeight * (mobile ? 1.46 : 1.12), viewWidth / aspect * (mobile ? 1.12 : 1.43));
-    photo.scale.setScalar(cover);
-    photo.position.set(mobile ? -cover * aspect * 0.045 : -viewWidth * 0.16, mobile ? viewHeight * 0.31 : 0, 0);
+    tilt.scale.setScalar(Math.min(viewWidth * (mobile ? .048 : .033), 1.95));
+    satellites.scale.copy(tilt.scale);
+    camera.setViewOffset(width, height, width * (mobile ? .05 : .19), mobile ? height * .39 : 0, width, height);
+    sky.position.set(-viewWidth * (mobile ? .05 : .19), mobile ? viewHeight * .39 : 0, 0);
+    for (const layer of layers) {
+      layer.material.uniforms.pixels.value = canvas.height * camera.position.z / viewHeight *
+        (layer === sky ? 1 : tilt.scale.x);
+    }
     draw();
   }
 
@@ -100,9 +107,10 @@ export function createCosmos(host: HTMLDivElement, canvas: HTMLCanvasElement, im
       window.removeEventListener("pointermove", pointer);
       canvas.removeEventListener("webglcontextlost", onLost);
       canvas.removeEventListener("webglcontextrestored", onRestore);
-      photo.geometry.dispose();
-      photo.material.dispose();
-      texture.dispose();
+      for (const layer of layers) {
+        layer.geometry.dispose();
+        layer.material.dispose();
+      }
       renderer.dispose();
       renderer.forceContextLoss();
     },
