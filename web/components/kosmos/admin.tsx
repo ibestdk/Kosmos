@@ -162,6 +162,22 @@ function SystemSettings() {
   </div>;
 }
 
+function reportedClient(event: Activity) {
+  const agent = event.userAgent || "";
+  const browser = /(?:Edg|EdgA|EdgiOS)\//.test(agent) ? "Edge" :
+    /(?:OPR|OPiOS)\//.test(agent) ? "Opera" :
+    /(?:Firefox|FxiOS)\//.test(agent) ? "Firefox" :
+    /(?:Chrome|CriOS)\//.test(agent) ? "Chrome" :
+    /Safari\//.test(agent) ? "Safari" : null;
+  const platform = event.platform?.replace(/^"|"$/g, "") ||
+    (/Windows/.test(agent) ? "Windows" :
+      /Android/.test(agent) ? "Android" :
+      /iPhone|iPad|iPod/.test(agent) ? "iOS" :
+      /Macintosh/.test(agent) ? "macOS" :
+      /Linux/.test(agent) ? "Linux" : null);
+  return [browser, platform].filter(Boolean).join(" · ");
+}
+
 function Audit({ query, navigate, auth }: ViewProps & { auth: boolean }) {
   const { value, error, refresh } = useRead<Page<Activity> & { dbIpAttribution?: boolean }>(
     (auth ? "/auth-audit?" : "/audit?") + searchString(query));
@@ -176,13 +192,14 @@ function Audit({ query, navigate, auth }: ViewProps & { auth: boolean }) {
     </form>}
     {!value ? <State error={error} retry={refresh} /> : !value.items.length ? <State>No audit events match this view.</State> :
       <div className="table-wrap"><table><thead><tr><th>Time</th><th>Actor</th><th>Action</th>
-        {auth ? <><th>Method</th><th>Outcome</th><th>IP / Country</th><th>Device</th></> : <><th>Entity</th><th>Detail</th><th>IP</th></>}<th>Evidence</th></tr></thead>
+        {auth ? <><th>Method</th><th>Outcome</th><th>Observed IP / Location</th><th>Reported device</th></> : <><th>Entity</th><th>Detail</th><th>IP</th></>}<th>Evidence</th></tr></thead>
         <tbody>{value.items.map(x => <tr key={x.id}><td>{date(x.at)}</td><td>{x.actor}</td><td>{x.action}</td>
           {auth ? <><td>{x.authenticationMethod}</td><td><Pill>{x.outcome || "Unknown"}</Pill></td>
-            <td>{x.ipAddress || "Unknown"}<div className="muted">{x.country || "Unknown"}</div></td>
-            <td><span>{x.deviceName || "Unknown"}</span><div className="muted">{x.deviceSource}</div></td></> : <><td>{x.entity}</td><td>{x.detail}</td><td>{x.ipAddress}</td></>}
+            <td>{x.ipAddress || "Unknown"}<div className="muted">{[x.country, x.region, x.city].filter(Boolean).join(" / ") || "Location unavailable"}</div>
+              {x.network && <div className="muted">{x.network}{x.asn ? " · AS" + x.asn : ""}</div>}</td>
+            <td><span>{x.deviceName || "Unknown"}</span><div className="muted">{x.deviceSource}</div><div className="muted">{reportedClient(x)}</div></td></> : <><td>{x.entity}</td><td>{x.detail}</td><td>{x.ipAddress}</td></>}
           <td><details><summary>View</summary><Fields entries={[["Request ID", x.requestId], ["User agent", x.userAgent], ["Platform", x.platform],
-            ["City", x.city], ["Region", x.region], ["ASN", x.asn], ["Network", x.network], ["Role", x.role], ["Issuer", x.issuer],
+            ["City", x.city], ["Region", x.region], ["ASN", x.asn], ["ASN organization", x.network], ["Role", x.role], ["Issuer", x.issuer],
             ["Subject", x.providerSubject], ["Authentication factors", x.authenticationFactors], ["Assurance", x.assurance], ["Detail", x.detail]]} /></details></td>
         </tr>)}</tbody></table></div>}
     {value && <Paging data={value} onPage={page => navigate("settings", { ...query, tab: auth ? "auth" : "audit", page: String(page) })} />}

@@ -3,6 +3,8 @@
 ## v0.17.4
 
 - Added NOC entry points for incident investigation and post-incident review, with recorded resolutions visible in the closed-incident list.
+- Added host throughput and hardware utilization views to the NOC sidebar.
+- Improved the admin authentication audit display with reported browser and OS, observed location and network. Public IP geolocation skips private and other non-public addresses.
 - Added an incident report with matching totals and resolution times for the current page.
 
 ## v0.17.3

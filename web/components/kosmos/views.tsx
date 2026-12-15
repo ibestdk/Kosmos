@@ -139,7 +139,12 @@ export function AlertDetail({ query, navigate, revision, user }: ViewProps) {
 export function AssetList({ query, navigate, revision, title }: ViewProps) {
   const { value, error, refresh } = useRead<Page<Asset>>("/assets?" + searchString(query), revision);
   const problems = useRead<Page<Alert>>("/alerts?" + searchString({ ...query, source: "zabbix", status: "Active" }), revision);
-  return <><Heading title={title || "Network operations"} description="Host status and active infrastructure problems" />
+  const traffic = query.metricsView === "traffic";
+  const hardware = query.metricsView === "hardware";
+  return <><Heading title={title || "Network operations"} description={
+    traffic ? "Latest host-level network throughput reported by monitoring integrations." :
+      hardware ? "Latest CPU, RAM, disk utilization and active Zabbix problems." :
+        "Host status and active infrastructure problems"} />
     <Filters query={query} onApply={q => navigate("noc", q)}>
       <Field label="Host name" name="q" value={query.q} /><Field label="Site" name="site" value={query.site} />
       <Field label="Environment" name="environment" value={query.environment} /><Field label="Host group" name="group" value={query.group} />
@@ -148,11 +153,11 @@ export function AssetList({ query, navigate, revision, title }: ViewProps) {
     </Filters>
     <div className="stack">
       <Panel title="Assets">{!value ? <State error={error} retry={refresh} /> : !value.items.length ? <State>No matching assets.</State> :
-        <div className="table-wrap"><table><thead><tr><th>Host</th><th>Status</th><th>Site / environment</th><th>CPU</th><th>RAM</th><th>Disk</th><th>Network</th><th>Last seen</th></tr></thead>
+        <div className="table-wrap"><table><thead><tr><th>Host</th><th>Status</th><th>Site / environment</th>{!traffic && <><th>CPU</th><th>RAM</th><th>Disk</th></>}{!hardware && <th>Network</th>}<th>Last seen</th></tr></thead>
           <tbody>{value.items.map(a => <tr key={a.id}><td><button className="link-button" onClick={() => navigate("asset", { id: a.id })}>{a.name}</button>
             <div className="muted">{a.group}{a.demo && " · Demo"}</div></td><td><Pill>{a.status}</Pill></td>
-            <td>{a.site} / {a.environment}</td><td>{percentage(a.metrics?.cpu)}</td><td>{percentage(a.metrics?.ram)}</td>
-            <td>{percentage(a.metrics?.disk)}</td><td>{network(a.metrics?.networkBps)}</td><td>{date(a.lastSeen)}</td></tr>)}</tbody></table></div>}
+            <td>{a.site} / {a.environment}</td>{!traffic && <><td>{percentage(a.metrics?.cpu)}</td><td>{percentage(a.metrics?.ram)}</td>
+            <td>{percentage(a.metrics?.disk)}</td></>}{!hardware && <td>{network(a.metrics?.networkBps)}</td>}<td>{date(a.lastSeen)}</td></tr>)}</tbody></table></div>}
         {value && <Paging data={value} onPage={page => navigate("noc", { ...query, page: String(page) })} />}</Panel>
       <Panel title="Active Zabbix problems" action={<Button size="sm" variant="ghost" onClick={() => navigate("alerts", { source: "zabbix", status: "Active" })}>View all</Button>}>
         {problems.value ? <AlertLinks items={problems.value.items} navigate={navigate} /> : <State error={problems.error} retry={problems.refresh} />}

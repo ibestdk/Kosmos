@@ -20,6 +20,8 @@ const catalog: Record<string, Destination> = {
   "Incident Timeline": { view: "incidents" },
   "Network Overview": { view: "noc" },
   "Network Devices": { view: "noc" },
+  "Bandwidth & Traffic": { view: "noc", query: { metricsView: "traffic" } },
+  "Hardware Health": { view: "noc", query: { metricsView: "hardware" } },
   "Firewall & Gateway": { view: "firewall", access: "operate" },
   "Service Overview": { view: "operations", query: { tab: "Service health" } },
   "Website Monitoring": { view: "operations", query: { tab: "Service health" }, access: "operate" },
