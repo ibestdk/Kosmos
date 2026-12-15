@@ -199,9 +199,15 @@ await operator.request("/operations/duty", { method: "PUT", body: duty, expected
 await client.request("/operations/duty", { method: "PUT", body: duty, expected: 204 });
 assert.equal((await operator.request("/operations/duty")).length, 24);
 const incident = await operator.request("/operations/correlations", { method: "POST", body: correlation, expected: 201 });
+const major = (await operator.request("/incidents?minPriority=3")).items;
+assert(major.some(x => x.id === incident.id) && major.every(x => x.priority >= 3));
+await operator.request("/incidents?minPriority=5", { expected: 400 });
 await operator.request("/operations/correlations", { method: "POST", body: correlation, expected: 409 });
 assert((await viewer.request("/operations/correlations")).every(x => x.wazuhId !== wazuh.id));
 await eventually(async () => (await operator.request("/operations/notices")).some(x => x.incidentId === incident.id), 40_000);
+const mine = (await operator.request("/incidents?mine=true")).items;
+assert(mine.some(x => x.id === incident.id) && mine.every(x => x.owner === "operator-" + suffix));
+assert(!(await client.request("/incidents?mine=true")).items.some(x => x.id === incident.id));
 if (process.env.KOSMOS_COMPOSE_PROJECT) {
   const expire = `UPDATE "Incidents" SET "DutyDueAt" = CURRENT_TIMESTAMP - INTERVAL '1 minute' WHERE "Id" = '${incident.id}';`;
   execFileSync("docker", ["compose", "-p", process.env.KOSMOS_COMPOSE_PROJECT,

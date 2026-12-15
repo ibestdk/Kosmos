@@ -19,7 +19,7 @@ function result(event: Event) {
   return event.httpStatus != null ? "HTTP " + event.httpStatus : event.action || "—";
 }
 
-export function FirewallView({ query, navigate }: { query: Query; navigate: Navigate }) {
+export function FirewallView({ query, navigate, title = "Firewall" }: { query: Query; navigate: Navigate; title?: string }) {
   const before = query.before;
   const filters = Object.fromEntries(Object.entries(query).filter(([key]) => !["before", "beforeId", "until"].includes(key)));
   const kind = filters.kind ?? "Firewall";
@@ -42,7 +42,7 @@ export function FirewallView({ query, navigate }: { query: Query; navigate: Navi
     kind === "all" ? ["Blocked", "Passed", "Detected", "Dropped", "HAProxy"] : ["Blocked", "Passed"];
   const reset = () => apply({ kind, hours });
   return <>
-    <div className="page-heading"><div><h1>Firewall</h1><p>Explore normalized events received from OPNsense</p></div></div>
+    <div className="page-heading"><div><h1>{title}</h1><p>Explore normalized events received from OPNsense</p></div></div>
     <div className="stack">
       <Panel title="Event filters">
         {filters.rangeFrom && filters.rangeUntil && <p className="muted">

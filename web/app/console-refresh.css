@@ -86,6 +86,23 @@ html:has(.console) { scroll-padding-top: 66px; }
 .uptime-url { overflow-wrap: anywhere; }
 .uptime-charts { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,19rem),1fr)); gap: 1rem; margin-block: .9rem; }
 
+.sidebar .noc-navigation { margin-top: 1rem; flex: 1; align-content: start; scrollbar-width: thin; }
+.noc-groups { min-width: 0; }
+.noc-groups details { border-bottom: 1px solid var(--sidebar-border); padding: .18rem 0; }
+.noc-groups summary { display: grid; grid-template-columns: auto minmax(0,1fr) auto; gap: .45rem; align-items: center;
+  cursor: pointer; padding: .55rem .4rem; font-size: .8rem; font-weight: 600; }
+.noc-groups summary::-webkit-details-marker { display: none; }
+.noc-groups details[open] summary svg:last-child { transform: rotate(180deg); }
+.noc-menu-item { display: flex; align-items: baseline; justify-content: space-between; gap: .35rem;
+  color: var(--sidebar-foreground); padding: .48rem .4rem .48rem 1.55rem; border-radius: .35rem; font-size: .78rem; }
+.noc-menu-item:hover,.noc-menu-item[aria-current="page"] { background: var(--sidebar-accent); color: var(--sidebar-accent-foreground); }
+.noc-menu-item[aria-current="page"] { box-shadow: inset 2px 0 var(--sidebar-ring); }
+.noc-menu-item small { color: var(--muted-foreground); font-size: .63rem; }
+.noc-navigation .noc-expand { display: none; }
+.sidebar-collapsed .noc-navigation .noc-expand { display: inline-flex; }
+.sidebar-collapsed .noc-navigation .noc-groups { display: none; }
+.noc-wallboard:fullscreen { padding: 1.4rem; background: var(--background); color: var(--foreground); overflow: auto; }
+
 @media (max-width: 910px) {
   .sidebar-trigger { display: inline-flex; }
   .crumb > svg { display: none; }
@@ -100,6 +117,9 @@ html:has(.console) { scroll-padding-top: 66px; }
   .mobile-menu-open .sidebar-header .brand strong { font-size: 1.12rem; }
   .mobile-menu-open .sidebar .nav-link { justify-content: flex-start; }
   .mobile-menu-open .sidebar footer { justify-content: space-between; }
+  .console:not(.mobile-menu-open) .noc-navigation .noc-groups,.mobile-menu-open .noc-navigation .noc-expand { display: none; }
+  .console:not(.mobile-menu-open) .noc-navigation .noc-expand { display: inline-flex; }
+  .mobile-menu-open .noc-navigation .noc-groups { display: block; }
   .sidebar-backdrop { display: block; position: fixed; z-index: 19; inset: 0; background: #0008; }
 }
 @media (max-width: 700px) {

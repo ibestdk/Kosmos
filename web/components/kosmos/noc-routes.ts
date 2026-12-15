@@ -1,0 +1,98 @@
+import type { Query, User } from "./api";
+
+type Destination = { view: string; query?: Query; access?: "operate" | "admin" };
+const catalog: Record<string, Destination> = {
+  "Overview": { view: "overview" },
+  "NOC Dashboard": { view: "overview" },
+  "TV / Wallboard Mode": { view: "overview" },
+  "Custom Dashboard": { view: "overview" },
+  "Active Alerts": { view: "alerts", query: { status: "Active" } },
+  "Event History": { view: "alerts" },
+  "Alert Correlation": { view: "operations", query: { tab: "Triage" } },
+  "Suppressed Alerts": { view: "alerts", query: { team: "Suppressed" } },
+  "Alert Rules": { view: "settings", query: { tab: "network-rules" }, access: "admin" },
+  "All Incidents": { view: "incidents" },
+  "My Incidents": { view: "incidents", query: { mine: "true" } },
+  "Major Incidents": { view: "incidents", query: { minPriority: "3" } },
+  "Incident Timeline": { view: "incidents" },
+  "Network Overview": { view: "noc" },
+  "Network Devices": { view: "noc" },
+  "Firewall & Gateway": { view: "firewall", access: "operate" },
+  "Service Overview": { view: "operations", query: { tab: "Service health" } },
+  "Website Monitoring": { view: "operations", query: { tab: "Service health" }, access: "operate" },
+  "API Monitoring": { view: "operations", query: { tab: "Service health" }, access: "operate" },
+  "SSL Certificates": { view: "operations", query: { tab: "Service health" }, access: "operate" },
+  "Load Balancers": { view: "firewall", query: { kind: "HAProxy" }, access: "operate" },
+  "Restore Verification": { view: "operations", query: { tab: "Pipeline health" }, access: "operate" },
+  "Log Explorer": { view: "firewall", query: { kind: "all" }, access: "operate" },
+  "Network Logs": { view: "firewall", access: "operate" },
+  "Asset Inventory": { view: "noc" },
+  "Sites & Locations": { view: "sites", access: "admin" },
+  "Operation Records": { view: "settings", query: { tab: "audit" }, access: "admin" },
+  "AI Overview": { view: "settings", query: { tab: "openrouter" }, access: "admin" },
+  "Availability & Uptime": { view: "operations", query: { tab: "Service health" } },
+  "SLA / SLO": { view: "operations", query: { tab: "Service health" } },
+  "Runbooks": { view: "runbooks" },
+  "Contacts & Escalation": { view: "operations", query: { tab: "On call" } },
+  "Data Sources": { view: "integrations", access: "admin" },
+  "Notification Channels": { view: "settings", query: { tab: "notifications" }, access: "admin" },
+  "Integration Health": { view: "operations", query: { tab: "Pipeline health" }, access: "operate" },
+  "Users & Teams": { view: "settings", query: { tab: "users" }, access: "admin" },
+  "Roles & Permissions": { view: "settings", query: { tab: "users" }, access: "admin" },
+  "On-Call Schedule": { view: "operations", query: { tab: "On call" } },
+  "Escalation Policies": { view: "operations", query: { tab: "On call" } },
+  "Audit Logs": { view: "settings", query: { tab: "audit" }, access: "admin" },
+  "System Health": { view: "operations", query: { tab: "Pipeline health" }, access: "operate" },
+  "System Settings": { view: "settings", query: { tab: "system" }, access: "admin" },
+};
+
+const structure = [
+  ["Dashboard", "Overview", "NOC Dashboard", "TV / Wallboard Mode", "Custom Dashboard"],
+  ["Events & Alerts", "Active Alerts", "Event History", "Alert Correlation", "Suppressed Alerts", "Alert Rules"],
+  ["Incident Management", "All Incidents", "My Incidents", "Major Incidents", "Incident Timeline", "Root Cause Analysis", "Post-Incident Review"],
+  ["Network", "Network Overview", "Network Topology", "Network Devices", "Interfaces & Ports", "Bandwidth & Traffic", "Latency & Packet Loss", "WAN & ISP", "Firewall & Gateway", "VPN Monitoring", "VLAN & IPAM"],
+  ["Infrastructure", "Physical Servers", "Hardware Health", "Virtualization", "Virtual Machines", "Operating Systems", "Storage & Ceph", "Power & Environment"],
+  ["Containers", "Cluster Overview", "Nodes", "Namespaces", "Workloads & Pods", "Ingress & Services", "Persistent Volumes"],
+  ["Services", "Service Overview", "Website Monitoring", "API Monitoring", "Database Monitoring", "DNS Monitoring", "SSL Certificates", "Load Balancers", "Service Dependency Map"],
+  ["Backup & Recovery", "Backup Overview", "Backup Jobs", "Backup History", "Replication Status", "Restore Verification", "Disaster Recovery"],
+  ["Logs", "Log Explorer", "System Logs", "Network Logs", "Application Logs", "Saved Queries"],
+  ["Asset Management", "Asset Inventory", "Sites & Locations", "Rack Management", "Warranty & Lifecycle", "Software Licenses"],
+  ["Operations", "Maintenance Calendar", "Change Management", "Scheduled Tasks", "Daily Checklist", "Shift Handover", "Operation Records"],
+  ["Automation", "Workflows", "Execution History", "Auto Remediation", "Approval Requests"],
+  ["AI Assistant", "AI Overview", "Alert Analysis", "Incident Summary", "Root Cause Suggestions", "Anomaly Detection", "Capacity Prediction"],
+  ["Reports & Analytics", "Availability & Uptime", "SLA / SLO", "Incident Reports", "Performance Reports", "Capacity Planning", "Scheduled Reports"],
+  ["Knowledge Base", "Runbooks", "SOP", "Troubleshooting Guides", "Known Issues", "Contacts & Escalation"],
+  ["Integrations", "Data Sources", "API Management", "Webhooks", "Notification Channels", "Integration Health"],
+  ["Administration", "Users & Teams", "Roles & Permissions", "On-Call Schedule", "Escalation Policies", "Audit Logs", "System Health", "System Settings"],
+] as const;
+
+const slug = (label: string) => label.toLowerCase().replaceAll("&", "and").replace(/[^a-z0-9]+/g, "-").replace(/-$/, "");
+export type NocPage = { title: string; path: string; destination?: Destination };
+export const nocGroups = structure.map(([title, ...items]) => ({
+  title, pages: items.map((item): NocPage => ({
+    title: item, path: item === "Overview" ? "/noc" : "/noc/" + slug(title) + "/" + slug(item), destination: catalog[item],
+  })),
+}));
+export const nocPages = nocGroups.flatMap(group => group.pages);
+export const nocHome = nocPages[0];
+export const nocDevices = nocPages.find(page => page.title === "Network Devices")!;
+export const canOpenNoc = (page: NocPage, role: User["role"]) =>
+  page.destination?.access === "admin" ? role === "Admin" : page.destination?.access !== "operate" || role !== "Viewer";
+
+export const nocDetail: Record<string, string> = { alert: "alerts", incident: "incidents", asset: "noc" };
+
+export function nocTarget(current: NocPage, view: string, query: Query) {
+  const matches = (page: NocPage) => {
+    const dest = page.destination;
+    return dest?.view === view && Object.entries(dest.query ?? {}).every(([key, value]) => query[key] == null || query[key] === value)
+      && (query.tab == null || query.tab === dest.query?.tab);
+  };
+  if (matches(current) || nocDetail[view] === current.destination?.view && view in nocDetail) return current;
+  if (view === "asset") return nocDevices;
+  if (view === "alert") return nocPages.find(page => page.title === "Event History");
+  if (view === "incident") return nocPages.find(page => page.title === "All Incidents");
+  if (view === "noc") return nocDevices;
+  const exact = nocPages.find(page => matches(page) &&
+    Object.entries(query).some(([key, value]) => value && page.destination?.query?.[key] === value));
+  return exact ?? nocPages.find(page => matches(page) && (view === "operations" || !page.destination?.query));
+}
