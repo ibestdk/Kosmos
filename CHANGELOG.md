@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.17.2
+
+- Replaced the procedural sign-in backdrop with an Andromeda photograph, displayed in the Three.js scene with subtle parallax and a static fallback.
+- Removed the icons from the sign-in card.
+
 ## v0.17.1
 
 - Redesigned sign-in with a Three.js galaxy, a frosted glass card, and layouts for desktop and mobile.

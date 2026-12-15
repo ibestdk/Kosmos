@@ -47,8 +47,8 @@ function readView(): Route {
     query: { ...query, ...target?.query } };
 }
 
-function Brand() {
-  return <div className="brand"><span className="brand-mark" aria-hidden="true"><i /></span><strong>KOSMOS <span>core</span></strong></div>;
+function Brand({ icon = true }: { icon?: boolean }) {
+  return <div className="brand">{icon && <span className="brand-mark" aria-hidden="true"><i /></span>}<strong>KOSMOS <span>core</span></strong></div>;
 }
 
 function AppearanceToggle({ light, onToggle }: { light: boolean; onToggle: () => void }) {
@@ -325,7 +325,7 @@ function Login({ onSignIn, query, light, onToggleTheme }: {
       <AppearanceToggle light={light} onToggle={onToggleTheme} />
     </div>
     <section className="login-box">
-      <Brand />{setup ? <BootstrapForm onCancel={() => setSetup(false)} onDone={() => { setSetup(false); setSetupAvailable(false); }} /> : <>
+      <Brand icon={false} />{setup ? <BootstrapForm onCancel={() => setSetup(false)} onDone={() => { setSetup(false); setSetupAvailable(false); }} /> : <>
       <h1>Sign in</h1><p>Security and network operations</p>
       {(error || query.auth) && <State error={error || (query.auth === "denied" ? "Your Authentik account has no assigned KOSMOS core role." : "Authentik sign-in could not complete.")} />}
       {options.local && <form onSubmit={submit}>
@@ -334,9 +334,12 @@ function Login({ onSignIn, query, light, onToggleTheme }: {
         <label className="field"><span>Device name <small>Optional</small></span><Input name="device" maxLength={128} placeholder="e.g. SOC workstation" /></label>
         <Button type="submit" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</Button>
       </form>}
-      {options.authentik && <Button className="sso" variant="outline" render={<a href="/api/v1/auth/authentik" /> } nativeButton={false}><Shield />Continue with Authentik</Button>}
+      {options.authentik && <Button className="sso" variant="outline" render={<a href="/api/v1/auth/authentik" /> } nativeButton={false}>Continue with Authentik</Button>}
       {setupAvailable && <Button type="button" variant="outline" onClick={() => setSetup(true)}>Set up KOSMOS core</Button>}
       </>}
     </section>
+    <a className="login-credit" href="https://commons.wikimedia.org/wiki/File:Andromeda_Galaxy_(with_h-alpha).jpg">
+      Andromeda photograph · Adam Evans
+    </a>
   </main>;
 }

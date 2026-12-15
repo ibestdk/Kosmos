@@ -1,98 +1,36 @@
 import {
-  AdditiveBlending, BufferGeometry, CanvasTexture, Color, Float32BufferAttribute, Group, PerspectiveCamera,
-  Points, PointsMaterial, Scene, Sprite, SpriteMaterial, WebGLRenderer,
+  Mesh, MeshBasicMaterial, PerspectiveCamera, PlaneGeometry, Scene, SRGBColorSpace, Texture, WebGLRenderer,
 } from "three";
 
-function particles(count: number, galaxy: boolean) {
-  const positions = new Float32Array(count * 3);
-  const colors = new Float32Array(count * 3);
-  const center = new Color("#ffd7a3");
-  const edges = ["#647bff", "#b18afa", "#57c7f7"].map(tone => new Color(tone));
-  const color = new Color();
-
-  for (let i = 0; i < count; i++) {
-    const k = i * 3;
-    const radius = Math.pow(Math.random(), 1.7) * 10.5;
-    const arm = i % 4;
-    const angle = (arm / 4) * Math.PI * 2 + radius * 0.51 + (Math.random() - 0.5) * (0.6 + radius * 0.045);
-    if (galaxy) {
-      positions[k] = Math.cos(angle) * radius + (Math.random() - 0.5) * 0.48;
-      positions[k + 1] = Math.sin(angle) * radius + (Math.random() - 0.5) * 0.48;
-      positions[k + 2] = (Math.random() - 0.5) * (0.48 + 0.9 * Math.exp(-radius * 0.65));
-      color.copy(center).lerp(edges[arm % edges.length], Math.min(1, radius / 5.6));
-      color.multiplyScalar(0.62 + Math.random() * 0.38);
-    } else {
-      positions[k] = (Math.random() - 0.5) * 106;
-      positions[k + 1] = (Math.random() - 0.5) * 68;
-      positions[k + 2] = -4 - Math.random() * 48;
-      color.copy(edges[i % edges.length]).lerp(center, Math.random());
-      color.multiplyScalar(0.35 + Math.random() * 0.65);
-    }
-    color.toArray(colors, k);
-  }
-
-  return new BufferGeometry()
-    .setAttribute("position", new Float32BufferAttribute(positions, 3))
-    .setAttribute("color", new Float32BufferAttribute(colors, 3));
-}
-
-function glowTexture() {
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = 64;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("Canvas textures are unavailable");
-  const gradient = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
-  gradient.addColorStop(0, "#fff");
-  gradient.addColorStop(0.16, "#fffd");
-  gradient.addColorStop(0.46, "#fff4");
-  gradient.addColorStop(1, "#fff0");
-  ctx.fillStyle = gradient;
-  ctx.fillRect(0, 0, 64, 64);
-  return new CanvasTexture(canvas);
-}
-
-export function createCosmos(host: HTMLDivElement, canvas: HTMLCanvasElement) {
-  const texture = glowTexture();
-  let renderer: WebGLRenderer;
-  try {
-    renderer = new WebGLRenderer({ canvas, alpha: true, antialias: false, powerPreference: "low-power" });
-  } catch (error) {
-    texture.dispose();
-    throw error;
-  }
+export function createCosmos(host: HTMLDivElement, canvas: HTMLCanvasElement, image: HTMLImageElement) {
+  const renderer = new WebGLRenderer({ canvas, alpha: true, antialias: false, powerPreference: "low-power" });
   const scene = new Scene();
-  const camera = new PerspectiveCamera(42, 1, 0.1, 100);
-  camera.position.z = 31;
+  const camera = new PerspectiveCamera(40, 1, 0.1, 100);
+  camera.position.z = 32;
+  const aspect = image.naturalWidth / image.naturalHeight;
+  const texture = new Texture(image);
+  texture.colorSpace = SRGBColorSpace;
+  texture.needsUpdate = true;
+  const photo = new Mesh(new PlaneGeometry(aspect, 1), new MeshBasicMaterial({ map: texture }));
+  scene.add(photo);
+
   const compact = window.matchMedia("(max-width: 700px)");
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
-  const disk = new Group();
-  disk.rotation.set(-0.77, -0.24, -0.28);
-  const stars = new Points(particles(compact.matches ? 420 : 850, false), new PointsMaterial({
-    size: 0.13, map: texture, transparent: true, depthWrite: false, vertexColors: true, opacity: 0.85,
-  }));
-  const galaxy = new Points(particles(compact.matches ? 4300 : 10000, true), new PointsMaterial({
-    size: 0.125, map: texture, transparent: true, depthWrite: false, vertexColors: true, blending: AdditiveBlending,
-  }));
-  const halo = new Sprite(new SpriteMaterial({
-    color: "#ffb581", map: texture, transparent: true, opacity: 0.59, depthWrite: false, blending: AdditiveBlending,
-  }));
-  halo.scale.set(6.9, 5.5, 1);
-  disk.add(galaxy, halo);
-  scene.add(stars, disk);
-
   let paused = false;
   let lost = false;
   let frame = 0;
   let previous = 0;
+  let elapsed = 0;
   let pointerX = 0;
   let pointerY = 0;
   const draw = () => renderer.render(scene, camera);
+
   function tick(now: number) {
-    const seconds = previous ? Math.min((now - previous) / 1000, 0.05) : 0;
+    if (previous) elapsed += Math.min((now - previous) / 1000, 0.05);
     previous = now;
-    galaxy.rotation.z += seconds * 0.037;
-    disk.rotation.y += (pointerX * 0.11 - 0.24 - disk.rotation.y) * 0.035;
-    disk.rotation.x += (pointerY * 0.085 - 0.77 - disk.rotation.x) * 0.035;
+    photo.rotation.z = Math.sin(elapsed * 0.14) * 0.055;
+    photo.rotation.y += (pointerX * 0.037 - photo.rotation.y) * 0.04;
+    photo.rotation.x += (pointerY * 0.029 - photo.rotation.x) * 0.04;
     draw();
     frame = requestAnimationFrame(tick);
   }
@@ -112,9 +50,12 @@ export function createCosmos(host: HTMLDivElement, canvas: HTMLCanvasElement) {
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
-    const halfHeight = Math.tan(camera.fov * Math.PI / 360) * camera.position.z;
-    disk.position.set(compact.matches ? 0 : -halfHeight * camera.aspect * 0.37, compact.matches ? halfHeight * 0.78 : 0.05, 0);
-    disk.scale.setScalar(compact.matches ? Math.min(0.66, camera.aspect * 1.05) : Math.min(1, camera.aspect * 0.72));
+    const viewHeight = 2 * Math.tan(camera.fov * Math.PI / 360) * camera.position.z;
+    const viewWidth = viewHeight * camera.aspect;
+    const mobile = compact.matches;
+    const cover = Math.max(viewHeight * (mobile ? 1.46 : 1.12), viewWidth / aspect * (mobile ? 1.12 : 1.43));
+    photo.scale.setScalar(cover);
+    photo.position.set(mobile ? -cover * aspect * 0.045 : -viewWidth * 0.16, mobile ? viewHeight * 0.31 : 0, 0);
     draw();
   }
 
@@ -159,11 +100,8 @@ export function createCosmos(host: HTMLDivElement, canvas: HTMLCanvasElement) {
       window.removeEventListener("pointermove", pointer);
       canvas.removeEventListener("webglcontextlost", onLost);
       canvas.removeEventListener("webglcontextrestored", onRestore);
-      stars.geometry.dispose();
-      stars.material.dispose();
-      galaxy.geometry.dispose();
-      galaxy.material.dispose();
-      halo.material.dispose();
+      photo.geometry.dispose();
+      photo.material.dispose();
       texture.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
