@@ -118,6 +118,9 @@ namespace Kosmos.Api.Migrations
                     b.Property<string>("VpnPeerIp")
                         .HasColumnType("text");
 
+                    b.Property<string>("VpnType")
+                        .HasColumnType("text");
+
                     b.Property<string>("VpnUsername")
                         .HasColumnType("text");
 

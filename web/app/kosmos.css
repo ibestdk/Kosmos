@@ -339,3 +339,8 @@ summary { cursor:pointer; color:var(--teal); }
 .ops-choices label { display:flex; gap:.5rem; align-items:start; overflow-wrap:anywhere; }
 .rule-preview { display:grid; gap:.55rem; margin-top:1rem; }
 .ops-choices input { accent-color:var(--primary); margin-top:.2rem; }
+
+.section-tabs { display:flex; gap:.25rem; align-items:end; overflow-x:auto; margin-bottom:1rem; border-bottom:1px solid var(--border); padding-inline:.35rem; }
+.section-tabs button { flex:none; padding:.6rem .85rem; border:1px solid transparent; border-radius:.4rem .4rem 0 0; color:var(--muted-foreground); }
+.section-tabs button:hover { color:var(--foreground); background:var(--accent); }
+.section-tabs button[aria-current="page"] { color:var(--foreground); background:var(--card); border-color:var(--border); border-bottom:2px solid currentColor; }

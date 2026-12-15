@@ -13,6 +13,26 @@ type Account = { id: string; userName: string; roles: string[] };
 type Site = { name: string; environment: string };
 type Setting = { key: string; value: string };
 
+type OpenVpnStatus = { state: string; sessions: number; usableSessions: number; checkedAt: string };
+
+function IntegrationStatus({ sources }: { sources: Integration[] | undefined }) {
+  const vpn = useRead<OpenVpnStatus>("/integrations/openvpn-status");
+  const syslog = useRead<{ enabled: boolean; lastReceived?: string }>("/integrations/syslog-status");
+  return <Panel title="Connection status" action={<Button size="sm" variant="outline" onClick={() => { vpn.refresh(); syslog.refresh(); }}>Refresh status</Button>}>
+    <div className="table-wrap"><table><thead><tr><th>Connection</th><th>Status</th><th>Evidence</th></tr></thead><tbody>
+      <tr><td>OPNsense OpenVPN</td><td><Pill>{vpn.value?.state || (vpn.error ? "Check failed" : "Checking")}</Pill></td>
+        <td>{vpn.value?.state === "Connected" ? `${vpn.value.sessions} active client sessions · ${vpn.value.usableSessions} with a usable start time` : vpn.error}
+          {vpn.value && <div className="muted">Checked {date(vpn.value.checkedAt)}</div>}</td></tr>
+      <tr><td>OPNsense Syslog</td><td><Pill>{syslog.error ? "Check failed" : !syslog.value ? "Checking" :
+        !syslog.value.enabled ? "Disabled" : syslog.value.lastReceived ? "Data received" : "Awaiting data"}</Pill></td>
+        <td>{syslog.value?.lastReceived ? "Last received " + date(syslog.value.lastReceived) : syslog.error}</td></tr>
+      {sources?.map(source => <tr key={source.id}><td>{source.name}<div className="muted">{source.source} / {source.instance}{source.demo && " · Demo"}</div></td>
+        <td><Pill>{!source.keyActive ? "Key revoked" : source.failures ? "Processing failures" : source.lastReceived ? "Data received" : "Awaiting data"}</Pill></td>
+        <td>{source.lastReceived ? "Last received " + date(source.lastReceived) : "No ingestion recorded"}</td></tr>)}
+    </tbody></table></div>
+  </Panel>;
+}
+
 export function Integrations({ query, navigate, revision, title }: ViewProps) {
   const data = useRead<Integration[]>("/integrations", revision);
   const sites = useRead<Site[]>("/sites");
@@ -31,7 +51,11 @@ export function Integrations({ query, navigate, revision, title }: ViewProps) {
     } catch (e) { setError(e instanceof Error ? e.message : "Credential action failed."); }
   }
   return <><div className="page-heading"><div><h1>{title || "Integrations"}</h1><p>Manage source scopes, ingestion keys and delivery health</p></div></div>
-    <div className="stack">
+    <nav className="section-tabs" aria-label="Integrations sections">
+      <button aria-current={query.tab !== "status" ? "page" : undefined} onClick={() => navigate("integrations")}>Sources</button>
+      <button aria-current={query.tab === "status" ? "page" : undefined} onClick={() => navigate("integrations", { tab: "status" })}>Connection status</button>
+    </nav>
+    {query.tab === "status" ? <IntegrationStatus sources={data.value} /> : <div className="stack">
       {secret && <Panel title="Ingestion key" action={<Button size="sm" variant="ghost" onClick={() => setSecret(undefined)}>Dismiss</Button>}>
         <p>Copy this key to your n8n credential. Kosmos displays it once.</p><pre>{secret.key}</pre>
         <Button variant="outline" size="sm" onClick={async () => {
@@ -76,7 +100,7 @@ export function Integrations({ query, navigate, revision, title }: ViewProps) {
         <pre>{`curl -X POST "${typeof window === "undefined" ? "http://localhost:8080" : window.location.origin}/api/v1/ingest/zabbix" \\\n  -H "Content-Type: application/json" \\\n  -H "X-Ingestion-Key: YOUR_KEY" \\\n  --data-binary @examples/zabbix-problem.json`}</pre>
         <p className="muted">Set sourceInstance in the sample to the integration’s source instance.</p>
       </Panel>
-    </div></>;
+    </div>}</>;
 }
 
 const settingLabels = [
@@ -92,10 +116,10 @@ export function SettingsView(props: ViewProps) {
   const tab = query.tab || "system";
   return <><div className="page-heading"><div><h1>{title || "Settings"}</h1>
     {!title && <p>Access, operations policy and audit evidence</p>}</div></div>
-    {!title && <div className="actions" aria-label="Settings sections">
+    {!title && <nav className="section-tabs" aria-label="Settings sections">
       {[["system", "System"], ["openrouter", "OpenRouter"], ["notifications", "Notifications"], ["network-rules", "Network rules"], ["setup", "Setup"], ["users", "Users"], ["auth", "Login audit"], ["audit", "Activity audit"]].map(([key, label]) =>
-        <Button key={key} size="sm" variant={tab === key ? "default" : "outline"} onClick={() => navigate("settings", { tab: key })}>{label}</Button>)}
-    </div>}
+        <button key={key} aria-current={tab === key ? "page" : undefined} onClick={() => navigate("settings", { tab: key })}>{label}</button>)}
+    </nav>}
     {tab === "auth" || tab === "audit" ? <Audit key={tab} {...props} auth={tab === "auth"} /> :
       tab === "users" ? <Users {...props} /> : tab === "openrouter" ? <OpenRouterSettings /> :
       tab === "notifications" ? <NotificationSettings revision={props.revision} /> : tab === "network-rules" ? <NetworkRuleSettings navigate={navigate} /> :
@@ -178,6 +202,16 @@ function reportedClient(event: Activity) {
   return [browser, platform].filter(Boolean).join(" · ");
 }
 
+const countryNames = new Intl.DisplayNames(["en"], { type: "region", fallback: "none" });
+
+function AuditCountry({ code }: { code?: string }) {
+  const iso = code?.toUpperCase();
+  const name = iso && /^[A-Z]{2}$/.test(iso) ? countryNames.of(iso) : undefined;
+  if (!iso || !name) return <span>Location unavailable</span>;
+  const flag = String.fromCodePoint(...Array.from(iso, letter => 0x1f1e6 + letter.charCodeAt(0) - 65));
+  return <><span aria-hidden="true">{flag}</span> {name}</>;
+}
+
 function Audit({ query, navigate, auth }: ViewProps & { auth: boolean }) {
   const { value, error, refresh } = useRead<Page<Activity> & { dbIpAttribution?: boolean }>(
     (auth ? "/auth-audit?" : "/audit?") + searchString(query));
@@ -195,11 +229,14 @@ function Audit({ query, navigate, auth }: ViewProps & { auth: boolean }) {
         {auth ? <><th>Method</th><th>Outcome</th><th>Observed IP / Location</th><th>Reported device</th></> : <><th>Entity</th><th>Detail</th><th>IP</th></>}<th>Evidence</th></tr></thead>
         <tbody>{value.items.map(x => <tr key={x.id}><td>{date(x.at)}</td><td>{x.actor}</td><td>{x.action}</td>
           {auth ? <><td>{x.authenticationMethod}</td><td><Pill>{x.outcome || "Unknown"}</Pill></td>
-            <td>{x.ipAddress || "Unknown"}{x.vpnPeerIp && <div className="muted">VPN peer: {x.vpnPeerIp}</div>}<div className="muted">{[x.country, x.region, x.city].filter(Boolean).join(" / ") || "Location unavailable"}</div>
+            <td><div>{[x.ipAddress || "Unknown", x.vpnPeerIp].filter(Boolean).join(" | ")}</div>
+              <div className="muted"><AuditCountry code={x.country} /></div>
+              {(x.vpnType || x.vpnCommonName || x.vpnUsername) && <div className="muted">
+                {[x.vpnType || "OpenVPN", x.vpnCommonName || x.vpnUsername].filter(Boolean).join(" · ")}</div>}
               {x.network && <div className="muted">{x.network}{x.asn ? " · AS" + x.asn : ""}</div>}</td>
             <td><span>{x.deviceName || "Unknown"}</span><div className="muted">{x.deviceSource}</div><div className="muted">{reportedClient(x)}</div></td></> : <><td>{x.entity}</td><td>{x.detail}</td><td>{x.ipAddress}</td></>}
           <td><details><summary>View</summary><Fields entries={[["Request ID", x.requestId], ["User agent", x.userAgent], ["Platform", x.platform],
-            ["VPN username", x.vpnUsername], ["VPN certificate CN", x.vpnCommonName], ["VPN instance", x.vpnInstance],
+            ["VPN type", x.vpnType || (x.vpnCommonName || x.vpnUsername || x.vpnPeerIp ? "OpenVPN" : undefined)], ["VPN username", x.vpnUsername], ["VPN certificate CN", x.vpnCommonName], ["VPN instance", x.vpnInstance],
             ["VPN peer IP", x.vpnPeerIp], ["City", x.city], ["Region", x.region], ["ASN", x.asn], ["ASN organization", x.network], ["Role", x.role], ["Issuer", x.issuer],
             ["Subject", x.providerSubject], ["Authentication factors", x.authenticationFactors], ["Assurance", x.assurance], ["Detail", x.detail]]} /></details></td>
         </tr>)}</tbody></table></div>}

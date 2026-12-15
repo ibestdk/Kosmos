@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.17.6
+
+- Display tunnel and peer addresses together, with country flag, VPN type and certificate Common Name in login audit. Recognize OpenVPN transport prefixes on peer addresses.
+- Add an administrator connection status page and restyle Settings tabs.
+
 ## v0.17.5
 
 - Added optional OPNsense OpenVPN attribution for successful logins using a unique active tunnel session. Saved VPN identity and peer IP in the administrator authentication audit.
