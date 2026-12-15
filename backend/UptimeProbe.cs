@@ -144,7 +144,7 @@ internal sealed class UptimeProbe(IConfiguration config)
             (b[0] & 0xfe) == 0xfc && ip.ScopeId == 0;
     }
 
-    private static bool IsPublic(IPAddress address)
+    internal static bool IsPublic(IPAddress address)
     {
         var ip = Normalize(address);
         if (IsPrivate(ip)) return false;

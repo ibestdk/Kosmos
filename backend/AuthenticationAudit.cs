@@ -51,7 +51,7 @@ public sealed class GeoIp : IDisposable
 
     public void Populate(Activity entry, IPAddress? ip)
     {
-        if (ip is null) return;
+        if (ip is null || !UptimeProbe.IsPublic(ip)) return;
         if (ip.IsIPv4MappedToIPv6) ip = ip.MapToIPv4();
         try
         {
