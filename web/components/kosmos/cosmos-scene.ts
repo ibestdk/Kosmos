@@ -20,7 +20,7 @@ function particles(count: number, galaxy: boolean) {
       positions[k + 1] = Math.sin(angle) * radius + (Math.random() - 0.5) * 0.48;
       positions[k + 2] = (Math.random() - 0.5) * (0.48 + 0.9 * Math.exp(-radius * 0.65));
       color.copy(center).lerp(edges[arm % edges.length], Math.min(1, radius / 5.6));
-      color.multiplyScalar(0.4 + Math.random() * 0.6);
+      color.multiplyScalar(0.62 + Math.random() * 0.38);
     } else {
       positions[k] = (Math.random() - 0.5) * 106;
       positions[k + 1] = (Math.random() - 0.5) * 68;
@@ -68,10 +68,10 @@ export function createCosmos(host: HTMLDivElement, canvas: HTMLCanvasElement) {
   const disk = new Group();
   disk.rotation.set(-0.77, -0.24, -0.28);
   const stars = new Points(particles(compact.matches ? 420 : 850, false), new PointsMaterial({
-    size: 0.11, map: texture, transparent: true, depthWrite: false, vertexColors: true, opacity: 0.85,
+    size: 0.13, map: texture, transparent: true, depthWrite: false, vertexColors: true, opacity: 0.85,
   }));
   const galaxy = new Points(particles(compact.matches ? 4300 : 10000, true), new PointsMaterial({
-    size: 0.092, map: texture, transparent: true, depthWrite: false, vertexColors: true, blending: AdditiveBlending,
+    size: 0.125, map: texture, transparent: true, depthWrite: false, vertexColors: true, blending: AdditiveBlending,
   }));
   const halo = new Sprite(new SpriteMaterial({
     color: "#ffb581", map: texture, transparent: true, opacity: 0.59, depthWrite: false, blending: AdditiveBlending,
@@ -113,7 +113,7 @@ export function createCosmos(host: HTMLDivElement, canvas: HTMLCanvasElement) {
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
     const halfHeight = Math.tan(camera.fov * Math.PI / 360) * camera.position.z;
-    disk.position.set(compact.matches ? 0 : -halfHeight * camera.aspect * 0.37, compact.matches ? halfHeight * 0.64 : 0.05, 0);
+    disk.position.set(compact.matches ? 0 : -halfHeight * camera.aspect * 0.37, compact.matches ? halfHeight * 0.78 : 0.05, 0);
     disk.scale.setScalar(compact.matches ? Math.min(0.66, camera.aspect * 1.05) : Math.min(1, camera.aspect * 0.72));
     draw();
   }
