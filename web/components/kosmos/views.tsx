@@ -183,19 +183,35 @@ export function AssetDetail({ query, navigate, revision, user }: ViewProps) {
 
 export function Incidents({ query, navigate, revision, title }: ViewProps) {
   const { value, error, refresh } = useRead<Page<Incident>>("/incidents?" + searchString(query), revision);
-  const description = title === "Incident Timeline" ? "Select an incident to view its activity and evidence." :
+  const report = title === "Incident Reports";
+  const review = title === "Post-Incident Review";
+  const analysis = title === "Root Cause Analysis";
+  const completed = value?.items.filter(item => item.closedAt) ?? [];
+  const averageHours = completed.length ? completed.reduce((hours, item) =>
+    hours + (Date.parse(item.closedAt!) - Date.parse(item.openedAt)) / 3_600_000, 0) / completed.length : null;
+  const description = analysis ? "Open an incident to inspect linked evidence, affected services and AI analysis." :
+    review ? "Review closed incidents and their recorded resolutions." :
+    report ? "Review incident counts and time to resolution for the current selection." :
+    title === "Incident Timeline" ? "Select an incident to view its activity and evidence." :
     query.minPriority === "3" ? "High and critical incidents" : "Track investigation, ownership, and resolution";
   return <><Heading title={title || "Incidents"} description={description}>
       <Button variant="outline" onClick={() => navigate("operations", { tab: "Triage" })}>Open triage</Button>
     </Heading>
     <Filters query={query} onApply={q => navigate("incidents", q)}><Field label="Search" name="q" value={query.q} />
       <Choice label="Status" name="status" options={incidentStates} value={query.status} optional="All statuses" /></Filters>
-    <Panel title="Incident queue">
+    {report && value && <Panel title="Incident summary">
+      <Fields entries={[
+        ["Matching incidents", String(value.total)],
+        ["Resolved or closed on this page", String(completed.length)],
+        ["Mean time to resolution on this page", averageHours === null ? "No completed incidents" : averageHours.toFixed(1) + " hours"],
+      ]} />
+    </Panel>}
+    <Panel title={review ? "Incident reviews" : analysis ? "Incidents to investigate" : "Incident queue"}>
       {!value ? <State error={error} retry={refresh} /> : !value.items.length ? <State>No incidents match this view. Select alerts to create an incident.</State> :
-        <div className="table-wrap"><table><thead><tr><th>Incident</th><th>Priority</th><th>Status</th><th>Owner</th><th>Opened</th><th>Closed</th></tr></thead>
+        <div className="table-wrap"><table><thead><tr><th>Incident</th><th>Priority</th><th>Status</th><th>Owner</th><th>Opened</th><th>Closed</th>{review && <th>Resolution</th>}</tr></thead>
           <tbody>{value.items.map(x => <tr key={x.id}><td><button className="link-button" onClick={() => navigate("incident", { id: x.id })}>{x.title}</button>
             {x.demo && <div className="muted">Demo</div>}</td><td><Pill>{levels[x.priority]}</Pill></td><td><Pill>{x.status}</Pill></td>
-            <td>{x.owner || "Unassigned"}</td><td>{date(x.openedAt)}</td><td>{date(x.closedAt)}</td></tr>)}</tbody></table></div>}
+            <td>{x.owner || "Unassigned"}</td><td>{date(x.openedAt)}</td><td>{date(x.closedAt)}</td>{review && <td>{x.resolution || "No resolution recorded"}</td>}</tr>)}</tbody></table></div>}
       {value && <Paging data={value} onPage={page => navigate("incidents", { ...query, page: String(page) })} />}
     </Panel></>;
 }
