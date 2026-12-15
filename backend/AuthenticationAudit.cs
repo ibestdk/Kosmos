@@ -117,7 +117,9 @@ public static class AuthAudit
         entry.Assurance = Limit(assurance, 128);
         entry.AuthenticationFactors = Limit(methods, 128);
         entry.Role = role;
-        c.RequestServices.GetRequiredService<GeoIp>().Populate(entry, c.Connection.RemoteIpAddress);
+        var geo = c.RequestServices.GetRequiredService<GeoIp>();
+        geo.Populate(entry, c.Connection.RemoteIpAddress);
+        await c.RequestServices.GetRequiredService<OpenVpnAudit>().Enrich(entry, c.Connection.RemoteIpAddress, geo);
         db.Activities.Add(entry);
         await db.SaveChangesAsync(CancellationToken.None);
         var log = c.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("Kosmos.AuthenticationAudit");
