@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 import "react-grid-layout/css/styles.css";
 import "react-resizable/css/styles.css";
+import "flag-icons/css/flag-icons.min.css";
 import "./kosmos.css";
 import "./dashboard.css";
 import "./console-refresh.css";

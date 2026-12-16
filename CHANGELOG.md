@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.17.8
+
+- Render Login Audit country flags from bundled SVG assets on Windows and other platforms.
+
 ## v0.17.7
 
 - Accept explicitly configured HTTP origins for OPNsense OpenVPN audit and identify redirect responses in Connection status. HTTPS remains supported.
