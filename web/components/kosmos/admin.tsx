@@ -208,8 +208,7 @@ function AuditCountry({ code }: { code?: string }) {
   const iso = code?.toUpperCase();
   const name = iso && /^[A-Z]{2}$/.test(iso) ? countryNames.of(iso) : undefined;
   if (!iso || !name) return <span>Location unavailable</span>;
-  const flag = String.fromCodePoint(...Array.from(iso, letter => 0x1f1e6 + letter.charCodeAt(0) - 65));
-  return <><span aria-hidden="true">{flag}</span> {name}</>;
+  return <><span className={"fi fi-" + iso.toLowerCase()} aria-hidden="true" /> {name}</>;
 }
 
 function Audit({ query, navigate, auth }: ViewProps & { auth: boolean }) {
