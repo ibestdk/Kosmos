@@ -58,7 +58,7 @@ internal static class ThreatIntelligence
             """).ToListAsync(ct);
         return Results.Ok(new
         {
-            limit = Limit, geoIpConfigured = geo.HasCountryDatabase, dbIpAttribution = geo.CountryUsesDbIp,
+            limit = Limit, geoIpConfigured = geo.HasCountryDatabase, maxMindAttribution = geo.UsesMaxMind, dbIpAttribution = geo.CountryUsesDbIp,
             indicators = rows.Select(row => new
             {
                 row.Id, row.Ip, row.Label, row.Source, row.AddedAt, row.LastSeen,

@@ -174,7 +174,10 @@ assert(matchedTrace.bindings.some(item => item.id === binding.id));
 assert(matchedTrace.applications.some(item => item.assetId === zabbix.assetId && item.requestId === trace.requestId));
 await client.request("/traffic-bindings/" + binding.id, { method: "DELETE", expected: 204 });
 await viewer.request("/traffic-countries", { expected: 403 });
+await viewer.request("/traffic-countries/export?country=TH", { expected: 403 });
 await operator.request("/traffic-countries?country=invalid", { expected: 400 });
+await operator.request("/traffic-countries/export?country=unknown", { expected: 400 });
+await operator.request("/traffic-countries?page=0", { expected: 400 });
 const threatPath = "/threat-intelligence";
 const fixtureIndicator = { label: "Watchlist fixture", source: "Verification", addresses: wazuh.sourceIp };
 await client.request(threatPath + "/indicators", {

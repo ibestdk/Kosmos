@@ -156,6 +156,6 @@ internal static class Dashboard
         var mapped = countries.Select(x => new CountryCount(x.Key, x.Value))
             .OrderByDescending(x => x.Count).ThenBy(x => x.Country).ToArray();
         return Results.Ok(new { countries = mapped, total, unknown = total - mapped.Sum(x => x.Count),
-            geoIpConfigured = geo.HasCountryDatabase, dbIpAttribution = geo.CountryUsesDbIp });
+            geoIpConfigured = geo.HasCountryDatabase, maxMindAttribution = geo.UsesMaxMind, dbIpAttribution = geo.CountryUsesDbIp });
     }
 }

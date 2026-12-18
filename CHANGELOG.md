@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.20.0
+
+- Support a secondary GeoLite2 or DB-IP country and ASN database with source attribution and conflict visibility.
+- Add country flags and status colors, and paginate and export all observed IPs for a country.
+
 ## v0.19.0
 
 - Added audited backend-to-asset bindings and application access log evidence to Traffic Trace.

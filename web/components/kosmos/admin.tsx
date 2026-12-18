@@ -1,3 +1,4 @@
+import { Country } from "./country";
 import { NotificationSettings } from "./notifications";
 import { NetworkRuleSettings } from "./network-rules";
 import { InstallationWizard } from "./setup";
@@ -202,17 +203,8 @@ function reportedClient(event: Activity) {
   return [browser, platform].filter(Boolean).join(" · ");
 }
 
-const countryNames = new Intl.DisplayNames(["en"], { type: "region", fallback: "none" });
-
-function AuditCountry({ code }: { code?: string }) {
-  const iso = code?.toUpperCase();
-  const name = iso && /^[A-Z]{2}$/.test(iso) ? countryNames.of(iso) : undefined;
-  if (!iso || !name) return <span>Location unavailable</span>;
-  return <><span className={"fi fi-" + iso.toLowerCase()} aria-hidden="true" /> {name}</>;
-}
-
 function Audit({ query, navigate, auth }: ViewProps & { auth: boolean }) {
-  const { value, error, refresh } = useRead<Page<Activity> & { dbIpAttribution?: boolean }>(
+  const { value, error, refresh } = useRead<Page<Activity> & { maxMindAttribution?: boolean; dbIpAttribution?: boolean }>(
     (auth ? "/auth-audit?" : "/audit?") + searchString(query));
   return <Panel title={auth ? "Authentication events" : "Operational activity"} action={auth && <a href="/api/v1/auth-audit/export">Export JSON</a>}>
     {auth && <form key={searchString(query)} className="filters" onSubmit={e => {
@@ -229,7 +221,7 @@ function Audit({ query, navigate, auth }: ViewProps & { auth: boolean }) {
         <tbody>{value.items.map(x => <tr key={x.id}><td>{date(x.at)}</td><td>{x.actor}</td><td>{x.action}</td>
           {auth ? <><td>{x.authenticationMethod}</td><td><Pill>{x.outcome || "Unknown"}</Pill></td>
             <td><div>{[x.ipAddress || "Unknown", x.vpnPeerIp].filter(Boolean).join(" | ")}</div>
-              <div className="muted"><AuditCountry code={x.country} /></div>
+              <div className="muted"><Country code={x.country} unknown="Location unavailable" /></div>
               {(x.vpnType || x.vpnCommonName || x.vpnUsername) && <div className="muted">
                 {[x.vpnType || "OpenVPN", x.vpnCommonName || x.vpnUsername].filter(Boolean).join(" · ")}</div>}
               {x.network && <div className="muted">{x.network}{x.asn ? " · AS" + x.asn : ""}</div>}</td>
@@ -240,6 +232,7 @@ function Audit({ query, navigate, auth }: ViewProps & { auth: boolean }) {
             ["Subject", x.providerSubject], ["Authentication factors", x.authenticationFactors], ["Assurance", x.assurance], ["Detail", x.detail]]} /></details></td>
         </tr>)}</tbody></table></div>}
     {value && <Paging data={value} onPage={page => navigate("settings", { ...query, tab: auth ? "auth" : "audit", page: String(page) })} />}
+    {auth && value?.maxMindAttribution && <p className="muted">This product includes GeoLite2 data created by <a href="https://www.maxmind.com">MaxMind</a>.</p>}
     {auth && value?.dbIpAttribution && <p className="muted"><a href="https://db-ip.com/">IP Geolocation by DB-IP</a></p>}
   </Panel>;
 }

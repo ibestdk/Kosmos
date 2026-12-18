@@ -4,6 +4,7 @@ import { alpha2ToNumeric } from "i18n-iso-countries";
 import { feature } from "topojson-client";
 import type { GeometryCollection, Topology } from "topojson-specification";
 import atlas from "world-atlas/countries-110m.json";
+import { Country } from "./country";
 import { Button } from "@/components/ui/button";
 import { useRead } from "./api";
 import { Panel, State } from "./shared";
@@ -14,7 +15,7 @@ const sphere = { type: "Sphere" } as const;
 const graticule = geoGraticule10();
 const countryNames = new Intl.DisplayNames(["en"], { type: "region" });
 type Country = { country: string; count: number };
-type Origins = { countries: Country[]; total: number; unknown: number; geoIpConfigured: boolean; dbIpAttribution: boolean };
+type Origins = { countries: Country[]; total: number; unknown: number; geoIpConfigured: boolean; maxMindAttribution: boolean; dbIpAttribution: boolean };
 type Source = "wazuh" | "sign-ins" | "opnsense";
 
 export function ConnectionsMap({ hours, revision, admin, operate }: { hours: string; revision: number; admin: boolean; operate: boolean }) {
@@ -62,8 +63,8 @@ export function ConnectionsMap({ hours, revision, admin, operate }: { hours: str
         <div className="connection-map-visual">
           <WorldMap mapped={mapped} selected={selected} onSelect={setSelected} />
           <div className="connection-map-caption">
-            <span>{current ? countryName(current.country) + " · " + current.count.toLocaleString() : "Country totals from source IPs"}</span>
-            <span className="muted">{value?.dbIpAttribution && <>
+            <span>{current ? <><Country code={current.country} /> · {current.count.toLocaleString()}</> : "Country totals from source IPs"}</span>
+            <span className="muted">{value?.maxMindAttribution && <>GeoLite2 by <a href="https://www.maxmind.com">MaxMind</a> · </>}{value?.dbIpAttribution && <>
               <a href="https://db-ip.com/">IP Geolocation by DB-IP</a> · </>
             }Natural Earth</span>
           </div>
@@ -73,7 +74,7 @@ export function ConnectionsMap({ hours, revision, admin, operate }: { hours: str
           {!value ? <span role="status" className="muted">Loading connection origins…</span> : countries?.length ?
             <ul className="connection-country-list">{countries.map(row => <li key={row.country}>
               <button type="button" aria-pressed={selected === row.country} onClick={() => setSelected(selected === row.country ? null : row.country)}>
-                <span>{countryName(row.country)}</span><strong>{row.count.toLocaleString()}</strong>
+                <span><Country code={row.country} /></span><strong>{row.count.toLocaleString()}</strong>
                 <span className="connection-country-bar" aria-hidden style={{ width: (row.count / largest * 100) + "%" }} />
               </button>
             </li>)}</ul> : <p className="muted">{value.total ? "No country information available." : "No events in this time range."}</p>}

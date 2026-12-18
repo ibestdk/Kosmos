@@ -27,6 +27,18 @@ Set `GEOIP_DATABASE=/geoip/GeoLite2-City.mmdb` and optionally `GEOIP_ASN_DATABAS
 
 DB-IP Country Lite is also supported. Set `GEOIP_DATABASE` to its file path under `/geoip`. When a DB-IP country database is loaded, Connection origins displays linked attribution. Login Audit displays DB-IP attribution for the configured country or ASN database. Keep attribution with audit records if you later export them or change providers.
 
+To use both DB-IP and GeoLite2, keep the existing paths in `GEOIP_DATABASE` and
+`GEOIP_ASN_DATABASE` and set `GEOIP_SECONDARY_DATABASE` and
+`GEOIP_SECONDARY_ASN_DATABASE` to the GeoLite2 City and ASN files under
+`/geoip`. The first country source with a result takes precedence. The second
+source provides fallback and its country is shown alongside the first in IP
+Investigation and Traffic by country, including when the sources disagree.
+City and ASN fields fall back when absent. Existing audit entries retain their
+stored values. GeoLite2 requires a MaxMind account and a license key for
+downloads. Install your licensed database files in the GeoIP volume and recreate
+the API container after updates. Custom Compose files must pass the two new
+environment variables to the API service.
+
 Browsers do not expose an authoritative workstation hostname. Local login accepts an optional **Device name** and labels it **User supplied**. For managed devices, configure `AUTHENTIK_DEVICE_CLAIM` only when the named signed claim comes from an authoritative device inventory or posture system. The audit UI identifies its provider provenance. Browser headers and labels can be absent or inaccurate, and Kosmos leaves them Unknown when unavailable. Audit evidence should correlate with Authentik, EDR or MDM records when device identity matters.
 
 The admin JSON export serves up to 1,000 authentication records per call. Page by `cursor` with the returned `nextCursor`; for bounded exports use the same `before` UTC cutoff for every page. Retention defaults to 365 days and is configurable to fit policy. Export to restricted evidence storage and limit access, review and retention under the organization's privacy policy.

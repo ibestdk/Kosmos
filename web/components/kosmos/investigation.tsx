@@ -1,5 +1,6 @@
 import { type FormEvent, useState } from "react";
 import { Search } from "lucide-react";
+import { Country } from "./country";
 import { Button } from "@/components/ui/button";
 import { type Incident, type Navigate, type Page, type Query, date, levels, request, searchString, useRead } from "./api";
 import { Panel, Pill, State } from "./shared";
@@ -7,7 +8,7 @@ import { Panel, Pill, State } from "./shared";
 const sources = ["Firewall", "Suricata", "HAProxy", "Wazuh"] as const;
 type Row = { id: string; source: string; sourceIp: string; origin: string; at: string; summary: string; detail: string; demo?: boolean };
 type Evidence = Omit<Row, "id"> & { eventId: string };
-type Investigation = { ip: string; country?: string; dbIpAttribution: boolean; limit: number; items: Row[];
+type Investigation = { ip: string; country?: string; countrySources?: { source?: string; secondaryCountry?: string; secondarySource?: string }; maxMindAttribution: boolean; dbIpAttribution: boolean; limit: number; items: Row[];
   counts: { source: string; count: number }[] };
 
 export function IpInvestigation({ query, navigate, revision }: { query: Query; navigate: Navigate; revision: number }) {
@@ -45,8 +46,10 @@ function InvestigationResults({ query, navigate, revision }: { query: Query; nav
     <Panel title={value ? "Timeline · " + value.ip : "Timeline"}
       action={<Button size="sm" variant="ghost" onClick={refresh}>Refresh</Button>}>
       {!value ? <State error={error} retry={refresh} /> : <>
-        {value.country && <p className="muted">Source country · {new Intl.DisplayNames(["en"], { type: "region" }).of(value.country)}
+        {value.country && <p className="muted">Source country · <Country code={value.country} /> {value.countrySources?.source && <>· {value.countrySources.source}</>}
+          {value.countrySources?.secondaryCountry && value.countrySources.secondarySource && <> · {value.countrySources.secondarySource} <Country code={value.countrySources.secondaryCountry} /></>}
           {value.dbIpAttribution && <> · <a className="ip-link" href="https://db-ip.com/">IP Geolocation by DB-IP</a></>}</p>}
+        {value.maxMindAttribution && <p className="muted">This product includes GeoLite2 data created by <a href="https://www.maxmind.com">MaxMind</a>.</p>}
         <div className="actions" aria-label="Timeline sources">
           <Button size="sm" variant={!query.source ? "secondary" : "ghost"} aria-pressed={!query.source}
             onClick={() => navigate("investigation", { ...query, source: "" })}>All sources</Button>

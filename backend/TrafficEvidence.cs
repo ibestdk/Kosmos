@@ -36,6 +36,7 @@ public static class TrafficEvidence
         app.MapDelete("/api/v1/traffic-bindings/{id:guid}", Unbind).RequireAuthorization("Admin");
         app.MapPost("/api/v1/ingest/application-trace", Ingest).RequireRateLimiting("ingress");
         app.MapGet("/api/v1/traffic-countries", Countries).RequireAuthorization("Operate");
+        app.MapGet("/api/v1/traffic-countries/export", ExportCountries).RequireAuthorization("Operate");
     }
 
     private static async Task<IResult> Bind(BindingInput input, Store db, HttpContext context, CancellationToken ct)
@@ -90,22 +91,60 @@ public static class TrafficEvidence
         return Results.Json(new { duplicate = inserted == 0 }, statusCode: inserted == 0 ? 200 : 202);
     }
 
-    private static async Task<IResult> Countries(Store db, GeoIp geo, string? country, CancellationToken ct)
+    private static bool ValidCountry(string? country) => country is null || country == "unknown" ||
+        country.Length == 2 && country.All(char.IsAsciiLetter);
+
+    private static string? ResolveCountry(GeoIp geo, string value) =>
+        IPAddress.TryParse(value, out var ip) && UptimeProbe.IsPublic(ip) ? geo.CountryCode(ip) : null;
+
+    private static bool MatchesCountry(string? selected, string? actual) =>
+        selected is null || (selected == "unknown" ? actual is null : actual == selected.ToUpperInvariant());
+
+    private static async Task<IResult> Countries(Store db, GeoIp geo, string? country, int? page, CancellationToken ct)
     {
-        if (country is not null && country != "unknown" && (country.Length != 2 || country.Any(c => !char.IsAsciiLetter(c))))
-            return Results.BadRequest();
+        if (!ValidCountry(country) || page is < 1 or > 100000) return Results.BadRequest();
         var start = DateTimeOffset.UtcNow.AddHours(-24);
-        var groups = await db.FirewallEvents.AsNoTracking()
+        var groups = db.FirewallEvents.AsNoTracking()
             .Where(x => x.Kind == "Firewall" && x.Direction == "in" && x.ReceivedAt >= start)
             .GroupBy(x => x.SourceIp)
             .Select(g => new { ip = g.Key, total = g.LongCount(), blocked = g.LongCount(x => x.Action == "Blocked"), last = g.Max(x => x.ReceivedAt) })
-            .OrderByDescending(x => x.total).ThenBy(x => x.ip).Take(10001).ToListAsync(ct);
-        var rows = groups.Take(10000).Select(x => new { x.ip, x.total, x.blocked, x.last,
-            country = IPAddress.TryParse(x.ip, out var ip) && UptimeProbe.IsPublic(ip) ? geo.CountryCode(ip) : null }).ToList();
-        var summaries = rows.GroupBy(x => x.country).Select(g => new { country = g.Key, count = g.Sum(x => x.total), addresses = g.Count() })
-            .OrderByDescending(x => x.count).ToList();
-        var filtered = rows.Where(x => country is null || (country == "unknown" ? x.country is null : x.country == country.ToUpperInvariant())).ToList();
-        return Results.Ok(new { summaries, items = filtered.Take(500), truncated = groups.Count > 10000,
-            totalAddresses = filtered.Count, hasDatabase = geo.HasCountryDatabase, dbIpAttribution = geo.CountryUsesDbIp });
+            .OrderByDescending(x => x.total).ThenBy(x => x.ip);
+        var summaries = new Dictionary<string, (long Count, int Addresses)>();
+        var items = new List<object>();
+        var totalAddresses = 0;
+        var pageNumber = page ?? 1;
+        await foreach (var row in groups.AsAsyncEnumerable().WithCancellation(ct))
+        {
+            var code = ResolveCountry(geo, row.ip);
+            var key = code ?? "unknown";
+            var summary = summaries.GetValueOrDefault(key);
+            summaries[key] = (summary.Count + row.total, summary.Addresses + 1);
+            if (!MatchesCountry(country, code)) continue;
+            if (totalAddresses >= (pageNumber - 1) * 500 && items.Count < 500)
+            {
+                var details = IPAddress.TryParse(row.ip, out var parsed) && UptimeProbe.IsPublic(parsed) ? geo.Countries(parsed) : null;
+                items.Add(new { row.ip, row.total, row.blocked, row.last, country = code, countrySources = details });
+            }
+            totalAddresses++;
+        }
+        return Results.Ok(new { summaries = summaries.Select(x => new { country = x.Key == "unknown" ? null : x.Key, count = x.Value.Count, addresses = x.Value.Addresses }).OrderByDescending(x => x.count),
+            items, page = pageNumber, totalAddresses, hasDatabase = geo.HasCountryDatabase, maxMindAttribution = geo.UsesMaxMind, dbIpAttribution = geo.CountryUsesDbIp });
+    }
+
+    private static IResult ExportCountries(Store db, GeoIp geo, string? country)
+    {
+        if (country is null || country == "unknown" || !ValidCountry(country)) return Results.BadRequest();
+        if (!geo.HasCountryDatabase) return Results.Conflict(new { error = "GeoIP database is unavailable." });
+        var start = DateTimeOffset.UtcNow.AddHours(-24);
+        return Results.Stream(async stream =>
+        {
+            await using var writer = new StreamWriter(stream, new System.Text.UTF8Encoding(false), leaveOpen: true);
+            var addresses = db.FirewallEvents.AsNoTracking()
+                .Where(x => x.Kind == "Firewall" && x.Direction == "in" && x.ReceivedAt >= start)
+                .Select(x => x.SourceIp).Distinct().OrderBy(x => x);
+            await foreach (var ip in addresses.AsAsyncEnumerable())
+                if (MatchesCountry(country, ResolveCountry(geo, ip))) await writer.WriteLineAsync(ip);
+            await writer.FlushAsync();
+        }, "text/plain; charset=utf-8", fileDownloadName: "country-ips.txt");
     }
 }

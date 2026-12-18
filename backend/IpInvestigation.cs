@@ -63,7 +63,7 @@ internal static class IpInvestigation
         }
         return Results.Ok(new
         {
-            ip = address.ToString(), country = geo.CountryCode(address), dbIpAttribution = geo.CountryUsesDbIp, counts, limit = TimelineLimit,
+            ip = address.ToString(), country = geo.CountryCode(address), countrySources = geo.Countries(address), maxMindAttribution = geo.UsesMaxMind, dbIpAttribution = geo.CountryUsesDbIp, counts, limit = TimelineLimit,
             items = items.OrderByDescending(x => x.At).ThenByDescending(x => x.Id).Take(TimelineLimit)
         });
     }
