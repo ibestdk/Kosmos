@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Preserve explicitly logged HAProxy request identifiers for future traffic correlation.
+
 ## v0.17.8
 
 - Render Login Audit country flags from bundled SVG assets on Windows and other platforms.
