@@ -77,6 +77,12 @@ public static class TrafficTrace
         var proxies = await db.FirewallEvents.AsNoTracking()
             .Where(x => x.Kind == "HAProxy" && x.RequestId != null && ids.Contains(x.RequestId) && x.ReceivedAt >= start)
             .OrderByDescending(x => x.ReceivedAt).ToListAsync(ct);
-        return Results.Ok(new { traces, proxies });
+        var integrationIds = traces.Select(x => x.IntegrationId).Distinct().ToArray();
+        var bindings = await db.TrafficAssetBindings.AsNoTracking().Where(x => integrationIds.Contains(x.IntegrationId)).ToListAsync(ct);
+        var assetIds = bindings.Select(x => x.AssetId).Distinct().ToArray();
+        var assets = await db.Assets.AsNoTracking().Where(x => assetIds.Contains(x.Id)).Select(x => new { x.Id, x.Name, x.Site }).ToListAsync(ct);
+        var applications = await db.ApplicationTraceEvents.AsNoTracking().Where(x => ids.Contains(x.RequestId) &&
+            assetIds.Contains(x.AssetId) && x.ReceivedAt >= start).ToListAsync(ct);
+        return Results.Ok(new { traces, proxies, bindings, assets, applications });
     }
 }

@@ -285,6 +285,45 @@ namespace Kosmos.Api.Migrations
                     b.ToTable("Analyses");
                 });
 
+            modelBuilder.Entity("Kosmos.ApplicationTraceEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AssetId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("EventId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("IntegrationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("ReceivedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("RequestId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int?>("Status")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("IntegrationId", "EventId")
+                        .IsUnique();
+
+                    b.HasIndex("RequestId", "ReceivedAt");
+
+                    b.ToTable("ApplicationTraceEvents");
+                });
+
             modelBuilder.Entity("Kosmos.Asset", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1114,6 +1153,30 @@ namespace Kosmos.Api.Migrations
                         .IsUnique();
 
                     b.ToTable("ThreatIndicators");
+                });
+
+            modelBuilder.Entity("Kosmos.TrafficAssetBinding", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AssetId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("BackendAddress")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("IntegrationId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("IntegrationId", "BackendAddress")
+                        .IsUnique();
+
+                    b.ToTable("TrafficAssetBindings");
                 });
 
             modelBuilder.Entity("Kosmos.TrafficTraceEvent", b =>

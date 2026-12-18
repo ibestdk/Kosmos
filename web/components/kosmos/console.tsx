@@ -14,6 +14,7 @@ import { Overview } from "./overview";
 import { AlertDetail, AlertList, AssetDetail, AssetList, IncidentDetail, Incidents } from "./views";
 import { Integrations, SettingsView, SitesPanel } from "./admin";
 import { IpInvestigation } from "./investigation";
+import { TrafficCountries } from "./traffic-countries";
 import { TrafficTraceView } from "./traffic-trace";
 import { FirewallView } from "./firewall-view";
 import { SidebarResize, useSidebar } from "./sidebar";
@@ -28,6 +29,7 @@ const links = [
   { title: "SOC", view: "soc", icon: Shield },
   { title: "Threat Intelligence", view: "threat-intelligence", icon: Globe2, operate: true },
   { title: "Firewall", view: "firewall", icon: ShieldCheck, operate: true },
+  { title: "Traffic by country", view: "traffic-countries", icon: Globe2, operate: true },
   { title: "Traffic Trace", view: "traffic-trace", icon: Search, operate: true },
   { title: "IP Investigation", view: "investigation", icon: Search, operate: true },
   { title: "Alerts", view: "alerts", icon: Bell },
@@ -235,6 +237,7 @@ export function Console() {
     case "incident": content = <IncidentDetail {...props} />; break;
     case "firewall": content = user.role === "Viewer" ? <State error="Operator access required." /> :
       <FirewallView {...props} query={{ hours: scope, ...query }} />; break;
+    case "traffic-countries": content = user.role === "Viewer" ? <State error="Operator access required." /> : <TrafficCountries {...props} />; break;
     case "traffic-trace": content = user.role === "Viewer" ? <State error="Operator access required." /> : <TrafficTraceView {...props} />; break;
     case "investigation": content = user.role === "Viewer" ? <State error="Operator access required." /> :
       <IpInvestigation {...props} query={{ hours: scope, ...query }} />; break;

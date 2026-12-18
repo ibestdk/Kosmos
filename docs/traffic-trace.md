@@ -22,3 +22,25 @@ Use a durable collector with retry and persistent offsets for production. The
 scripts/traefik-trace.py adapter reads JSON lines on stdin and requires
 KOSMOS_URL and KOSMOS_INGESTION_KEY. It retries temporary failures and exits
 on malformed or undeliverable events. It does not persist offsets or buffer.
+
+## Backend assets and application evidence
+
+In Traffic Trace, an administrator can bind an exact Traefik backend address
+and Traefik integration to an Asset in the same site. Binding changes are
+audited. The first inventory page is displayed alongside its Asset IDs.
+
+Create an Application log integration in the same site as the Asset. Send
+POST /api/v1/ingest/application-trace with X-Ingestion-Key and JSON:
+
+```json
+{"eventId":"app-record-123","requestId":"edge-123","assetId":"00000000-0000-0000-0000-000000000000","occurredAt":"2026-12-18T10:00:00Z","status":200}
+```
+
+Use the real Asset ID, a stable event ID and the ID forwarded by the trusted
+proxy. The credential may report any Asset in its own site. Matching request
+ID, Asset and timestamp within two minutes appear as application evidence.
+Multiple matches are shown as ambiguous.
+
+scripts/application-trace.py accepts JSON lines containing requestId,
+occurredAt and optional status. Set KOSMOS_URL, KOSMOS_INGESTION_KEY and
+KOSMOS_ASSET_ID. Use a durable collector to retain offsets and retry failures.

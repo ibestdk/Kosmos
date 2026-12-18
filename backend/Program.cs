@@ -167,6 +167,7 @@ app.MapHub<Updates>("/hubs/updates").RequireAuthorization();
 Auth.Map(app);
 FirstRunSetup.Map(app);
 TrafficTrace.Map(app);
+TrafficEvidence.Map(app);
 Ingestion.Map(app);
 Operations.Map(app);
 UptimeAgents.Map(app);
