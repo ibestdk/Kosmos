@@ -344,3 +344,13 @@ summary { cursor:pointer; color:var(--teal); }
 .section-tabs button { flex:none; padding:.6rem .85rem; border:1px solid transparent; border-radius:.4rem .4rem 0 0; color:var(--muted-foreground); }
 .section-tabs button:hover { color:var(--foreground); background:var(--accent); }
 .section-tabs button[aria-current="page"] { color:var(--foreground); background:var(--card); border-color:var(--border); border-bottom:2px solid currentColor; }
+
+[data-tone=blocked],[data-tone=dropped],[data-tone=detected] { color:#b4274e; }
+[data-tone=passed],[data-tone=allowed] { color:#107347; }
+.dark [data-tone=blocked],.dark [data-tone=dropped],.dark [data-tone=detected] { color:#ff90ad; }
+.dark [data-tone=passed],.dark [data-tone=allowed] { color:#68e5ae; }
+
+[data-tone=connected],[data-tone=data-received] { color:#107347; }
+[data-tone=disconnected],[data-tone=unreachable],[data-tone=access-denied] { color:#b4274e; }
+.dark [data-tone=connected],.dark [data-tone=data-received] { color:#68e5ae; }
+.dark [data-tone=disconnected],.dark [data-tone=unreachable],.dark [data-tone=access-denied] { color:#ff90ad; }

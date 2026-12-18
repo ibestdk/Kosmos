@@ -16,7 +16,7 @@ const proxyPort = process.env.KOSMOS_TEST_PORT || "18080";
 const tlsPort = process.env.KOSMOS_TEST_TLS_PORT || "18443";
 const origin = oidc ? "https://localhost:" + tlsPort : "http://" + (firewall ? "127.0.0.1:" : "localhost:") + proxyPort;
 const files = ["compose.yaml", "compose.build.yaml", ...(mock ? ["tests/compose.mock.yaml"] : []),
-  ...(oidc ? ["tests/compose.oidc.yaml"] : []), ...(firewall ? ["compose.opnsense.yaml", "tests/compose.uptime.yaml"] : [])]
+  ...(oidc ? ["tests/compose.oidc.yaml"] : []), ...(firewall ? ["compose.opnsense.yaml", "tests/compose.uptime.yaml", "tests/compose.geoip.yaml"] : [])]
   .join(process.platform === "win32" ? ";" : ":");
 const version = (await readFile(new URL("../VERSION", import.meta.url), "utf8")).trim();
 const testImagePrefix = "kosmos-local/" + project;

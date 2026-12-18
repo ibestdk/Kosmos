@@ -1,0 +1,6 @@
+services:
+  api:
+    environment:
+      GEOIP_SECONDARY_DATABASE: /geoip-fixtures/GeoIP2-City-Test.mmdb
+    volumes:
+      - ./tests/fixtures/geoip:/geoip-fixtures:ro

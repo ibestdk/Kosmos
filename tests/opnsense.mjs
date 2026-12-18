@@ -158,6 +158,27 @@ export async function verifySyslog(fixture, origin, username, password) {
   }
   assert.deepEqual((await chart("proxy-status")).rows.map(row => [row.label, row.value]), [["4xx", 1], ["5xx", 1]]);
   assert.equal((await chart("proxy-p95-trend")).rows[0].value, 17);
+  if (process.env.KOSMOS_COMPOSE_PROJECT) {
+    const sql = statement => execFileSync("docker", ["compose", "-p", process.env.KOSMOS_COMPOSE_PROJECT,
+      "exec", "-T", "db", "psql", "-U", "kosmos", "-d", "kosmos", "-v", "ON_ERROR_STOP=1", "-c", statement], { stdio: "ignore" });
+    sql(`INSERT INTO "FirewallEvents" ("Id", "ReceivedAt", "Firewall", "Kind", "Action", "SourceIp", "DestinationIp", "Interface", "Direction", "Protocol", "Rule")
+      SELECT gen_random_uuid(), now(), 'geo-fixture', 'Firewall', 'Blocked', '2001:218::' || to_hex(n), '', '', 'in', 'TCP', 'geo-pagination-test'
+      FROM generate_series(1, 501) n`);
+    try {
+      const first = await admin.request("/traffic-countries?country=JP&page=1");
+      const second = await admin.request("/traffic-countries?country=JP&page=2");
+      assert.equal(first.totalAddresses, 501);
+      assert.equal(first.items.length, 500);
+      assert.equal(second.items.length, 1);
+      assert(first.items.every(row => row.country === "JP" && row.countrySources.secondarySource));
+      const exported = await admin.request("/traffic-countries/export?country=JP", { text: true });
+      const addresses = exported.trim().split(/\r?\n/);
+      assert.equal(addresses.length, 501);
+      assert.equal(new Set(addresses).size, 501);
+    } finally {
+      sql(`DELETE FROM "FirewallEvents" WHERE "Rule" = 'geo-pagination-test'`);
+    }
+  }
   console.log("PASS direct OPNsense mutual TLS, IPv4/IPv6 filterlog, EVE framing, source rankings and IP filter");
   console.log("PASS HAProxy status, IPv6 peer, p95, backend filter and request redaction");
   return admin;

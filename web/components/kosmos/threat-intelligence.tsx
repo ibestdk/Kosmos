@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { alpha2ToNumeric } from "i18n-iso-countries";
+import { Country } from "./country";
 import { Button } from "@/components/ui/button";
 import { date, request, useRead, type Navigate, type Query, type User } from "./api";
 import { countryName, WorldMap } from "./connections-map";
@@ -11,7 +12,7 @@ type Indicator = {
   id: string; ip: string; label: string; source: string; country?: string;
   addedAt: string; lastSeen?: string; firewall: number; suricata: number; haProxy: number; wazuh: number;
 };
-type Result = { indicators: Indicator[]; limit: number; geoIpConfigured: boolean; dbIpAttribution: boolean };
+type Result = { indicators: Indicator[]; limit: number; geoIpConfigured: boolean; maxMindAttribution: boolean; dbIpAttribution: boolean };
 const endpoint = "/threat-intelligence";
 const number = (value: number) => value.toLocaleString();
 
@@ -95,7 +96,7 @@ export function ThreatIntelligence({ query, navigate, user }: { query: Query; na
           <div className="connection-map-visual">
             <WorldMap mapped={mapped} selected={country || null} onSelect={selectCountry} label="World map of matched IPs by country" />
             <div className="connection-map-caption"><span>Distinct matched IPs by GeoIP</span><span className="muted">
-              {value.dbIpAttribution && <><a href="https://db-ip.com/">IP Geolocation by DB-IP</a> · </>}Natural Earth</span></div>
+              {value.maxMindAttribution && <>GeoLite2 by <a href="https://www.maxmind.com">MaxMind</a> · </>}{value.dbIpAttribution && <><a href="https://db-ip.com/">IP Geolocation by DB-IP</a> · </>}Natural Earth</span></div>
           </div>
           <div className="connection-map-ranking">
             <label className="field"><span>Origin country</span>
@@ -109,7 +110,7 @@ export function ThreatIntelligence({ query, navigate, user }: { query: Query; na
             {countries.length ? <ul className="connection-country-list">
               {countries.slice(0, 8).map(row => <li key={row.country}>
                 <button type="button" aria-pressed={country === row.country} onClick={() => selectCountry(country === row.country ? null : row.country)}>
-                  <span>{row.country === "unknown" ? "Unknown origin" : countryName(row.country)}</span><strong>{number(row.count)}</strong>
+                  <span>{row.country === "unknown" ? "Unknown origin" : <Country code={row.country} />}</span><strong>{number(row.count)}</strong>
                 </button>
               </li>)}
             </ul> : <p className="muted">No watched IPs were seen in this window.</p>}
@@ -131,7 +132,7 @@ export function ThreatIntelligence({ query, navigate, user }: { query: Query; na
             <tbody>{filtered.slice(current * pageSize, (current + 1) * pageSize).map(row => <tr key={row.id}>
               <td><Button size="sm" variant="ghost" onClick={() => navigate("investigation", { ip: row.ip, hours })}>{row.ip}</Button></td>
               <td>{row.label}<div className="muted">{row.source}</div></td>
-              <td>{row.country ? countryName(row.country) : "Unknown"}</td>
+              <td>{<Country code={row.country} />}</td>
               <td>{row.lastSeen ? sources.filter(([key]) => row[key] > 0).map(([key, label]) =>
                 <Pill key={key}>{label} {number(row[key])}</Pill>) : "—"}</td>
               <td>{date(row.lastSeen)}</td>

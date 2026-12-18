@@ -18,7 +18,9 @@ export function State({ error, retry, children }: { error?: string; retry?: () =
 }
 
 export function Pill({ children, tone }: { children: ReactNode; tone?: string }) {
-  const value = tone || String(children);
+  const raw = String(children);
+  const status = raw.match(/^(?:HTTP )?([1-5])[0-9]{2}$/);
+  const value = tone || (status ? status[1] === "5" ? "failed" : status[1] === "4" ? "medium" : status[1] === "2" ? "success" : "low" : raw);
   return <Badge variant="outline" className="pill" data-tone={value.toLowerCase().replaceAll(" ", "-")}>
     <span aria-hidden className="dot" />{children}
   </Badge>;
