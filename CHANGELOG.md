@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.18.0
+
+- Added Traefik ingestion and Traffic Trace search with request ID correlation to HAProxy.
+- Updated .NET dependencies to address published security advisories.
+
+- Preserve explicitly logged HAProxy request identifiers for future traffic correlation.
+
 ## v0.17.8
 
 - Render Login Audit country flags from bundled SVG assets on Windows and other platforms.

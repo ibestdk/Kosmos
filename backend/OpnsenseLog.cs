@@ -20,6 +20,10 @@ internal static partial class OpnsenseLog
         RegexOptions.NonBacktracking)]
     private static partial Regex HttpLog();
 
+    [GeneratedRegex(@"(?:^| )kosmos_request_id=(?<id>[A-Za-z0-9_.:-]{1,128})$",
+        RegexOptions.NonBacktracking)]
+    private static partial Regex ProxyRequestId();
+
     public static FirewallEvent? Parse(string frame, string firewall, DateTimeOffset receivedAt)
     {
         var match = Modern().Match(frame);
@@ -52,6 +56,7 @@ internal static partial class OpnsenseLog
         return new FirewallEvent
         {
             Kind = "HAProxy",
+            RequestId = ProxyRequestId().Match(body) is { Success: true } id ? id.Groups["id"].Value : null,
             Protocol = "HTTP",
             SourceIp = source,
             Frontend = Clean(match.Groups["frontend"].Value, 128),

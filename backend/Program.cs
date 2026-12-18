@@ -166,6 +166,7 @@ app.MapGet("/health/ready", async (Store db, CancellationToken ct) =>
 app.MapHub<Updates>("/hubs/updates").RequireAuthorization();
 Auth.Map(app);
 FirstRunSetup.Map(app);
+TrafficTrace.Map(app);
 Ingestion.Map(app);
 Operations.Map(app);
 UptimeAgents.Map(app);

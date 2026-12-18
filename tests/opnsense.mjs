@@ -79,7 +79,7 @@ export async function verifySyslog(fixture, origin, username, password) {
     filter + inboundBlock.replace(",block,", ",pass,") + "\n" + passed6 + "\n",
     filter + "malformed\n" + framed.slice(0, 1), framed.slice(1)]);
   await send(fixture, fixture.client, [
-    proxy + "192.0.2.35:62001 " + proxyBody + "\n",
+    proxy + "192.0.2.35:62001 " + proxyBody + " kosmos_request_id=trace-test-123\n",
     proxy + "2001:db8::35:62001 " + proxyBody.replace("shop/app1", "api/app2").replace("/17 503", "/+17 404") + "\n",
     proxy + "malformed\n",
   ]);
@@ -110,6 +110,7 @@ export async function verifySyslog(fixture, origin, username, password) {
   assert.deepEqual(traffic.backends.find(x => x.backend === "api"),
     { backend: "api", requests: 1, serverErrors: 0, p95Ms: null });
   assert(traffic.recent.some(event => event.sourceIp === "2001:db8::35" && event.httpStatus === 404));
+  assert.equal(traffic.recent.find(event => event.sourceIp === "192.0.2.35").requestId, "trace-test-123");
   assert(!JSON.stringify(traffic).includes("proxy-test-secret"));
   const filtered = await admin.request("/overview/haproxy?hours=1&backend=shop");
   assert.deepEqual(filtered.recent.map(x => x.backendServer), ["app1"]);

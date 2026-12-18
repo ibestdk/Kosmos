@@ -20,6 +20,7 @@ public sealed class FirewallEvent
     public string Protocol { get; set; } = "";
     public string Rule { get; set; } = "";
     public string? Signature { get; set; }
+    public string? RequestId { get; set; }
     public string? Frontend { get; set; }
     public string? Backend { get; set; }
     public string? BackendServer { get; set; }
@@ -94,7 +95,7 @@ internal static class FirewallDashboard
         var recent = await events
             .OrderByDescending(x => x.ReceivedAt).ThenByDescending(x => x.Id).Take(20)
             .Select(x => new { x.Id, x.ReceivedAt, x.OccurredAt, x.SourceIp, x.Frontend, x.Backend,
-                x.BackendServer, x.HttpStatus, x.DurationMs }).ToListAsync(ct);
+                x.BackendServer, x.HttpStatus, x.DurationMs, x.RequestId }).ToListAsync(ct);
         await snapshot.CommitAsync(ct);
         return Results.Ok(new { summary, backends, recent });
     }
