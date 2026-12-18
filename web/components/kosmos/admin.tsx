@@ -82,7 +82,7 @@ export function Integrations({ query, navigate, revision, title }: ViewProps) {
           onSubmit={async f => setSecret(await request("/integrations", "POST", { name: field(f, "name"), source: field(f, "source"),
             instance: field(f, "instance"), site: field(f, "site"), sourceBaseUrl: optional(f, "url"), demo: field(f, "site").startsWith("demo-") }))}>
           <Field label="Name" name="name" required />
-          <Choice label="Source" name="source" options={[["zabbix", "Zabbix"], ["wazuh", "Wazuh"], ["traefik", "Traefik"]]} />
+          <Choice label="Source" name="source" options={[["zabbix", "Zabbix"], ["wazuh", "Wazuh"], ["traefik", "Traefik"], ["application", "Application log"]]} />
           <Field label="Source instance" name="instance" required /><Choice label="Site" name="site" options={sites.value.map(x => x.name)} />
           <Field label="Source base URL" name="url" type="url" />
         </ActionForm> : <State>Create a site in Settings before adding an integration.</State>}

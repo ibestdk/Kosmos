@@ -90,6 +90,8 @@ export async function verifySyslog(fixture, origin, username, password) {
     const value = await admin.request("/overview/firewall?hours=1");
     return value.recent.length >= 4 && value;
   });
+  const countries = await admin.request("/traffic-countries");
+  assert(countries.items.some(item => item.ip === "192.0.2.3" && item.blocked === 1 && item.total === 2));
   assert.equal(stats.recent.length, 4);
   assert.equal(stats.enabled, true);
   assert.equal(stats.blockedCount, 1);

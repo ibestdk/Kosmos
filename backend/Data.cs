@@ -22,6 +22,8 @@ public sealed partial class Store(DbContextOptions<Store> options) : IdentityDbC
     public DbSet<Usage> Usage => Set<Usage>();
     public DbSet<Setting> Settings => Set<Setting>();
     public DbSet<DashboardPreference> DashboardPreferences => Set<DashboardPreference>();
+    public DbSet<TrafficAssetBinding> TrafficAssetBindings => Set<TrafficAssetBinding>();
+    public DbSet<ApplicationTraceEvent> ApplicationTraceEvents => Set<ApplicationTraceEvent>();
     public DbSet<TrafficTraceEvent> TrafficTraceEvents => Set<TrafficTraceEvent>();
     public DbSet<FirewallEvent> FirewallEvents => Set<FirewallEvent>();
     public DbSet<ThreatIndicator> ThreatIndicators => Set<ThreatIndicator>();
@@ -33,6 +35,9 @@ public sealed partial class Store(DbContextOptions<Store> options) : IdentityDbC
         ConfigureUptime(b);
         ConfigureNotifications(b);
         b.Entity<ThreatIndicator>().HasIndex(x => x.Ip).IsUnique();
+        b.Entity<TrafficAssetBinding>().HasIndex(x => new { x.IntegrationId, x.BackendAddress }).IsUnique();
+        b.Entity<ApplicationTraceEvent>().HasIndex(x => new { x.IntegrationId, x.EventId }).IsUnique();
+        b.Entity<ApplicationTraceEvent>().HasIndex(x => new { x.RequestId, x.ReceivedAt });
         b.Entity<TrafficTraceEvent>().HasIndex(x => new { x.IntegrationId, x.EventId }).IsUnique();
         b.Entity<TrafficTraceEvent>().HasIndex(x => x.ReceivedAt);
         b.Entity<FirewallEvent>().HasIndex(x => x.ReceivedAt);

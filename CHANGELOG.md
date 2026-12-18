@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.19.0
+
+- Added audited backend-to-asset bindings and application access log evidence to Traffic Trace.
+- Added a country and source IP view for inbound firewall events.
+
 ## v0.18.0
 
 - Added Traefik ingestion and Traffic Trace search with request ID correlation to HAProxy.

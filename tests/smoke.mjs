@@ -90,7 +90,7 @@ assert.equal(signIns.total, signIns.unknown + signIns.countries.reduce((sum, row
 const site = "test-" + suffix;
 await client.request("/sites", { method: "POST", body: { name: site, environment: "Test" }, expected: 204 });
 const integrations = {};
-for (const source of ["zabbix", "wazuh", "traefik"]) {
+for (const source of ["zabbix", "wazuh", "traefik", "application"]) {
   const instance = source + "-" + suffix;
   integrations[source] = { instance, ...await client.request("/integrations", { method: "POST",
     body: { name: instance, source, instance, site, demo: false, sourceBaseUrl: "https://monitor.example.invalid" } }) };
@@ -159,6 +159,22 @@ assert(!JSON.stringify(wazuhOrigins).includes("192.0.2.24"));
 console.log("PASS dashboard isolation, layout validation and restart persistence, map aggregation and audit authorization");
 
 const zabbix = alerts.find(x => x.occurrences === 3), wazuh = alerts.find(x => x.source === "wazuh");
+await operator.request("/traffic-bindings", { expected: 403 });
+const binding = await client.request("/traffic-bindings", { method: "POST", body: {
+  integrationId: integrations.traefik.id, assetId: zabbix.assetId, backendAddress: trace.backendAddress } });
+await client.request("/traffic-bindings", { method: "POST", body: {
+  integrationId: integrations.traefik.id, assetId: zabbix.assetId, backendAddress: trace.backendAddress }, expected: 409 });
+const applicationEvent = { eventId: "app-" + suffix, requestId: trace.requestId, assetId: zabbix.assetId,
+  occurredAt: trace.occurredAt, status: 200 };
+await guest.request("/ingest/application-trace", { method: "POST", key: integrations.application.key, body: applicationEvent, expected: 202 });
+assert.equal((await guest.request("/ingest/application-trace", { method: "POST", key: integrations.application.key, body: applicationEvent })).duplicate, true);
+await guest.request("/ingest/application-trace", { method: "POST", key: integrations.traefik.key, body: applicationEvent, expected: 401 });
+const matchedTrace = await operator.request("/traffic-trace?q=" + trace.requestId);
+assert(matchedTrace.bindings.some(item => item.id === binding.id));
+assert(matchedTrace.applications.some(item => item.assetId === zabbix.assetId && item.requestId === trace.requestId));
+await client.request("/traffic-bindings/" + binding.id, { method: "DELETE", expected: 204 });
+await viewer.request("/traffic-countries", { expected: 403 });
+await operator.request("/traffic-countries?country=invalid", { expected: 400 });
 const threatPath = "/threat-intelligence";
 const fixtureIndicator = { label: "Watchlist fixture", source: "Verification", addresses: wazuh.sourceIp };
 await client.request(threatPath + "/indicators", {

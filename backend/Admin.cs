@@ -55,7 +55,7 @@ public static partial class Operations
     private static async Task<IResult> AddIntegration(IntegrationInput input, Store db, HttpContext c, CancellationToken ct)
     {
         if (!Ingestion.Required(input.Name, 100) || !Ingestion.Required(input.Instance, 100) ||
-            !Ingestion.Required(input.Site, 100) || input.Source is not ("zabbix" or "wazuh" or "traefik") ||
+            !Ingestion.Required(input.Site, 100) || input.Source is not ("zabbix" or "wazuh" or "traefik" or "application") ||
             input.SourceBaseUrl is not null && (input.SourceBaseUrl.Length > 2000 || !SafeData.WebUri(input.SourceBaseUrl, out _)) ||
             input.Demo != input.Site.StartsWith("demo-", StringComparison.Ordinal) ||
             input.Demo != input.Instance.StartsWith("demo-", StringComparison.Ordinal)) return Results.BadRequest();
@@ -228,6 +228,7 @@ public sealed class RetentionWorker(IServiceScopeFactory scopes, ILogger<Retenti
                 await db.ServiceMinutes.Where(x => x.At < operationsRetention).ExecuteDeleteAsync(ct);
                 await db.NotificationDeliveries.Where(x => x.CreatedAt < operationsRetention).ExecuteDeleteAsync(ct);
                 await db.OperationsNotices.Where(x => x.At < operationsRetention).ExecuteDeleteAsync(ct);
+                await db.ApplicationTraceEvents.Where(x => x.ReceivedAt < operationsRetention).ExecuteDeleteAsync(ct);
                 await db.TrafficTraceEvents.Where(x => x.ReceivedAt < operationsRetention).ExecuteDeleteAsync(ct);
                 await db.FirewallEvents.Where(x => x.ReceivedAt < operationsRetention).ExecuteDeleteAsync(ct);
                 await db.UptimeResults.Where(x => x.At < operationsRetention).ExecuteDeleteAsync(ct);
