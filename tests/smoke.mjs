@@ -90,11 +90,25 @@ assert.equal(signIns.total, signIns.unknown + signIns.countries.reduce((sum, row
 const site = "test-" + suffix;
 await client.request("/sites", { method: "POST", body: { name: site, environment: "Test" }, expected: 204 });
 const integrations = {};
-for (const source of ["zabbix", "wazuh"]) {
+for (const source of ["zabbix", "wazuh", "traefik"]) {
   const instance = source + "-" + suffix;
   integrations[source] = { instance, ...await client.request("/integrations", { method: "POST",
     body: { name: instance, source, instance, site, demo: false, sourceBaseUrl: "https://monitor.example.invalid" } }) };
 }
+
+await viewer.request("/traffic-trace", { expected: 403 });
+const trace = { eventId: "trace-" + suffix, occurredAt: new Date().toISOString(), requestId: "request-" + suffix,
+  clientIp: "192.0.2.5", host: "example.org", router: "web@docker", service: "web@docker",
+  backendAddress: "10.0.0.2:8080", status: 200, durationMs: 12.5 };
+await guest.request("/ingest/traefik", { method: "POST", key: integrations.traefik.key, body: trace, expected: 202 });
+const retry = await guest.request("/ingest/traefik", { method: "POST", key: integrations.traefik.key, body: trace });
+assert.equal(retry.duplicate, true);
+const traceResult = await operator.request("/traffic-trace?q=" + trace.requestId);
+assert.equal(traceResult.traces.length, 1);
+assert.equal(traceResult.traces[0].backendAddress, "10.0.0.2:8080");
+await guest.request("/ingest/traefik", { method: "POST", key: integrations.zabbix.key, body: trace, expected: 401 });
+await guest.request("/ingest/traefik", { method: "POST", key: integrations.traefik.key,
+  body: { ...trace, eventId: "bad-" + suffix, backendAddress: "user:password@example.org" }, expected: 400 });
 
 const templates = {};
 for (const file of ["zabbix-problem", "zabbix-recovery", "wazuh-alert", "heartbeat", "metrics"])
