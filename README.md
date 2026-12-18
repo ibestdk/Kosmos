@@ -1,6 +1,8 @@
 # KOSMOS core
 
-KOSMOS core is a SOC and NOC dashboard for one organization with multiple sites and environments. It accepts normalized Zabbix and Wazuh events from n8n, tracks alerts and incidents, and optionally requests Thai incident analysis through OpenRouter. The project is available under the [MIT License](LICENSE).
+KOSMOS core is an AI-assisted SOC and NOC hub for organizations with limited IT resources. Its goal is to help a small team—even two or three people—protect and monitor systems without needing a large team on duty around the clock. It brings signals together so operators can quickly discover incidents and investigate where they happened, who was involved, and what happened and how, as far as the available evidence allows.
+
+Kosmos supports one organization with multiple sites and environments. It accepts normalized Zabbix and Wazuh events from n8n, tracks alerts and incidents, and can assist with incident analysis in Thai. Its AI concept is not limited to any one provider or model; the current implementation uses OpenRouter for optional analysis. The project is available under the [MIT License](LICENSE).
 
 [Product website](https://kosmoscore.app/) · [Documentation](https://docs.kosmoscore.app/) · [Website source](https://github.com/ibestdk/KosmosCore-Web)
 
