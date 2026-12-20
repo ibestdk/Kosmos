@@ -133,6 +133,10 @@ jobs:
             bundle+=(compose.opnsense.yaml)
             assets+=(compose.opnsense.yaml)
           fi
+          if [[ -f compose.maxmind.yaml ]]; then
+            bundle+=(compose.maxmind.yaml)
+            assets+=(compose.maxmind.yaml)
+          fi
           tar -czf "kosmos-$VERSION-deploy.tar.gz" "${bundle[@]}"
           cp .env.example kosmos.env.example
           if gh release view "$TAG" >/dev/null 2>&1; then

@@ -46,3 +46,30 @@ The admin JSON export serves up to 1,000 authentication records per call. Page b
 - [Authentik OAuth2 and OIDC provider](https://docs.goauthentik.io/add-secure-apps/providers/oauth2/)
 - [ASP.NET Core OIDC configuration](https://learn.microsoft.com/en-us/aspnet/core/security/authentication/configure-oidc-web-authentication?view=aspnetcore-10.0)
 - [MaxMind GeoIP2 .NET API](https://maxmind.github.io/GeoIP2-dotnet/)
+
+## Download GeoLite databases with MaxMind
+
+The optional compose.maxmind.yaml uses the official MaxMind geoipupdate image.
+Save your account ID and license key in separate files and set
+MAXMIND_ACCOUNT_FILE and MAXMIND_LICENSE_FILE to their paths in .env.
+Run docker compose with the base file and the MaxMind override, using
+--profile geoip run --rm maxmind-update. It downloads the Country, City and
+ASN MMDB editions into the existing GeoIP volume. Configure the desired
+GEOIP_SECONDARY_DATABASE and GEOIP_SECONDARY_ASN_DATABASE paths and recreate
+the API after an update so its in-memory readers reload. The CSV edition cannot
+be read directly by the current MMDB reader. Keep your key out of URLs, logs
+and shell history. Follow your MaxMind license and update obligations.
+
+The default secret files are `.secrets/maxmind-account` and
+`.secrets/maxmind-license` next to the primary Compose file. Create them with
+restricted permissions and supply your own MaxMind credentials. With the
+standard file names, the download command is:
+
+```bash
+docker compose -f docker-compose.yml -f compose.opnsense.yaml -f compose.maxmind.yaml --profile geoip run --rm maxmind-update
+```
+
+For an installation without the OPNsense override, omit `-f compose.opnsense.yaml`.
+Set `GEOIP_SECONDARY_DATABASE=/geoip/GeoLite2-City.mmdb` and
+`GEOIP_SECONDARY_ASN_DATABASE=/geoip/GeoLite2-ASN.mmdb` when using the downloaded
+City and ASN databases. Preserve the existing primary DB-IP variables.

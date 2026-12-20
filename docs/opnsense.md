@@ -99,3 +99,13 @@ The original IP remains visible. When a public peer matches, the configured
 local GeoIP databases supply location and ASN. Historical logins are not
 backfilled. Timeouts, unavailable sessions and ambiguous results leave the VPN
 fields empty. Keep the OPNsense and KOSMOS clocks synchronized.
+
+## Connection Origins filters
+
+Set OPNSENSE_GEOIP_RULE_IDS to comma-separated exact rule IDs from firewall
+events. GeoIP Blocked only includes blocked events with one of those IDs.
+IOC Blocked identifies blocked source IPs in the current KOSMOS threat
+indicator list. It does not establish which firewall rule caused the block.
+Policy comparisons use the manually supplied enable time and show the actual
+time windows. The country map summarizes the top 1,000 source IPs; the
+remaining events are included in the unknown or beyond-limit count.

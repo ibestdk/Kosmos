@@ -33,6 +33,7 @@ const env = { ...process.env, ALLOW_INSECURE_HTTP: oidc ? "false" : "true", KOSM
   KOSMOS_EXPECT_UPGRADE: "1", KOSMOS_MOCK_AI: mock ? "1" : "0", KOSMOS_MOCK_AUTO_TRIAGE: mock ? "1" : "0",
   KOSMOS_SETUP_TOKEN: oidc ? randomBytes(32).toString("hex") : "",
   OPENROUTER_API_KEY: "", OPENROUTER_MODEL: "", AUTHENTIK_AUTHORITY: "", DISABLE_LOCAL_LOGIN: "false",
+  OPNSENSE_GEOIP_RULE_IDS: "primary-rule",
   ...syslog?.env,
 };
 const run = (exe, args, input) => execFileSync(exe, args, { env, input, stdio: [input === undefined ? "ignore" : "pipe", "inherit", "inherit"] });
@@ -76,6 +77,8 @@ try {
     const watched = await admin.request(watchlist + "/indicators", { method: "POST",
       body: { label: "Network indicator fixture", source: "Verification", addresses: "192.0.2.3,192.0.2.35,2001:0db8:0:0:0:0:0:35" } });
     assert.equal(watched.added, 3);
+    const ioc = await admin.request("/overview/connections/opnsense?hours=1&category=ioc");
+    assert.equal(ioc.total, 1);
     const watchedRows = (await admin.request(watchlist + "?hours=1")).indicators;
     const firewallIndicator = watchedRows.find(row => row.ip === "192.0.2.3");
     assert.equal(firewallIndicator.firewall, 2);

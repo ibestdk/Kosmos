@@ -35,6 +35,7 @@ internal static class Dashboard
         api.MapPut("/overview/layout", SaveLayout);
         api.MapDelete("/overview/layout", ResetLayout);
         api.MapGet("/overview/connections", GetConnections);
+        ConnectionInsights.Map(api);
         api.MapGet("/overview/firewall", FirewallDashboard.Get).RequireAuthorization("Operate");
         api.MapGet("/overview/haproxy", FirewallDashboard.GetProxy).RequireAuthorization("Operate");
         api.MapGet("/overview/source-widgets/{widget}", SourceWidgets.Get);
