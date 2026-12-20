@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.21.0
+
+- Add OPNsense origin action and category filters, unique source counts, destination rankings and policy-window comparison.
+- Add an optional MaxMind GeoLite2 updater using account and license secret files.
+
 ## v0.20.0
 
 - Support a secondary GeoLite2 or DB-IP country and ASN database with source attribution and conflict visibility.

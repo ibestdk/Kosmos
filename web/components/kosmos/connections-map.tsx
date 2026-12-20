@@ -15,11 +15,19 @@ const sphere = { type: "Sphere" } as const;
 const graticule = geoGraticule10();
 const countryNames = new Intl.DisplayNames(["en"], { type: "region" });
 type Country = { country: string; count: number };
-type Origins = { countries: Country[]; total: number; unknown: number; geoIpConfigured: boolean; maxMindAttribution: boolean; dbIpAttribution: boolean };
+type Insight = { unique: number; geoRulesConfigured: boolean; mappedAddressLimit: number;
+  ports: { port: number; count: number }[]; hosts: { key: string; count: number }[];
+  comparison?: { beforeFrom: string; beforeUntil: string; afterFrom: string; afterUntil: string;
+    before: { action: string; count: number }[]; after: { action: string; count: number }[] } };
+type Origins = Partial<Insight> & { countries: Country[]; total: number; unknown: number; geoIpConfigured: boolean; maxMindAttribution: boolean; dbIpAttribution: boolean };
 type Source = "wazuh" | "sign-ins" | "opnsense";
 
 export function ConnectionsMap({ hours, revision, admin, operate }: { hours: string; revision: number; admin: boolean; operate: boolean }) {
   const [source, setSource] = useState<Source>("wazuh");
+  const [action, setAction] = useState("all");
+  const [category, setCategory] = useState("all");
+  const [policyInput, setPolicyInput] = useState("");
+  const [policyAt, setPolicyAt] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
   const tabs: { id: Source; label: string; noun: string }[] = [
     { id: "wazuh", label: "Wazuh", noun: "Wazuh alert groups" },
@@ -28,13 +36,10 @@ export function ConnectionsMap({ hours, revision, admin, operate }: { hours: str
   if (admin) tabs.push({ id: "sign-ins", label: "Sign-ins", noun: "sign-in attempts" });
   const active = tabs.find(tab => tab.id === source) ?? tabs[0];
   const { value, error, refresh } = useRead<Origins>(
-    "/overview/connections?" + new URLSearchParams({ source: active.id, hours }), revision,
+    (active.id === "opnsense" ? "/overview/connections/opnsense?" + new URLSearchParams({
+      hours, action, category, ...(policyAt ? { policyAt } : {}),
+    }) : "/overview/connections?" + new URLSearchParams({ source: active.id, hours })), active.id === "opnsense" ? 0 : revision,
   );
-  useEffect(() => {
-    if (active.id !== "opnsense") return;
-    const timer = window.setInterval(refresh, 30_000);
-    return () => window.clearInterval(timer);
-  }, [active.id, refresh]);
   const countries = value?.countries;
   const mapped = useMemo(() => new Map((countries ?? []).flatMap(country => {
     const id = alpha2ToNumeric(country.country);
@@ -57,8 +62,32 @@ export function ConnectionsMap({ hours, revision, admin, operate }: { hours: str
               aria-pressed={active.id === tab.id} onClick={() => changeSource(tab.id)}>{tab.label}</Button>
           ) : <span className="muted">Wazuh source IPs</span>}
         </div>
+        {active.id === "opnsense" && <Button size="sm" variant="outline" onClick={refresh}>Refresh</Button>}
         {value && <span className="connection-map-total"><strong>{value.total.toLocaleString()}</strong> {active.noun}</span>}
       </div>
+      {active.id === "opnsense" && <div className="stack">
+        <div className="connection-map-filters" aria-label="Firewall action">
+          {["all", "Passed", "Blocked"].map(item => <Button key={item} size="sm" variant={action === item ? "secondary" : "ghost"}
+            aria-pressed={action === item} onClick={() => { setAction(item); setCategory("all"); setSelected(null); }}>{item === "all" ? "All" : item}</Button>)}
+          <Button size="sm" variant={category === "geoip" ? "secondary" : "outline"} aria-pressed={category === "geoip"}
+            onClick={() => { setCategory(category === "geoip" ? "all" : "geoip"); setAction("all"); }}>GeoIP Blocked</Button>
+          <Button size="sm" variant={category === "ioc" ? "secondary" : "outline"} aria-pressed={category === "ioc"}
+            onClick={() => { setCategory(category === "ioc" ? "all" : "ioc"); setAction("all"); }}>IOC Blocked</Button>
+        </div>
+        {category === "geoip" && !value?.geoRulesConfigured && <p className="muted">Configure OPNsense GeoIP blocking rule IDs to use this filter.</p>}
+        {category === "ioc" && <p className="muted">Blocked source IPs matched against the current KOSMOS indicator list. A match does not identify the blocking rule.</p>}
+        {value && <div className="health-grid"><div><span>Unique source IPs</span><strong>{value.unique?.toLocaleString()}</strong></div>
+          <div><span>Top destination ports</span><strong>{value.ports?.map(row => row.port + " · " + row.count.toLocaleString()).join(", ") || "—"}</strong></div>
+          <div><span>Top destination hosts (IP)</span><strong>{value.hosts?.map(row => row.key + " · " + row.count.toLocaleString()).join(", ") || "—"}</strong></div></div>}
+        <form className="actions" onSubmit={event => { event.preventDefault(); const parsed = new Date(policyInput);
+          if (!Number.isNaN(parsed.valueOf())) setPolicyAt(parsed.toISOString()); }}>
+          <label>Policy enabled at (browser local time) <input type="datetime-local" value={policyInput} onChange={event => setPolicyInput(event.target.value)} required /></label>
+          <Button size="sm" type="submit">Compare before / after</Button>
+          {policyAt && <Button size="sm" variant="ghost" type="button" onClick={() => setPolicyAt("")}>Clear</Button>}
+        </form>
+        {value?.comparison && <p className="muted">All inbound events; the policy time is supplied by you and is not independently verified. Results depend on retained logs.<br />Before {new Date(value.comparison.beforeFrom).toLocaleString()} – {new Date(value.comparison.beforeUntil).toLocaleString()} · {value.comparison.before.map(x => x.action + " " + x.count.toLocaleString()).join(", ") || "No events"}<br />
+          After {new Date(value.comparison.afterFrom).toLocaleString()} – {new Date(value.comparison.afterUntil).toLocaleString()} · {value.comparison.after.map(x => x.action + " " + x.count.toLocaleString()).join(", ") || "No events"}</p>}
+      </div>}
       {error ? <State error={error} retry={refresh} /> : <div className="connection-map-grid">
         <div className="connection-map-visual">
           <WorldMap mapped={mapped} selected={selected} onSelect={setSelected} />
@@ -79,7 +108,7 @@ export function ConnectionsMap({ hours, revision, admin, operate }: { hours: str
               </button>
             </li>)}</ul> : <p className="muted">{value.total ? "No country information available." : "No events in this time range."}</p>}
           {value && <div className="connection-map-unknown">
-            <div><span>Unknown origin</span><strong>{value.unknown.toLocaleString()}</strong></div>
+            <div><span>{active.id === "sign-ins" ? "Unknown origin" : "Unknown or beyond top 1,000 IPs"}</span><strong>{value.unknown.toLocaleString()}</strong></div>
             {!value.geoIpConfigured && <p>Configure GeoIP to locate source IPs.</p>}
           </div>}
         </div>
