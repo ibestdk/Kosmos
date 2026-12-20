@@ -113,7 +113,7 @@ export async function verifySyslog(fixture, origin, username, password) {
   assert.equal(stats.enabled, true);
   assert.equal(stats.blockedCount, 1);
   assert.equal(stats.idsCount, 1);
-  assert.deepEqual(stats.blocked[0], { ip: "192.0.2.3", count: 2, blocked: 1 });
+  assert.deepEqual(stats.blocked[0], { ip: "192.0.2.3", count: 2, blocked: 1, country: null });
   assert.deepEqual(stats.repeated, stats.blocked);
   assert(stats.recent.every(event => event.firewall === "firewall-test"));
   assert(stats.recent.some(event => event.sourceIp === "2001:db8::3" && event.destinationPort === 53));
