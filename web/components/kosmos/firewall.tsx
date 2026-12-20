@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { date, useRead } from "./api";
+import { Country } from "./country";
 import { widgetTitles } from "./dashboard-layout";
 import { Panel, Pill, State } from "./shared";
 
-type Rank = { ip: string; count: number; blocked: number };
+type Rank = { ip: string; count: number; blocked: number; country?: string | null };
 type Event = {
   id: string;
   receivedAt: string;
@@ -13,6 +14,8 @@ type Event = {
   kind: "Firewall" | "Suricata";
   action: string;
   sourceIp: string;
+  sourceCountry?: string | null;
+  destinationCountry?: string | null;
   destinationIp: string;
   destinationPort?: number;
   interface?: string;
@@ -58,13 +61,13 @@ export function FirewallWidget({ hours, revision, investigate, openEvents }: {
         <Ranking title="Repeated inbound sources" rows={value.repeated} onSelect={setIp} selected={ip} investigate={investigate} />
       </div>
       <div className="opnsense-recent">
-        <h3>Recent events{ip && " · " + ip}</h3>
+        <h3>Recent events{ip && <> · <Country code={value.blocked.find(row => row.ip === ip)?.country ?? value.repeated.find(row => row.ip === ip)?.country} flagOnly unknown="" /> {ip}</>}</h3>
         {ip && <Button size="sm" variant="ghost" onClick={() => setIp("")}>Clear IP filter</Button>}
       </div>
       {value.recent.length ? <div className="mini-list">
         {value.recent.map(event => <div key={event.id} className="opnsense-event">
           <span><Pill>{event.action}</Pill> <button className="ip-link" type="button"
-            onClick={() => investigate(event.sourceIp, event.firewall)}>{event.sourceIp}</button> → {event.destinationIp}
+            onClick={() => investigate(event.sourceIp, event.firewall)}><Country code={event.sourceCountry} flagOnly unknown="" /> {event.sourceIp}</button> → <Country code={event.destinationCountry} flagOnly unknown="" /> {event.destinationIp}
             {event.destinationPort != null && " port " + event.destinationPort}</span>
           <small>{[event.firewall, event.kind, event.interface, event.direction, event.protocol,
             event.signature || (event.rule && "Rule " + event.rule), date(event.occurredAt || event.receivedAt)].filter(Boolean).join(" · ")}</small>
@@ -81,7 +84,7 @@ function Ranking({ title, rows, selected, blocked = false, onSelect, investigate
     <h3>{title}</h3>
     {rows.length ? <div className="mini-list">{rows.map(row =>
       <div key={row.ip} className="opnsense-rank">
-        <button type="button" className="ip-link" onClick={() => investigate(row.ip)}>{row.ip}</button>
+        <button type="button" className="ip-link" onClick={() => investigate(row.ip)}><Country code={row.country} flagOnly unknown="" /> {row.ip}</button>
         <div><strong>{(blocked ? row.blocked : row.count).toLocaleString()}</strong>
           <Button size="sm" variant="ghost" type="button" aria-label={"Filter events by " + row.ip}
             aria-pressed={selected === row.ip} onClick={() => onSelect(row.ip)}>Filter</Button></div>

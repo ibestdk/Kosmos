@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { date, useRead } from "./api";
+import { Country } from "./country";
 import { widgetTitles } from "./dashboard-layout";
 import { Panel, Pill, State } from "./shared";
 
@@ -8,7 +9,7 @@ type Latency = { p95Ms: number | null };
 type ProxyData = {
   summary: Latency & { requests: number; clientErrors: number; serverErrors: number };
   backends: (Latency & { backend: string; requests: number; serverErrors: number })[];
-  recent: { id: string; receivedAt: string; occurredAt?: string; sourceIp: string; frontend: string;
+  recent: { id: string; receivedAt: string; occurredAt?: string; sourceIp: string; sourceCountry?: string | null; frontend: string;
     backend: string; backendServer: string; httpStatus: number; durationMs: number | null }[];
 };
 
@@ -45,7 +46,7 @@ export function ProxyWidget({ hours, revision, investigate }: {
       {value.recent.length ? <div className="mini-list">
         {value.recent.map(row => <div className="opnsense-event" key={row.id}>
           <span><Pill>{String(row.httpStatus)}</Pill> <button type="button" className="ip-link" onClick={() => investigate(row.sourceIp)}>
-            {row.sourceIp}</button> · {row.frontend} → {row.backend}/{row.backendServer}</span>
+            <Country code={row.sourceCountry} flagOnly unknown="" /> {row.sourceIp}</button> · {row.frontend} → {row.backend}/{row.backendServer}</span>
           <small>{ms(row.durationMs)} · {date(row.occurredAt || row.receivedAt)}</small>
         </div>)}
       </div> : <State>No HAProxy HTTP log records in this range.</State>}
