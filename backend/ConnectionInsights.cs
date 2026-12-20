@@ -58,6 +58,7 @@ internal static class ConnectionInsights
         return Results.Ok(new { total, unique, countries = countries.OrderByDescending(x => x.Value).Select(x => new { country = x.Key, count = x.Value }),
             unknown = total - countries.Sum(x => x.Value), mappedAddressLimit = 1000, geoIpConfigured = geo.HasCountryDatabase,
             dbIpAttribution = geo.CountryUsesDbIp, maxMindAttribution = geo.UsesMaxMind, geoRulesConfigured = rules.Length > 0,
-            iocMeaning = "Blocked sources found in the current KOSMOS threat indicator list", ports, hosts, comparison });
+            iocMeaning = "Blocked sources found in the current KOSMOS threat indicator list", ports,
+            hosts = hosts.Select(x => new { x.Key, x.Count, country = TrafficEvidence.ResolveCountry(geo, x.Key) }), comparison });
     }
 }

@@ -94,7 +94,7 @@ public static class TrafficEvidence
     private static bool ValidCountry(string? country) => country is null || country == "unknown" ||
         country.Length == 2 && country.All(char.IsAsciiLetter);
 
-    private static string? ResolveCountry(GeoIp geo, string value) =>
+    internal static string? ResolveCountry(GeoIp geo, string value) =>
         IPAddress.TryParse(value, out var ip) && UptimeProbe.IsPublic(ip) ? geo.CountryCode(ip) : null;
 
     private static bool MatchesCountry(string? selected, string? actual) =>

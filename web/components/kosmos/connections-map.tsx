@@ -16,7 +16,7 @@ const graticule = geoGraticule10();
 const countryNames = new Intl.DisplayNames(["en"], { type: "region" });
 type Country = { country: string; count: number };
 type Insight = { unique: number; geoRulesConfigured: boolean; mappedAddressLimit: number;
-  ports: { port: number; count: number }[]; hosts: { key: string; count: number }[];
+  ports: { port: number; count: number }[]; hosts: { key: string; count: number; country?: string | null }[];
   comparison?: { beforeFrom: string; beforeUntil: string; afterFrom: string; afterUntil: string;
     before: { action: string; count: number }[]; after: { action: string; count: number }[] } };
 type Origins = Partial<Insight> & { countries: Country[]; total: number; unknown: number; geoIpConfigured: boolean; maxMindAttribution: boolean; dbIpAttribution: boolean };
@@ -78,7 +78,7 @@ export function ConnectionsMap({ hours, revision, admin, operate }: { hours: str
         {category === "ioc" && <p className="muted">Blocked source IPs matched against the current KOSMOS indicator list. A match does not identify the blocking rule.</p>}
         {value && <div className="health-grid"><div><span>Unique source IPs</span><strong>{value.unique?.toLocaleString()}</strong></div>
           <div><span>Top destination ports</span><strong>{value.ports?.map(row => row.port + " · " + row.count.toLocaleString()).join(", ") || "—"}</strong></div>
-          <div><span>Top destination hosts (IP)</span><strong>{value.hosts?.map(row => row.key + " · " + row.count.toLocaleString()).join(", ") || "—"}</strong></div></div>}
+          <div><span>Top destination hosts (IP)</span><strong>{value.hosts?.length ? value.hosts.map((row, index) => <span key={row.key}>{index > 0 && ", "}<Country code={row.country} flagOnly unknown="" /> {row.key} · {row.count.toLocaleString()}</span>) : "—"}</strong></div></div>}
         <form className="actions" onSubmit={event => { event.preventDefault(); const parsed = new Date(policyInput);
           if (!Number.isNaN(parsed.valueOf())) setPolicyAt(parsed.toISOString()); }}>
           <label>Policy enabled at (browser local time) <input type="datetime-local" value={policyInput} onChange={event => setPolicyInput(event.target.value)} required /></label>

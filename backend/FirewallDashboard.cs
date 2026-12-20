@@ -30,7 +30,7 @@ public sealed class FirewallEvent
 
 internal static class FirewallDashboard
 {
-    public static async Task<IResult> Get(Store db, IConfiguration config, int? hours, string? ip, CancellationToken ct)
+    public static async Task<IResult> Get(Store db, GeoIp geo, IConfiguration config, int? hours, string? ip, CancellationToken ct)
     {
         if (ip is not null)
         {
@@ -64,14 +64,19 @@ internal static class FirewallDashboard
             enabled = config.GetValue<bool>("OPNSENSE_SYSLOG_ENABLED"),
             blockedCount = totals.Where(x => x.Kind == "Firewall" && x.Action == "Blocked").Sum(x => x.Count),
             idsCount = totals.Where(x => x.Kind == "Suricata").Sum(x => x.Count),
-            blocked, repeated, recent
+            blocked = blocked.Select(x => new { x.Ip, x.Count, x.Blocked, country = TrafficEvidence.ResolveCountry(geo, x.Ip) }),
+            repeated = repeated.Select(x => new { x.Ip, x.Count, x.Blocked, country = TrafficEvidence.ResolveCountry(geo, x.Ip) }),
+            recent = recent.Select(x => new { x.Id, x.ReceivedAt, x.OccurredAt, x.Firewall, x.Kind, x.Action, x.SourceIp,
+                x.DestinationIp, x.DestinationPort, x.Interface, x.Direction, x.Protocol, x.Rule, x.Signature,
+                sourceCountry = TrafficEvidence.ResolveCountry(geo, x.SourceIp),
+                destinationCountry = TrafficEvidence.ResolveCountry(geo, x.DestinationIp) })
         });
     }
 
     private sealed record ProxySummary(long Requests, long ClientErrors, long ServerErrors, int? P95Ms);
     private sealed record BackendSummary(string Backend, long Requests, long ServerErrors, int? P95Ms);
 
-    public static async Task<IResult> GetProxy(Store db, int? hours, string? backend, CancellationToken ct)
+    public static async Task<IResult> GetProxy(Store db, GeoIp geo, int? hours, string? backend, CancellationToken ct)
     {
         if (backend is { Length: > 128 }) return Results.BadRequest();
         var start = DateTimeOffset.UtcNow.AddHours(-Math.Clamp(hours ?? 24, 1, 168));
@@ -97,6 +102,8 @@ internal static class FirewallDashboard
             .Select(x => new { x.Id, x.ReceivedAt, x.OccurredAt, x.SourceIp, x.Frontend, x.Backend,
                 x.BackendServer, x.HttpStatus, x.DurationMs, x.RequestId }).ToListAsync(ct);
         await snapshot.CommitAsync(ct);
-        return Results.Ok(new { summary, backends, recent });
+        return Results.Ok(new { summary, backends, recent = recent.Select(x => new { x.Id, x.ReceivedAt, x.OccurredAt, x.SourceIp,
+            x.Frontend, x.Backend, x.BackendServer, x.HttpStatus, x.DurationMs, x.RequestId,
+            sourceCountry = TrafficEvidence.ResolveCountry(geo, x.SourceIp) }) });
     }
 }

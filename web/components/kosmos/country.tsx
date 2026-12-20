@@ -1,8 +1,9 @@
 const names = new Intl.DisplayNames(["en"], { type: "region", fallback: "none" });
 
-export function Country({ code, unknown = "Unknown" }: { code?: string | null; unknown?: string }) {
+export function Country({ code, unknown = "Unknown", flagOnly = false }: { code?: string | null; unknown?: string; flagOnly?: boolean }) {
   const iso = code?.toUpperCase();
   const name = iso && /^[A-Z]{2}$/.test(iso) ? names.of(iso) : undefined;
   if (!iso || !name) return <>{unknown}</>;
+  if (flagOnly) return <span className={"fi fi-" + iso.toLowerCase()} role="img" aria-label={name} title={name} />;
   return <><span className={"fi fi-" + iso.toLowerCase()} aria-hidden="true" /> {name}</>;
 }
