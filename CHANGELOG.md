@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.21.1
+## v0.21.2
 
 - Show GeoIP country flags beside public IPs in the OPNsense firewall, HAProxy traffic and Connection Origins widgets.
 
