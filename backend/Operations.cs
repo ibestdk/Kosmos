@@ -261,14 +261,16 @@ public static partial class Operations
         var alerts = await db.IncidentAlerts.Where(x => x.IncidentId == id).Join(db.Alerts, x => x.AlertId, x => x.Id, (_, a) => a)
             .OrderByDescending(x => x.LastSeen).Take(200).ToListAsync(ct);
         var assets = alerts.Select(x => x.AssetId).Distinct().ToArray();
+        var analysisRuns = await db.Analyses.Where(x => x.IncidentId == id).OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.Id)
+            .Select(x => new { x.Id, x.Model, x.State, x.Result, x.Error, x.CreatedAt }).Take(20).ToListAsync(ct);
         return Results.Ok(new
         {
             incident, alerts, checklistSteps = ChecklistSteps,
             services = await AffectedServices(db, assets, id, ct),
             assets = await db.Assets.Where(x => assets.Contains(x.Id)).ToListAsync(ct),
             activity = await Timeline(db, "Incident", id, ct),
-            analysis = await db.Analyses.Where(x => x.IncidentId == id).OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.Id)
-                .Select(x => new { x.Id, x.Model, x.State, x.Result, x.Error, x.CreatedAt }).FirstOrDefaultAsync(ct)
+            analysis = analysisRuns.FirstOrDefault(),
+            analysisHistory = analysisRuns.Skip(1)
         });
     }
 
