@@ -240,7 +240,7 @@ export function IncidentDetail({ query, navigate, revision, user }: ViewProps) {
         {canEdit && <ActionForm submit="Link alerts" onSaved={refresh} onSubmit={f => request("/incidents/" + id, "POST", {
           alertIds: field(f, "alerts").split(/[\s,]+/).filter(Boolean),
         })}><Field label="Alert IDs (comma-separated)" name="alerts" required /></ActionForm>}</Panel>
-      {canEdit && <IncidentEvidence id={id} revision={revision} />}
+      {canEdit && <IncidentEvidence key={id} id={id} revision={revision} demo={!!incident.demo} onSaved={refresh} />}
       <Panel title="Affected assets">{assets.length ? <div className="mini-list">{assets.map(x => <button key={x.id} onClick={() => navigate("asset", { id: x.id })}>{x.name}</button>)}</div> : <State>No affected assets.</State>}</Panel>
       <IncidentServices services={services ?? []} navigate={navigate} />
       <Panel title="SOC Triage" action={analysis && <Pill>{analysis.state}</Pill>}>

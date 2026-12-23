@@ -196,6 +196,13 @@ test("sign-in and operations dashboard", async ({ page }) => {
     await page.getByRole("button", { name: "Create incident with evidence" }).click();
     await expect(page.getByRole("heading", { name: "Investigate 192.0.2.3" })).toBeVisible();
     await expect(page.getByText("Synthetic verification alert")).toBeVisible();
+    await page.getByText("Find and attach events by IP", { exact: true }).click();
+    await page.getByLabel("Source IP address", { exact: true }).fill("192.0.2.35");
+    await page.getByRole("button", { name: "Search", exact: true }).click();
+    await page.getByRole("checkbox", { name: /Select HAProxy event/ }).first().check();
+    await page.getByRole("button", { name: "Attach to incident", exact: true }).click();
+    await expect(page.getByText("Attached", { exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Investigate 192.0.2.3" })).toBeVisible();
     await page.getByRole("button", { name: "Overview", exact: true }).click();
     await page.getByRole("button", { name: "Firewall", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Firewall", exact: true })).toBeVisible();

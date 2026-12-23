@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.22.1
+
+- Search for IP events and attach investigation evidence directly from the incident page.
+
 ## v0.22.0
 
 - Add Incident SOC Triage for linked OPNsense, Suricata and HAProxy evidence, with analyst review and analysis history.

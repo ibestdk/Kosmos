@@ -29,11 +29,15 @@ export function IpInvestigation({ query, navigate, revision }: { query: Query; n
       </form>
     </Panel>
     {query.ip && <InvestigationResults key={[query.ip, query.hours, query.firewall, query.site].join("|")}
-      query={query} navigate={navigate} revision={revision} />}
+      query={query} navigate={navigate} revision={revision} onSource={source => navigate("investigation", { ...query, source })} />}
   </>;
 }
 
-function InvestigationResults({ query, navigate, revision }: { query: Query; navigate: Navigate; revision: number }) {
+type EvidenceTarget = { id: string; demo: boolean; attached: Evidence[]; onSaved: () => void };
+
+function InvestigationResults({ query, navigate, revision, onSource, target }: {
+  query: Query; navigate?: Navigate; revision: number; onSource: (source: string) => void; target?: EvidenceTarget;
+}) {
   const { value, error, refresh } = useRead<Investigation>("/investigation/ip?" + searchString(query), revision);
   const [rows, setRows] = useState<Row[]>([]);
   const count = (source: string) => value?.counts.find(x => x.source === source)?.count ?? 0;
@@ -52,26 +56,29 @@ function InvestigationResults({ query, navigate, revision }: { query: Query; nav
         {value.maxMindAttribution && <p className="muted">This product includes GeoLite2 data created by <a href="https://www.maxmind.com">MaxMind</a>.</p>}
         <div className="actions" aria-label="Timeline sources">
           <Button size="sm" variant={!query.source ? "secondary" : "ghost"} aria-pressed={!query.source}
-            onClick={() => navigate("investigation", { ...query, source: "" })}>All sources</Button>
+            onClick={() => onSource("")}>All sources</Button>
           {sources.map(source => <Button key={source} size="sm" variant={query.source === source ? "secondary" : "ghost"}
-            aria-pressed={query.source === source} onClick={() => navigate("investigation", { ...query, source })}>
+            aria-pressed={query.source === source} onClick={() => onSource(source)}>
             {source} <strong>{count(source).toLocaleString()}</strong>
           </Button>)}
         </div>
         {total > value.limit && <p className="muted">Showing the latest {value.limit} of {total.toLocaleString()} matches.</p>}
         {value.items.length ? <div className="mini-list investigation-events">{value.items.map(row => {
           const key = row.source + row.id;
+          const attached = target?.attached.some(item => item.source === row.source && item.eventId === row.id);
+          const incompatible = target && target.demo !== !!row.demo;
           return <div key={key}>
             <EventRow row={row} />
+            {attached ? <small>Attached</small> : incompatible ? <small>Different incident environment</small> :
             <input type="checkbox" aria-label={"Select " + row.source + " event " + row.id}
               checked={rows.some(item => item.source + item.id === key)}
               disabled={rows.length >= value.limit && !rows.some(item => item.source + item.id === key)}
-              onChange={() => toggle(row)} />
+              onChange={() => toggle(row)} />}
           </div>;
         })}</div> : <State>No matching events in this time range.</State>}
       </>}
     </Panel>
-    {rows.length > 0 && <AttachEvidence rows={rows} query={query} ip={query.ip} navigate={navigate} clear={() => setRows([])} />}
+    {rows.length > 0 && <AttachEvidence rows={rows} query={query} ip={query.ip} navigate={navigate} target={target} clear={() => setRows([])} />}
   </div>;
 }
 
@@ -82,8 +89,8 @@ function EventRow({ row }: { row: Omit<Row, "id"> }) {
   </span>;
 }
 
-function AttachEvidence({ rows, ip, query, navigate, clear }: {
-  rows: Row[]; ip: string; query: Query; navigate: Navigate; clear: () => void;
+function AttachEvidence({ rows, ip, query, navigate, clear, target }: {
+  rows: Row[]; ip: string; query: Query; navigate?: Navigate; clear: () => void; target?: EvidenceTarget;
 }) {
   const [mode, setMode] = useState("existing");
   const [incident, setIncident] = useState<Incident | null>(null);
@@ -92,7 +99,7 @@ function AttachEvidence({ rows, ip, query, navigate, clear }: {
   const mixed = new Set(rows.map(row => !!row.demo)).size > 1;
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (working || mixed || mode === "existing" && !incident) return;
+    if (working || mixed || !target && mode === "existing" && !incident) return;
     const data = new FormData(event.currentTarget);
     setError("");
     setWorking(true);
@@ -100,9 +107,12 @@ function AttachEvidence({ rows, ip, query, navigate, clear }: {
       const result = await request<{ incidentId: string }>("/investigation/evidence", "POST", {
         ip, hours: Number(query.hours || 24), firewall: query.firewall || undefined, site: query.site || undefined,
         events: rows.map(({ id, source }) => ({ id, source })),
-        ...(mode === "existing" ? { incidentId: incident?.id } : { title: String(data.get("title") || "").trim(), priority: Number(data.get("priority")) }),
+        ...(target || mode === "existing" ? { incidentId: target?.id ?? incident?.id } : { title: String(data.get("title") || "").trim(), priority: Number(data.get("priority")) }),
       });
-      navigate("incident", { id: result.incidentId });
+      if (target) {
+        target.onSaved();
+        clear();
+      } else navigate?.("incident", { id: result.incidentId });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not attach evidence.");
     } finally { setWorking(false); }
@@ -110,7 +120,7 @@ function AttachEvidence({ rows, ip, query, navigate, clear }: {
   return <Panel title={"Attach evidence · " + rows.length + " selected"}
     action={<Button size="sm" variant="ghost" onClick={clear} disabled={working}>Clear selection</Button>}>
     <form onSubmit={save} className="stack">
-      <label className="field"><span>Destination</span><select value={mode} onChange={e => { setError(""); setMode(e.target.value); }}>
+      {!target && <><label className="field"><span>Destination</span><select value={mode} onChange={e => { setError(""); setMode(e.target.value); }}>
         <option value="existing">Existing incident</option><option value="new">New incident</option>
       </select></label>
       {mode === "existing" ? <IncidentPicker incident={incident} setIncident={setIncident} demo={!!rows[0].demo} /> :
@@ -119,9 +129,9 @@ function AttachEvidence({ rows, ip, query, navigate, clear }: {
           <label className="field"><span>Priority</span><select name="priority" defaultValue="2">
             {levels.map((level, index) => <option value={index} key={level}>{level}</option>)}
           </select></label>
-        </div>}
+        </div>}</>}
       {(mixed || error) && <p role="alert" className="error">{mixed ? "Select production or demo events separately." : error}</p>}
-      <div className="actions"><Button type="submit" disabled={working || mixed || (mode === "existing" && (!incident || incident.demo !== !!rows[0].demo))}>
+      <div className="actions"><Button type="submit" disabled={working || mixed || (!target && mode === "existing" && (!incident || incident.demo !== !!rows[0].demo))}>
         {working ? "Saving…" : mode === "existing" ? "Attach to incident" : "Create incident with evidence"}
       </Button></div>
     </form>
@@ -152,13 +162,33 @@ export function IncidentPicker({ incident, setIncident, demo }: {
   </>;
 }
 
-export function IncidentEvidence({ id, revision }: { id: string; revision: number }) {
+export function IncidentEvidence({ id, revision, demo, onSaved }: { id: string; revision: number; demo: boolean; onSaved: () => void }) {
   const { value, error, refresh } = useRead<Evidence[]>("/incidents/" + id + "/evidence", revision);
+  const [query, setQuery] = useState<Query>({});
+  function search(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const ip = String(data.get("ip") ?? "").trim();
+    if (ip) setQuery({ ip, hours: String(data.get("hours")) });
+  }
   return <Panel title="Investigation evidence">
     {!value ? <State error={error} retry={refresh} /> : value.length ? <div className="mini-list investigation-events">
       {value.map(row => <div key={row.source + row.eventId}>
         <EventRow row={{ ...row, detail: [row.sourceIp, row.detail].filter(Boolean).join(" · ") }} />
       </div>)}
     </div> : <State>No investigation evidence attached.</State>}
+    <details>
+      <summary>Find and attach events by IP</summary>
+      <form className="investigation-search" onSubmit={search}>
+        <label className="field"><span>Source IP address</span><input name="ip" required maxLength={64} placeholder="IPv4 or IPv6" /></label>
+        <label className="field"><span>Time range</span><select name="hours" defaultValue="24">
+          <option value="1">Last hour</option><option value="24">Last 24 hours</option><option value="168">Last 7 days</option>
+        </select></label>
+        <Button type="submit"><Search /> Search</Button>
+      </form>
+      {query.ip && <InvestigationResults key={query.ip + "|" + query.hours} query={query} revision={revision}
+        onSource={source => setQuery(current => ({ ...current, source }))}
+        target={{ id, demo, attached: value ?? [], onSaved: () => { refresh(); onSaved(); } }} />}
+    </details>
   </Panel>;
 }
