@@ -43,6 +43,9 @@ public sealed partial class Store(DbContextOptions<Store> options) : IdentityDbC
         b.Entity<FirewallEvent>().HasIndex(x => x.ReceivedAt);
         b.Entity<FirewallEvent>().HasIndex(x => new { x.Kind, x.ReceivedAt });
         b.Entity<FirewallEvent>().HasIndex(x => new { x.SourceIp, x.ReceivedAt });
+        b.Entity<FirewallEvent>().HasIndex(x => new { x.SourceIp, x.ReceivedAt }, "IX_FirewallEvents_IpTimeline")
+            .IncludeProperties(x => new { x.Kind, x.Firewall, x.OccurredAt, x.Id })
+            .IsCreatedConcurrently();
         b.Entity<Site>().HasKey(x => x.Name);
         b.Entity<Integration>().HasIndex(x => x.KeyHash).IsUnique();
         b.Entity<Delivery>().HasIndex(x => new { x.IntegrationId, x.ExternalEventId, x.EventType }).IsUnique();

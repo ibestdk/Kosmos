@@ -109,3 +109,15 @@ indicator list. It does not establish which firewall rule caused the block.
 Policy comparisons use the manually supplied enable time and show the actual
 time windows. The country map summarizes the top 1,000 source IPs; the
 remaining events are included in the unknown or beyond-limit count.
+
+### Incident IP search index
+
+The database migration creates a covering index for source IP and received
+time with `CREATE INDEX CONCURRENTLY`. It retains the existing smaller index.
+Allow additional disk and I/O capacity for the new index and build, and
+schedule upgrades on large installations during a low-traffic window.
+PostgreSQL continues to allow writes during the build. The Compose startup
+sequence waits for migration before starting the updated API.
+
+The Incident search scans only firewall, Suricata and HAProxy data. Source
+counts are exact and can still take longer for busy IPs over wide time ranges.

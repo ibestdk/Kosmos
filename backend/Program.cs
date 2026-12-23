@@ -125,6 +125,8 @@ if (command is "migrate" or "bootstrap-admin")
             throw new InvalidOperationException("Database is ahead of this image. Restore its matching backup before downgrading.");
         var rolePassword = config["DB_ROLE_PASSWORD"];
         if (rolePassword is not null) RuntimeDatabase.ValidatePassword(rolePassword);
+        // Concurrent index builds on retained firewall logs can outlast the normal API query timeout.
+        db.Database.SetCommandTimeout(TimeSpan.FromHours(2));
         await db.Database.MigrateAsync();
         if (rolePassword is not null) await RuntimeDatabase.Provision(db, rolePassword);
         return;

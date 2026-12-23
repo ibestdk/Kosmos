@@ -36,26 +36,31 @@ internal static class IpInvestigation
         group.MapGet("/incidents/{id:guid}/evidence", ReadEvidence);
     }
 
-    private static async Task<IResult> Search(string ip, int? hours, string? source, string? firewall, string? site,
+    private static async Task<IResult> Search(string ip, int? hours, string? source, string? firewall, string? site, bool? networkOnly,
         Store db, GeoIp geo, CancellationToken ct)
     {
-        if (!ValidScope(ip, firewall, site, out var address) || source is not null && !Sources.Contains(source))
+        if (!ValidScope(ip, firewall, site, out var address) ||
+            source is not null && (!Sources.Contains(source) || networkOnly == true && source == "Wazuh"))
             return Results.BadRequest(new { error = "Enter a valid IPv4 or IPv6 address and filters." });
         var start = Start(hours);
         var network = NetworkEvents(db, address, start, firewall);
         var wazuh = WazuhEvents(db, address, start, site);
         var counts = await network.GroupBy(x => x.Kind)
             .Select(g => new { source = g.Key, count = g.LongCount() }).ToListAsync(ct);
-        counts.Add(new { source = "Wazuh", count = await wazuh.LongCountAsync(ct) });
+        if (networkOnly != true)
+            counts.Add(new { source = "Wazuh", count = await wazuh.LongCountAsync(ct) });
         var items = new List<Match>();
         if (source != "Wazuh")
         {
             if (source is not null) network = network.Where(x => x.Kind == source);
-            var rows = await network.OrderByDescending(x => x.OccurredAt ?? x.ReceivedAt).ThenByDescending(x => x.Id)
-                .Take(TimelineLimit).ToListAsync(ct);
+            // Rank narrow index-backed rows first; read full event payloads only for the selected IDs.
+            var top = network.OrderByDescending(x => x.OccurredAt ?? x.ReceivedAt).ThenByDescending(x => x.Id)
+                .Select(x => x.Id).Take(TimelineLimit);
+            var rows = await top.Join(db.FirewallEvents.AsNoTracking(), id => id, row => row.Id, (_, row) => row)
+                .ToListAsync(ct);
             items.AddRange(rows.Select(NetworkMatch));
         }
-        if (source is null or "Wazuh")
+        if (networkOnly != true && (source is null or "Wazuh"))
         {
             var rows = await wazuh.OrderByDescending(x => x.LastSeen).ThenByDescending(x => x.Id)
                 .Take(TimelineLimit).ToListAsync(ct);
@@ -77,8 +82,6 @@ internal static class IpInvestigation
             return Results.BadRequest();
 
         var selected = input.Events.Distinct().ToHashSet();
-        var networkIds = selected.Where(x => x.Source != "Wazuh").Select(x => x.Id).ToArray();
-        var wazuhIds = selected.Where(x => x.Source == "Wazuh").Select(x => x.Id).ToArray();
         var start = Start(input.Hours);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var incident = input.IncidentId is Guid id
@@ -90,8 +93,12 @@ internal static class IpInvestigation
             .Where(x => x.IncidentId == incident.Id).Select(x => new Selection(x.EventId, x.Source)).ToListAsync(ct);
         // A retried attachment remains successful after the source data expires.
         selected.ExceptWith(existing);
-        var network = await NetworkEvents(db, address, start, input.Firewall).Where(x => networkIds.Contains(x.Id)).ToListAsync(ct);
-        var wazuh = await WazuhEvents(db, address, start, input.Site).Where(x => wazuhIds.Contains(x.Id)).ToListAsync(ct);
+        var networkIds = selected.Where(x => x.Source != "Wazuh").Select(x => x.Id).ToArray();
+        var wazuhIds = selected.Where(x => x.Source == "Wazuh").Select(x => x.Id).ToArray();
+        var network = networkIds.Length == 0 ? [] :
+            await NetworkEvents(db, address, start, input.Firewall).Where(x => networkIds.Contains(x.Id)).ToListAsync(ct);
+        var wazuh = wazuhIds.Length == 0 ? [] :
+            await WazuhEvents(db, address, start, input.Site).Where(x => wazuhIds.Contains(x.Id)).ToListAsync(ct);
         var matches = network.Select(NetworkMatch).Concat(wazuh.Select(WazuhMatch))
             .Where(x => selected.Contains(new Selection(x.Id, x.Source))).ToArray();
         if (matches.Length != selected.Count)
@@ -140,8 +147,8 @@ internal static class IpInvestigation
     private static IQueryable<FirewallEvent> NetworkEvents(Store db, IPAddress address, DateTimeOffset start, string? firewall)
     {
         var ip = address.ToString();
-        return db.FirewallEvents.AsNoTracking().Where(x => x.SourceIp == ip && x.ReceivedAt >= start &&
-            (firewall == null || x.Firewall == firewall));
+        var rows = db.FirewallEvents.AsNoTracking().Where(x => x.SourceIp == ip && x.ReceivedAt >= start);
+        return firewall is null ? rows : rows.Where(x => x.Firewall == firewall);
     }
 
     private static IQueryable<Alert> WazuhEvents(Store db, IPAddress address, DateTimeOffset start, string? site)
