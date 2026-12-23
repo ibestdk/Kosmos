@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.22.2
 
 - Speed up incident IP evidence searches with a covering PostgreSQL index and load full firewall events only after selecting the latest 100.
 
