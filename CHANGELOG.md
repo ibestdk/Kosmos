@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.22.1
 
 - Search for IP events and attach investigation evidence directly from the incident page.
 
