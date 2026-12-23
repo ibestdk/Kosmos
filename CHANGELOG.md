@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.22.0
+
+- Add Incident SOC Triage for linked OPNsense, Suricata and HAProxy evidence, with analyst review and analysis history.
+
 ## v0.21.2
 
 - Show GeoIP country flags beside public IPs in the OPNsense firewall, HAProxy traffic and Connection Origins widgets.

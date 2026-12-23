@@ -12,7 +12,7 @@ public static partial class Operations
     public sealed record CorrelationInput(Guid ZabbixId, Guid WazuhId);
     public sealed record DutyInput(int FromUtc, int UntilUtc, string? Primary, string? Escalation, int EscalateAfter);
     public sealed record WorkflowInput(bool Acknowledge, string[]? Checklist);
-    public sealed record AnalysisReview(Guid AnalysisId, string Decision);
+    public sealed record AnalysisReview(Guid AnalysisId, string Decision, string? Correction);
 
     private static void MapDesk(RouteGroupBuilder api)
     {
@@ -169,7 +169,10 @@ public static partial class Operations
 
     private static async Task<IResult> ReviewAnalysis(Guid id, AnalysisReview input, Store db, HttpContext c, CancellationToken ct)
     {
-        if (input.Decision is not ("Approved" or "Rejected")) return Results.BadRequest();
+        var correction = input.Correction?.Trim();
+        if (input.Decision is not ("Approved" or "Edited" or "Rejected") ||
+            (input.Decision == "Edited" ? correction is not { Length: > 0 and <= 2000 } : !string.IsNullOrEmpty(correction)))
+            return Results.BadRequest(new { error = "An edited review requires a correction of 1 to 2000 characters." });
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var incident = await LockIncident(id, db, ct);
         if (incident is null) return Results.NotFound();
@@ -177,12 +180,12 @@ public static partial class Operations
             .OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.Id).FirstOrDefaultAsync(ct);
         if (current?.Id != input.AnalysisId || current.State != "Completed")
             return Results.Conflict(new { error = "Review the current completed analysis." });
-        if (incident.ReviewedAnalysisId != input.AnalysisId || incident.AnalysisDecision != input.Decision)
+        if (incident.ReviewedAnalysisId != input.AnalysisId || incident.AnalysisDecision != input.Decision || input.Decision == "Edited")
         {
             incident.ReviewedAnalysisId = input.AnalysisId;
             incident.AnalysisDecision = input.Decision;
             incident.AnalysisReviewedBy = c.User.Identity!.Name;
-            Record(db, c, "Incident", id, $"AI recommendations {input.Decision.ToLowerInvariant()}", input.AnalysisId.ToString());
+            Record(db, c, "Incident", id, $"AI recommendations {input.Decision.ToLowerInvariant()}", correction is null or "" ? input.AnalysisId.ToString() : $"{input.AnalysisId} · {correction}");
         }
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);

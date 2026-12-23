@@ -302,6 +302,11 @@ if (process.env.KOSMOS_MOCK_AI === "1") {
   await operator.request("/incidents/" + incident.id + "/analysis-review",
     { method: "POST", body: { analysisId: result.id, decision: "Approved" }, expected: 204 });
   assert.equal((await viewer.request("/incidents/" + incident.id)).incident.analysisDecision, "Approved");
+  await operator.request("/incidents/" + incident.id + "/analysis-review",
+    { method: "POST", body: { analysisId: result.id, decision: "Edited", correction: "Analyst verified the source timeline." }, expected: 204 });
+  const reviewed = await viewer.request("/incidents/" + incident.id);
+  assert.equal(reviewed.incident.analysisDecision, "Edited");
+  assert(reviewed.activity.some(item => item.detail?.includes("Analyst verified the source timeline.")));
   const cached = await operator.request(analysisPath, { method: "POST" });
   assert.equal(cached.state, "Completed");
   await client.request("/settings", { method: "POST", body: { key: "AiDailyBudget", value: 0 }, expected: 204 });

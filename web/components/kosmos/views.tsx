@@ -14,6 +14,7 @@ type AssetResponse = { asset: Asset; status: string; identities: { id: string; s
   alerts: Alert[]; incidents: Incident[]; metrics: Metrics[] };
 type IncidentResponse = { incident: Incident; alerts: Alert[]; assets: Asset[]; activity: Activity[];
   services: AffectedService[]; checklistSteps: string[];
+  analysisHistory?: { id: string; state: string; error?: string; model: string; result?: string; createdAt: string }[];
   analysis?: { id: string; state: string; error?: string; model: string; result?: string } };
 
 function Filters({ query, onApply, children }: { query: Query; onApply: (query: Query) => void; children: ReactNode }) {
@@ -242,21 +243,30 @@ export function IncidentDetail({ query, navigate, revision, user }: ViewProps) {
       {canEdit && <IncidentEvidence id={id} revision={revision} />}
       <Panel title="Affected assets">{assets.length ? <div className="mini-list">{assets.map(x => <button key={x.id} onClick={() => navigate("asset", { id: x.id })}>{x.name}</button>)}</div> : <State>No affected assets.</State>}</Panel>
       <IncidentServices services={services ?? []} navigate={navigate} />
-      <Panel title="AI analysis" action={analysis && <Pill>{analysis.state}</Pill>}>
+      <Panel title="SOC Triage" action={analysis && <Pill>{analysis.state}</Pill>}>
         {analysis?.error && <State error={analysis.error} />}
-        {analysis?.result && <AnalysisResult result={analysis.result} navigate={navigate} />}
+        {analysis?.result && <AnalysisResult result={analysis.result} navigate={navigate} alerts={alerts} />}
         {analysis?.state === "Completed" && <>
           {incident.reviewedAnalysisId === analysis.id && <p>{incident.analysisDecision} by {incident.analysisReviewedBy}</p>}
           {canEdit && <div className="actions">{["Approved", "Rejected"].map(decision =>
-            <ActionForm key={decision} submit={decision === "Approved" ? "Approve recommendations" : "Reject recommendations"} onSaved={refresh}
+            <ActionForm key={decision} submit={decision === "Approved" ? "Confirm analysis" : "Reject analysis"} onSaved={refresh}
               onSubmit={() => request("/incidents/" + id + "/analysis-review", "POST", { analysisId: analysis.id, decision })} />)}
           </div>}
+          {canEdit && <ActionForm key={analysis.id} submit="Save corrected analysis" onSaved={refresh} onSubmit={f => request("/incidents/" + id + "/analysis-review", "POST", { analysisId: analysis.id, decision: "Edited", correction: field(f, "correction") })}>
+            <label>Corrected assessment<textarea name="correction" maxLength={2000} required /></label>
+          </ActionForm>}
         </>}
+        {value.analysisHistory?.map(run => <details key={run.id}><summary>{date(run.createdAt)} · {run.state} · {run.model}</summary>
+          {run.result && <AnalysisResult result={run.result} navigate={navigate} alerts={alerts} />}
+          {run.error && <State error={run.error} />}
+        </details>)}
         {ai.value?.state === "Disabled" && <State>OpenRouter is disabled.</State>}
         {ai.value?.state === "Configured" && !ai.value.available && <State>Configure the per-attempt budget before requesting analysis.</State>}
         {ai.error && <State error={ai.error} retry={ai.refresh} />}
         {ai.value?.state === "Configured" && ai.value.available && canEdit && analysis?.state !== "Queued" &&
-          <ActionForm submit="Request analysis" onSaved={refresh} onSubmit={() => request("/incidents/" + id + "/analysis", "POST")} />}
+          <ActionForm submit="Analyze" onSaved={refresh} onSubmit={() => request("/incidents/" + id + "/analysis", "POST")}>
+            <p className="muted">Sends linked alert metadata and selected network evidence summaries to the configured AI provider.</p>
+          </ActionForm>}
       </Panel>
     </div><div className="stack">
       <IncidentWorkflow incident={incident} steps={checklistSteps ?? []} canEdit={canEdit} refresh={refresh} />
@@ -274,7 +284,7 @@ export function IncidentDetail({ query, navigate, revision, user }: ViewProps) {
     </div></div></>;
 }
 
-function AnalysisResult({ result, navigate }: { result: string; navigate: Navigate }) {
+function AnalysisResult({ result, navigate, alerts }: { result: string; navigate: Navigate; alerts: Alert[] }) {
   const parsed = JSON.parse(result) as { summary: string; impact: string; observedFacts: string[]; hypotheses: string[];
     recommendedChecks: string[]; alertIds: string[] };
   return <div className="stack" lang="th">
@@ -282,7 +292,7 @@ function AnalysisResult({ result, navigate }: { result: string; navigate: Naviga
     <Fields entries={[["Observed facts", parsed.observedFacts.join("\n")], ["Hypotheses", parsed.hypotheses.join("\n")],
       ["Recommended checks", parsed.recommendedChecks.join("\n")]]} />
     {parsed.alertIds.length > 0 && <div className="mini-list" aria-label="Evidence alerts">{parsed.alertIds.map(id =>
-      <button key={id} className="link-button" onClick={() => navigate("alert", { id })}>Evidence · {id}</button>)}</div>}
+      alerts.some(alert => alert.id === id) ? <button key={id} className="link-button" onClick={() => navigate("alert", { id })}>Alert · {id}</button> : <span key={id}>Network evidence · {id}</span>)}</div>}
   </div>;
 }
 
