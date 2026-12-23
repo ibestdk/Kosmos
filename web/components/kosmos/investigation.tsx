@@ -38,7 +38,8 @@ type EvidenceTarget = { id: string; demo: boolean; attached: Evidence[]; onSaved
 function InvestigationResults({ query, navigate, revision, onSource, target }: {
   query: Query; navigate?: Navigate; revision: number; onSource: (source: string) => void; target?: EvidenceTarget;
 }) {
-  const { value, error, refresh } = useRead<Investigation>("/investigation/ip?" + searchString(query), revision);
+  const { value, error, refresh } = useRead<Investigation>(
+    "/investigation/ip?" + searchString(target ? { ...query, networkOnly: "true" } : query), revision);
   const [rows, setRows] = useState<Row[]>([]);
   const count = (source: string) => value?.counts.find(x => x.source === source)?.count ?? 0;
   const total = query.source ? count(query.source) : sources.reduce((sum, source) => sum + count(source), 0);
@@ -57,7 +58,7 @@ function InvestigationResults({ query, navigate, revision, onSource, target }: {
         <div className="actions" aria-label="Timeline sources">
           <Button size="sm" variant={!query.source ? "secondary" : "ghost"} aria-pressed={!query.source}
             onClick={() => onSource("")}>All sources</Button>
-          {sources.map(source => <Button key={source} size="sm" variant={query.source === source ? "secondary" : "ghost"}
+          {sources.filter(source => !target || source !== "Wazuh").map(source => <Button key={source} size="sm" variant={query.source === source ? "secondary" : "ghost"}
             aria-pressed={query.source === source} onClick={() => onSource(source)}>
             {source} <strong>{count(source).toLocaleString()}</strong>
           </Button>)}
