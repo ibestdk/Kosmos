@@ -29,6 +29,7 @@ const env = { ...process.env, ALLOW_INSECURE_HTTP: oidc ? "false" : "true", KOSM
   KOSMOS_DYNAMIC_IP_RANGE: process.env.TEST_DYNAMIC_IP_RANGE || "172.29.89.128/25",
   KOSMOS_DB_PASSWORD: randomBytes(32).toString("hex"), KOSMOS_APP_DB_PASSWORD: randomBytes(32).toString("hex"), COMPOSE_FILE: files,
   KOSMOS_VERSION: version, KOSMOS_IMAGE_REPOSITORY: testImagePrefix, ADMIN_USERNAME: "test-admin", ADMIN_PASSWORD: password,
+  KOSMOS_POSTGRES_IMAGE: "postgres:17",
   KOSMOS_ADMIN_USERNAME: "test-admin", KOSMOS_ADMIN_PASSWORD: password, KOSMOS_URL: origin, KOSMOS_COMPOSE_PROJECT: project,
   KOSMOS_EXPECT_UPGRADE: "1", KOSMOS_MOCK_AI: mock ? "1" : "0", KOSMOS_MOCK_AUTO_TRIAGE: mock ? "1" : "0",
   KOSMOS_SETUP_TOKEN: oidc ? randomBytes(32).toString("hex") : "",
@@ -42,11 +43,20 @@ const caFile = "artifacts/" + project + "-ca.crt";
 try {
   await mkdir("artifacts", { recursive: true });
   run("dotnet", ["ef", "migrations", "script", "0", "OpenRouterGui", "--project", "backend", "--output", "artifacts/" + project + ".sql"]);
-  compose("up", "-d", "--wait", "db");
+  compose("up", "-d", "--wait", "--no-build", "--pull", "missing", "db");
   compose("cp", "artifacts/" + project + ".sql", "db:/tmp/kosmos-baseline.sql");
   compose("exec", "-T", "db", "psql", "-U", "kosmos", "-d", "kosmos", "-v", "ON_ERROR_STOP=1", "-f", "/tmp/kosmos-baseline.sql");
   if (!oidc) run("docker", ["compose", "-p", project, "exec", "-T", "db", "psql", "-U", "kosmos", "-d", "kosmos", "-v", "ON_ERROR_STOP=1"],
     'INSERT INTO "Sites" ("Name","Environment") VALUES (\'upgrade-baseline\',\'Verification\');\n');
+  const inspectDatabase = () => execFileSync("docker", ["compose", "-p", project, "exec", "-T", "db", "psql", "-U", "kosmos",
+    "-d", "kosmos", "-XAt", "-v", "ON_ERROR_STOP=1", "-c", "SELECT system_identifier FROM pg_control_system()"],
+  { env, encoding: "utf8" }).trim();
+  const originalCluster = inspectDatabase();
+  delete env.KOSMOS_POSTGRES_IMAGE;
+  compose("up", "-d", "--build", "--wait", "db");
+  assert.equal(inspectDatabase(), originalCluster, "The PostgreSQL image must reuse the existing database cluster.");
+  compose("exec", "-T", "db", "sh", "-ec", 'test "$(id -un "$(awk \'/^Uid:/ { print $2 }\' /proc/1/status)")" = postgres && ! command -v gosu');
+  console.log("PASS PostgreSQL 17 image upgrade reuses the original cluster and runs as postgres");
   compose("up", "-d", "--build");
   let ca;
   if (oidc || firewall) {

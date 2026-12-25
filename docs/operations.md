@@ -6,7 +6,16 @@ Use `docker compose ps -a` to check service states. Use `docker compose logs mig
 
 Run a single production Compose project for this deployment. Keep the project name and volume locations stable between releases. Record the image tag and database backup ID before applying an upgrade. The API can be redeployed independently of the persistent database; migrations run through the dedicated Compose service. In K3s the migration command can run as a Job and the API as a Deployment gated by that Job.
 
-If a release upload is interrupted, dispatch the Publish release workflow with the existing tag. The workflow verifies that tag, retries registry publication, and pulls both versioned images before completing the release.
+If a release upload is interrupted, dispatch the Publish release workflow with the existing tag. The workflow verifies that tag, retries registry publication, and pulls the versioned images before completing the release.
+
+From v0.22.5, the release Compose file uses the KOSMOS PostgreSQL 17 image.
+It keeps the PostgreSQL 17.12 Debian Trixie base and replaces the entrypoint's
+privilege drop with Debian's `setpriv`. Keep the same Compose project name,
+database credentials, data volume and mount at `/var/lib/postgresql/data`.
+For a custom Compose file, copy the new `db.image` value from the release.
+Take and verify a backup first. If the existing database image uses a different
+distribution or extra PostgreSQL extensions, check compatibility on a copy of the
+volume before making the switch.
 
 ## Backup
 
