@@ -1,9 +1,13 @@
 x-build: &build
   context: ./backend
   args:
-    VERSION: ${KOSMOS_VERSION:-0.22.4}
+    VERSION: ${KOSMOS_VERSION:-0.22.5}
 
 services:
+  db:
+    build:
+      context: ./postgres
+    pull_policy: never
   migrate:
     build: *build
     pull_policy: never

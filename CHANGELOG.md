@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.22.5
+
+- Publish a PostgreSQL 17.12 image that uses Debian setpriv in place of gosu, preserving the existing data mount.
+- Verify that an upgrade from the upstream PostgreSQL 17 image reuses the original cluster and retained records.
+
 ## v0.22.4
 
 - Update Caddy to 2.11.9 and the optional MaxMind GeoIP updater to 8.0.0.

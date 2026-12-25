@@ -85,7 +85,7 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then released=true; fi
           license_labels=()
           if [[ -f LICENSE ]]; then license_labels=(--label "org.opencontainers.image.licenses=MIT"); fi
-          for part in api web; do
+          for part in api web postgres; do
             path="$part"
             if [[ "$part" == api ]]; then path=backend; fi
             image="$IMAGE-$part:$VERSION"
