@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.22.3
 
 - Show recent IP evidence before counting matches in Incidents. Load exact source totals on demand.
 
