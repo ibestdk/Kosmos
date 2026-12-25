@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.22.4
+
+- Update Caddy to 2.11.9 and the optional MaxMind GeoIP updater to 8.0.0.
+- Remove npm and npx from the deployed Web image. Build-time npm workflows are unchanged.
+
 ## v0.22.3
 
 - Show recent IP evidence before counting matches in Incidents. Load exact source totals on demand.

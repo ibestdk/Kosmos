@@ -7,6 +7,8 @@ COPY . ./
 RUN npm run build
 
 FROM node:24-bookworm-slim
+# The runtime starts server.js directly. Keep npm and its dependencies in the build stage only.
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=3000
 COPY --from=build --chown=node:node /app/.next/standalone ./
