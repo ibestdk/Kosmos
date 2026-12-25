@@ -8,8 +8,9 @@ import { Panel, Pill, State } from "./shared";
 const sources = ["Firewall", "Suricata", "HAProxy", "Wazuh"] as const;
 type Row = { id: string; source: string; sourceIp: string; origin: string; at: string; summary: string; detail: string; demo?: boolean };
 type Evidence = Omit<Row, "id"> & { eventId: string };
+type SourceCount = { source: string; count: number };
 type Investigation = { ip: string; country?: string; countrySources?: { source?: string; secondaryCountry?: string; secondarySource?: string }; maxMindAttribution: boolean; dbIpAttribution: boolean; limit: number; items: Row[];
-  counts: { source: string; count: number }[] };
+  counts: SourceCount[] };
 
 export function IpInvestigation({ query, navigate, revision }: { query: Query; navigate: Navigate; revision: number }) {
   function search(event: FormEvent<HTMLFormElement>) {
@@ -39,9 +40,15 @@ function InvestigationResults({ query, navigate, revision, onSource, target }: {
   query: Query; navigate?: Navigate; revision: number; onSource: (source: string) => void; target?: EvidenceTarget;
 }) {
   const { value, error, refresh } = useRead<Investigation>(
-    "/investigation/ip?" + searchString(target ? { ...query, networkOnly: "true" } : query), revision);
+    "/investigation/ip?" + searchString(target ? { ...query, networkOnly: "true", includeCounts: "false" } : query), revision);
   const [rows, setRows] = useState<Row[]>([]);
-  const count = (source: string) => value?.counts.find(x => x.source === source)?.count ?? 0;
+  const [showCounts, setShowCounts] = useState(false);
+  const countsPath = "/investigation/ip/network-counts?" + searchString({
+    ip: query.ip, hours: query.hours ?? "", firewall: query.firewall ?? "",
+  });
+  const networkCounts = useRead<SourceCount[]>(target && showCounts ? countsPath : null);
+  const counts = target ? networkCounts.value : value?.counts;
+  const count = (source: string) => counts?.find(x => x.source === source)?.count ?? 0;
   const total = query.source ? count(query.source) : sources.reduce((sum, source) => sum + count(source), 0);
   function toggle(row: Row) {
     const matches = (item: Row) => item.id === row.id && item.source === row.source;
@@ -49,7 +56,7 @@ function InvestigationResults({ query, navigate, revision, onSource, target }: {
   }
   return <div className="stack investigation-results">
     <Panel title={value ? "Timeline · " + value.ip : "Timeline"}
-      action={<Button size="sm" variant="ghost" onClick={refresh}>Refresh</Button>}>
+      action={<Button size="sm" variant="ghost" onClick={() => { refresh(); if (showCounts) networkCounts.refresh(); }}>Refresh</Button>}>
       {!value ? <State error={error} retry={refresh} /> : <>
         {value.country && <p className="muted">Source country · <Country code={value.country} /> {value.countrySources?.source && <>· {value.countrySources.source}</>}
           {value.countrySources?.secondaryCountry && value.countrySources.secondarySource && <> · {value.countrySources.secondarySource} <Country code={value.countrySources.secondaryCountry} /></>}
@@ -60,9 +67,12 @@ function InvestigationResults({ query, navigate, revision, onSource, target }: {
             onClick={() => onSource("")}>All sources</Button>
           {sources.filter(source => !target || source !== "Wazuh").map(source => <Button key={source} size="sm" variant={query.source === source ? "secondary" : "ghost"}
             aria-pressed={query.source === source} onClick={() => onSource(source)}>
-            {source} <strong>{count(source).toLocaleString()}</strong>
+            {source}{counts && <> <strong>{count(source).toLocaleString()}</strong></>}
           </Button>)}
+          {target && !showCounts && <Button size="sm" variant="ghost" onClick={() => setShowCounts(true)}>Show counts</Button>}
         </div>
+        {showCounts && !networkCounts.value && <State error={networkCounts.error} retry={networkCounts.refresh}>Counting matching events…</State>}
+        {!counts && value.items.length === value.limit && <p className="muted">Showing the latest {value.limit} matches.</p>}
         {total > value.limit && <p className="muted">Showing the latest {value.limit} of {total.toLocaleString()} matches.</p>}
         {value.items.length ? <div className="mini-list investigation-events">{value.items.map(row => {
           const key = row.source + row.id;

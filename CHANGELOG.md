@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.22.3
+
+- Show recent IP evidence before counting matches in Incidents. Load exact source totals on demand.
+
 ## v0.22.2
 
 - Speed up incident IP evidence searches with a covering PostgreSQL index and load full firewall events only after selecting the latest 100.

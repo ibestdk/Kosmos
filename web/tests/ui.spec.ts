@@ -200,6 +200,8 @@ test("sign-in and operations dashboard", async ({ page }) => {
     await page.getByLabel("Source IP address", { exact: true }).fill("192.0.2.35");
     await page.getByRole("button", { name: "Search", exact: true }).click();
     await page.getByRole("checkbox", { name: /Select HAProxy event/ }).first().check();
+    await page.getByRole("button", { name: "Show counts", exact: true }).click();
+    await expect(page.getByRole("button", { name: "HAProxy 1", exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Attach to incident", exact: true }).click();
     await expect(page.getByText("Attached", { exact: true })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Investigate 192.0.2.3" })).toBeVisible();

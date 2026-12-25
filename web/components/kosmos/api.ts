@@ -29,10 +29,11 @@ export async function request<T>(path: string, method = "GET", body?: object, si
   return (response.status === 204 ? undefined : await response.json()) as T;
 }
 
-export function useRead<T>(path: string, revision = 0) {
+export function useRead<T>(path: string | null, revision = 0) {
   const [result, set] = useState<{ path: string; value?: T; error?: string }>({ path: "" });
   const [retry, refresh] = useState(0);
   useEffect(() => {
+    if (path === null) return;
     const controller = new AbortController();
     request<T>(path, "GET", undefined, controller.signal).then(value => {
       if (!controller.signal.aborted) set({ path, value });
