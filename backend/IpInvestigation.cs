@@ -24,6 +24,7 @@ internal static class IpInvestigation
 
     private sealed record Match(Guid Id, string Source, string SourceIp, string Origin, DateTimeOffset At,
         string Summary, string Detail, bool Demo = false);
+    private sealed record SourceCount(string Source, long Count);
     private sealed record Selection(Guid Id, string Source);
     private sealed record EvidenceInput(string Ip, int? Hours, string? Firewall, string? Site, Selection[] Events,
         Guid? IncidentId, string? Title, int Priority);
@@ -32,11 +33,12 @@ internal static class IpInvestigation
     {
         var group = api.MapGroup("").RequireAuthorization("Operate");
         group.MapGet("/investigation/ip", Search);
+        group.MapGet("/investigation/ip/network-counts", CountNetwork);
         group.MapPost("/investigation/evidence", Attach);
         group.MapGet("/incidents/{id:guid}/evidence", ReadEvidence);
     }
 
-    private static async Task<IResult> Search(string ip, int? hours, string? source, string? firewall, string? site, bool? networkOnly,
+    private static async Task<IResult> Search(string ip, int? hours, string? source, string? firewall, string? site, bool? networkOnly, bool? includeCounts,
         Store db, GeoIp geo, CancellationToken ct)
     {
         if (!ValidScope(ip, firewall, site, out var address) ||
@@ -45,10 +47,9 @@ internal static class IpInvestigation
         var start = Start(hours);
         var network = NetworkEvents(db, address, start, firewall);
         var wazuh = WazuhEvents(db, address, start, site);
-        var counts = await network.GroupBy(x => x.Kind)
-            .Select(g => new { source = g.Key, count = g.LongCount() }).ToListAsync(ct);
-        if (networkOnly != true)
-            counts.Add(new { source = "Wazuh", count = await wazuh.LongCountAsync(ct) });
+        List<SourceCount> counts = includeCounts == false ? [] : await NetworkCounts(network, ct);
+        if (includeCounts != false && networkOnly != true)
+            counts.Add(new("Wazuh", await wazuh.LongCountAsync(ct)));
         var items = new List<Match>();
         if (source != "Wazuh")
         {
@@ -72,6 +73,16 @@ internal static class IpInvestigation
             items = items.OrderByDescending(x => x.At).ThenByDescending(x => x.Id).Take(TimelineLimit)
         });
     }
+
+    private static async Task<IResult> CountNetwork(string ip, int? hours, string? firewall, Store db, CancellationToken ct)
+    {
+        if (!ValidScope(ip, firewall, null, out var address))
+            return Results.BadRequest(new { error = "Enter a valid IPv4 or IPv6 address and filters." });
+        return Results.Ok(await NetworkCounts(NetworkEvents(db, address, Start(hours), firewall), ct));
+    }
+
+    private static Task<List<SourceCount>> NetworkCounts(IQueryable<FirewallEvent> network, CancellationToken ct) =>
+        network.GroupBy(x => x.Kind).OrderBy(g => g.Key).Select(g => new SourceCount(g.Key, g.LongCount())).ToListAsync(ct);
 
     private static async Task<IResult> Attach(EvidenceInput input, Store db, HttpContext http, CancellationToken ct)
     {

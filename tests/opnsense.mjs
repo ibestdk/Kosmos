@@ -142,6 +142,10 @@ export async function verifySyslog(fixture, origin, username, password) {
   const networkTimeline = await admin.request("/investigation/ip?ip=192.0.2.3&hours=1&networkOnly=true");
   assert.deepEqual(networkTimeline.items, timeline.items);
   assert.deepEqual(networkTimeline.counts, timeline.counts.filter(x => x.source !== "Wazuh"));
+  const recentOnly = await admin.request("/investigation/ip?ip=192.0.2.3&hours=1&networkOnly=true&includeCounts=false");
+  assert.deepEqual(recentOnly.items, networkTimeline.items);
+  assert.deepEqual(recentOnly.counts, []);
+  assert.deepEqual(await admin.request("/investigation/ip/network-counts?ip=192.0.2.3&hours=1"), networkTimeline.counts);
   assert.equal((await admin.request("/investigation/ip?ip=192.0.2.3&firewall=other-firewall")).items.length, 0);
   const proxyIp = await admin.request("/investigation/ip?ip=2001%3Adb8%3A%3A35&source=HAProxy");
   assert.equal(proxyIp.items[0].source, "HAProxy");
