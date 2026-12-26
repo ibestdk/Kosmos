@@ -25,11 +25,40 @@ const FILTERS: { id: UptimeFilter; label: string }[] = [
   { id: "paused", label: "Paused" },
 ];
 
-export function SslUptimeOverview({ query, navigate, revision, user }: ViewProps) {
+const MODE_COPY: Record<string, { heading: string; description: string }> = {
+  ssl: {
+    heading: "SSL Certificates",
+    description: "Monitor HTTPS endpoints and TLS certificate expiration across monitored services.",
+  },
+  website: {
+    heading: "Website Monitoring",
+    description: "Track HTTP and HTTPS availability, response times, and probe status across sites.",
+  },
+  api: {
+    heading: "API Monitoring",
+    description: "Inspect API endpoint health checks, response latency, and TLS validity across services.",
+  },
+};
+
+export function SslUptimeOverview({
+  query,
+  navigate,
+  revision,
+  user,
+  title,
+  embedded = false,
+}: ViewProps & { embedded?: boolean }) {
   const canOperate = user.role !== "Viewer";
+  const mode = query.mode || "";
+  const copy = MODE_COPY[mode] ?? {
+    heading: "Uptime & SSL certificates",
+    description: "Consolidated HTTP/HTTPS uptime checks and TLS certificate expiration across monitored services.",
+  };
+
   const services = useRead<ServiceListRow[]>(canOperate ? "/operations/services" : null, revision);
-  const [site, setSite] = useState(query.site ?? "");
+  const [localSite, setLocalSite] = useState(query.site ?? "");
   const [filter, setFilter] = useState<UptimeFilter>("all");
+  const [httpsOnly, setHttpsOnly] = useState(mode === "ssl");
   const [search, setSearch] = useState("");
   const [reload, setReload] = useState(0);
   const [state, setState] = useState<{
@@ -40,10 +69,13 @@ export function SslUptimeOverview({ query, navigate, revision, user }: ViewProps
     loadedAt: number;
   }>({ key: "", entries: [], failed: 0, truncated: false, loadedAt: 0 });
 
-  const sites = useMemo(
-    () => [...new Set((services.value ?? []).map(row => row.service.site))].sort((a, b) => a.localeCompare(b)),
-    [services.value],
-  );
+  const site = embedded ? localSite : (query.site ?? "").trim();
+
+  const sites = useMemo(() => {
+    const names = new Set((services.value ?? []).map(row => row.service.site));
+    if (site) names.add(site);
+    return [...names].sort((a, b) => a.localeCompare(b));
+  }, [services.value, site]);
 
   const scopedServices = useMemo(() => {
     const list = (services.value ?? []).map(row => row.service);
@@ -78,19 +110,33 @@ export function SslUptimeOverview({ query, navigate, revision, user }: ViewProps
   }, [canOperate, services.value, targetServices, fetchKey, isTruncated]);
 
   const loading = canOperate && Boolean(services.value) && targetServices.length > 0 && state.key !== fetchKey;
-  const rows = useMemo(
-    () => (state.key === fetchKey ? aggregateUptimeChecks(state.entries, state.loadedAt) : []),
-    [state, fetchKey],
-  );
+  const rows = useMemo(() => {
+    if (state.key !== fetchKey) return [];
+    const all = aggregateUptimeChecks(state.entries, state.loadedAt);
+    return httpsOnly ? all.filter(row => row.isHttps) : all;
+  }, [state, fetchKey, httpsOnly]);
   const summary = useMemo(() => summarizeAggregatedChecks(rows), [rows]);
   const visible = useMemo(
     () => filterAggregatedChecks(rows, { site, filter, search }),
     [rows, site, filter, search],
   );
 
+  function changeSite(nextSite: string) {
+    if (embedded) {
+      setLocalSite(nextSite);
+    } else {
+      navigate("ssl-uptime", { ...(mode ? { mode } : {}), site: nextSite });
+    }
+  }
+
+  function handleRefresh() {
+    services.refresh();
+    setReload(x => x + 1);
+  }
+
   if (!canOperate) {
     return (
-      <Panel title="Uptime & SSL certificates">
+      <Panel title={title || copy.heading}>
         <State error="Operator access required to view HTTP uptime checks and TLS certificate expiry." />
       </Panel>
     );
@@ -98,9 +144,12 @@ export function SslUptimeOverview({ query, navigate, revision, user }: ViewProps
 
   return (
     <div className="stack">
-      <Panel
-        title="Uptime & SSL certificates"
-        action={
+      {!embedded && (
+        <div className="page-heading">
+          <div>
+            <h1>{title || copy.heading}</h1>
+            <p>{copy.description}</p>
+          </div>
           <div className="actions">
             <Button
               type="button"
@@ -108,31 +157,43 @@ export function SslUptimeOverview({ query, navigate, revision, user }: ViewProps
               variant="outline"
               onClick={() => navigate("operations", { tab: "Service health" })}
             >
-              Service list
+              Service health
             </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              onClick={() => {
-                services.refresh();
-                setReload(x => x + 1);
-              }}
-            >
+            <Button type="button" size="sm" variant="ghost" onClick={handleRefresh}>
               <RefreshCw />
               Refresh
             </Button>
           </div>
+        </div>
+      )}
+
+      <Panel
+        title={embedded ? "Uptime & SSL certificates" : "Check filters"}
+        action={
+          embedded ? (
+            <div className="actions">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => navigate("operations", { tab: "Service health" })}
+              >
+                Service list
+              </Button>
+              <Button type="button" size="sm" variant="ghost" onClick={handleRefresh}>
+                <RefreshCw />
+                Refresh
+              </Button>
+            </div>
+          ) : undefined
         }
       >
         <div className="stack">
-          <p className="muted">
-            Consolidated HTTP/HTTPS uptime checks and TLS certificate expiration across monitored services.
-          </p>
+          {embedded && <p className="muted">{copy.description}</p>}
           <div className="filters">
             <label className="field">
               <span>Site</span>
-              <select aria-label="Filter checks by site" value={site} onChange={event => setSite(event.target.value)}>
+              <select aria-label="Filter checks by site" value={site} onChange={event => changeSite(event.target.value)}>
                 <option value="">All sites ({sites.length})</option>
                 {sites.map(name => (
                   <option key={name} value={name}>
@@ -151,6 +212,10 @@ export function SslUptimeOverview({ query, navigate, revision, user }: ViewProps
                 placeholder="Service, check name or URL…"
                 onChange={event => setSearch(event.target.value)}
               />
+            </label>
+            <label className="session-switch">
+              <input type="checkbox" checked={httpsOnly} onChange={event => setHttpsOnly(event.target.checked)} />
+              HTTPS endpoints only
             </label>
           </div>
           <div className="actions" role="group" aria-label="Uptime check filter">
@@ -175,7 +240,9 @@ export function SslUptimeOverview({ query, navigate, revision, user }: ViewProps
           Loading monitored services…
         </State>
       ) : !targetServices.length ? (
-        <State>No monitored services configured for this selection.</State>
+        <State>
+          {site ? `No monitored services configured for ${site}.` : "No monitored services configured for this selection."}
+        </State>
       ) : loading ? (
         <State>Loading uptime checks and TLS certificates…</State>
       ) : (
@@ -214,10 +281,10 @@ export function SslUptimeOverview({ query, navigate, revision, user }: ViewProps
             </p>
           )}
 
-          <Panel title="Configured checks & certificates">
+          <Panel title={mode === "ssl" ? "TLS certificates" : "Configured checks & certificates"}>
             {!visible.length ? (
               <State>
-                {rows.length ? "No uptime checks match the current filters." : "No HTTP/HTTPS uptime checks configured yet."}
+                {rows.length ? "No uptime checks match the current filters." : "No matching HTTP/HTTPS uptime checks configured yet."}
               </State>
             ) : (
               <div className="table-wrap">

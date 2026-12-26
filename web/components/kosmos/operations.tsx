@@ -121,7 +121,7 @@ function Services(props: ViewProps) {
     return <ServiceDependencyMap {...props} embedded />;
   }
   if (query.display === "uptime" && !selected) {
-    return <SslUptimeOverview {...props} />;
+    return <SslUptimeOverview {...props} embedded />;
   }
   const impact = selected && user.role !== "Viewer" &&
     <ServiceImpactView id={selected.service.id} query={query} navigate={navigate} user={user} />;
