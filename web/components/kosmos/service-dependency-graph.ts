@@ -137,7 +137,7 @@ function statusTone(status: string, atRisk?: boolean, targetMissed?: boolean) {
   if (atRisk) return "high";
   if (normalized === "stale") return "stale";
   if (normalized === "healthy") return "healthy";
-  if (normalized === "ingress") return "low";
+  if (normalized === "mapped") return "low";
   return "unknown";
 }
 
@@ -297,7 +297,7 @@ export function buildServiceDependencyGraph(records: ServiceDependencyRecord[]):
           kind: "backend",
           label: binding.backend,
           subtitle: `${binding.firewall} · HAProxy`,
-          status: "Ingress",
+          status: "Mapped",
           tone: "low",
           site: service.site,
           backend: binding,

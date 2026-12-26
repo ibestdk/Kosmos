@@ -53,6 +53,7 @@ export function ServiceDependencyMap({
   embedded = false,
 }: ViewProps & { embedded?: boolean }) {
   const { value: services, error, refresh } = useRead<ServiceDependencyRecord[]>("/operations/services", revision);
+  const configuredSites = useRead<{ name: string }[]>(user.role === "Admin" ? "/sites" : null, revision);
   const canOperate = user.role !== "Viewer";
 
   const [impactBackends, setImpactBackends] = useState<Record<string, ServiceProxyBinding[]>>({});
@@ -64,12 +65,15 @@ export function ServiceDependencyMap({
   const drag = useRef<{ pointerId: number; x: number; y: number; originX: number; originY: number } | null>(null);
   const stageRef = useRef<HTMLDivElement>(null);
 
+  const requestedSite = (query.site ?? "").trim();
   const sites = useMemo(() => {
     const names = new Set((services ?? []).map(item => item.service.site));
+    for (const site of configuredSites.value ?? []) names.add(site.name);
+    if (requestedSite) names.add(requestedSite);
     return [...names].sort((a, b) => a.localeCompare(b));
-  }, [services]);
+  }, [services, configuredSites.value, requestedSite]);
 
-  const activeSite = query.site && sites.includes(query.site) ? query.site : "";
+  const activeSite = requestedSite;
   const activeHealth: HealthFilter = HEALTH_FILTERS.some(item => item.id === query.health)
     ? (query.health as HealthFilter)
     : "all";
@@ -368,7 +372,7 @@ export function ServiceDependencyMap({
         <State error={error} retry={refresh}>
           Loading service dependency graph…
         </State>
-      ) : !services.length ? (
+      ) : !services.length && !activeSite ? (
         <Panel title="Topology">
           <div className="stack">
             <State>No monitored services are configured yet.</State>
@@ -385,9 +389,13 @@ export function ServiceDependencyMap({
           </div>
         </Panel>
       ) : !graph.nodes.length ? (
-        <Panel title="Topology">
+        <Panel title={activeSite ? `Dependency topology · ${activeSite}` : "Topology"}>
           <div className="stack">
-            <State>No services or dependencies match the selected site and filters.</State>
+            <State>
+              {activeSite && !search.trim() && activeHealth === "all"
+                ? `No monitored services are configured for ${activeSite}.`
+                : "No services or dependencies match the selected site and filters."}
+            </State>
             <div className="actions">
               <Button
                 type="button"
@@ -400,6 +408,16 @@ export function ServiceDependencyMap({
               >
                 Clear filters
               </Button>
+              {activeSite && user.role === "Admin" && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => navigate("operations", { tab: "Service health" })}
+                >
+                  Configure services in Service health
+                </Button>
+              )}
             </div>
           </div>
         </Panel>
@@ -896,6 +914,7 @@ function DependencyInspector({
               ["Type", "HAProxy ingress backend"],
               ["Firewall", node.backend.firewall],
               ["Backend", node.backend.backend],
+              ["Health evidence", "Evaluated on routed services and HAProxy logs"],
               ["Routed services", String(downstreamNodes.length)],
             ]}
           />

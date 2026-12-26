@@ -28,8 +28,10 @@ async function setupApiMocks(
   options: {
     role: "Admin" | "Operator" | "Viewer";
     services: MockService[];
+    sites?: { name: string; environment: string }[];
     impactBackends?: Record<string, { firewall: string; backend: string }[]>;
     onImpactCalled?: (serviceId: string) => void;
+    onSitesCalled?: () => void;
   },
 ) {
   await page.route("**/hubs/updates**", route => route.abort());
@@ -69,6 +71,15 @@ async function setupApiMocks(
     }
     if (path === "/api/v1/operations/services") {
       await route.fulfill({ json: options.services });
+      return;
+    }
+    if (path === "/api/v1/sites") {
+      options.onSitesCalled?.();
+      if (options.role !== "Admin") {
+        await route.fulfill({ status: 403, json: { error: "Forbidden" } });
+        return;
+      }
+      await route.fulfill({ json: options.sites ?? [] });
       return;
     }
     const impactMatch = path.match(/^\/api\/v1\/operations\/services\/([^/]+)\/impact$/);
@@ -214,10 +225,14 @@ test("renders Service Dependency Map on direct NOC route, persists site filter o
 
 test("enforces Viewer role access without calling Operator-only impact endpoints", async ({ page }) => {
   const impactCalls: string[] = [];
+  let sitesCalled = 0;
   await setupApiMocks(page, {
     role: "Viewer",
     services: sampleServices,
     onImpactCalled: id => impactCalls.push(id),
+    onSitesCalled: () => {
+      sitesCalled++;
+    },
   });
 
   await page.goto("/noc/services/service-dependency-map");
@@ -226,6 +241,52 @@ test("enforces Viewer role access without calling Operator-only impact endpoints
   await expect(page.getByRole("button", { name: "View in Service health" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Open service impact" })).toHaveCount(0);
   expect(impactCalls).toHaveLength(0);
+  expect(sitesCalled).toBe(0);
+});
+
+test("handles empty sites, disconnected services, and unavailable health evidence without synthetic data", async ({ page }) => {
+  const disconnectedAndUnknown: MockService[] = [
+    ...sampleServices,
+    {
+      service: {
+        id: "44444444-4444-4444-4444-444444444444",
+        name: "Uninstrumented Service",
+        site: "HQ",
+        target: 99.9,
+        status: "Unknown",
+        availability: null,
+        observed: 0,
+        expected: 60,
+        burnHour: null,
+        burnSixHours: null,
+        atRisk: false,
+        targetMissed: false,
+      },
+      dependencies: [],
+    },
+  ];
+  await setupApiMocks(page, {
+    role: "Admin",
+    services: disconnectedAndUnknown,
+    sites: [
+      { name: "HQ", environment: "prod" },
+      { name: "DR", environment: "prod" },
+      { name: "Empty-Branch", environment: "staging" },
+    ],
+  });
+
+  await page.goto("/noc/services/service-dependency-map?site=Empty-Branch");
+  await expect(page.getByLabel("Filter by site")).toHaveValue("Empty-Branch");
+  await expect(page.getByText("No monitored services are configured for Empty-Branch.")).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel("Filter by site")).toHaveValue("Empty-Branch");
+  await expect(page.getByText("No monitored services are configured for Empty-Branch.")).toBeVisible();
+
+  await page.getByLabel("Filter by site").selectOption("HQ");
+  await expect(page.getByText(/Showing 2 disconnected dependency groups \(1 isolated\) in HQ/)).toBeVisible();
+  await page.getByRole("button", { name: /service Uninstrumented Service/ }).click();
+  await expect(page.getByText("No downstream dependencies recorded.")).toBeVisible();
+  await expect(page.getByText("Unknown", { exact: true }).first()).toBeVisible();
 });
 
 test("renders empty state and cyclic dependency warning cleanly", async ({ page }) => {
