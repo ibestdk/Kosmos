@@ -1,9 +1,9 @@
 "use client";
 
-import { useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { AlertTriangle, GitBranch, Layers, List, Maximize2, Minus, Network, Plus, RefreshCw, RotateCcw, Server, Share2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { date, useRead, type Query } from "./api";
+import { date, request, useRead, type Query } from "./api";
 import { Fields, Panel, Pill, State } from "./shared";
 import type { ViewProps } from "./views";
 import {
@@ -15,7 +15,45 @@ import {
   type DependencyNode,
   type HealthFilter,
   type ServiceDependencyRecord,
+  type ServiceProxyBinding,
 } from "./service-dependency-graph";
+
+const MAX_BINDING_SERVICES = 25;
+const BINDING_CONCURRENCY = 5;
+
+type ServiceBindingsResponse = {
+  serviceId: string;
+  bindings: ServiceProxyBinding[];
+};
+
+async function fetchBindingsBounded(serviceIds: string[], signal: AbortSignal) {
+  const bindingsByService: Record<string, ServiceProxyBinding[]> = {};
+  let failed = 0;
+  let cursor = 0;
+
+  async function worker() {
+    while (cursor < serviceIds.length && !signal.aborted) {
+      const id = serviceIds[cursor++];
+      try {
+        const res = await request<ServiceBindingsResponse>(
+          `/operations/services/${id}/bindings`,
+          "GET",
+          undefined,
+          signal,
+        );
+        if (Array.isArray(res?.bindings)) {
+          bindingsByService[id] = res.bindings;
+        }
+      } catch {
+        if (!signal.aborted) failed++;
+      }
+    }
+  }
+
+  const workers = Array.from({ length: Math.min(BINDING_CONCURRENCY, serviceIds.length) }, () => worker());
+  await Promise.all(workers);
+  return { bindingsByService, failed };
+}
 
 const HEALTH_FILTERS: { id: HealthFilter; label: string }[] = [
   { id: "all", label: "All health" },
@@ -57,6 +95,12 @@ export function ServiceDependencyMap({
   const [selectedId, setSelectedId] = useState<string | null>(() => (query.service ? serviceNodeId(query.service) : null));
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [bindingsReload, setBindingsReload] = useState(0);
+  const [bindingsState, setBindingsState] = useState<{
+    key: string;
+    byService: Record<string, ServiceProxyBinding[]>;
+    failed: number;
+  }>({ key: "", byService: {}, failed: 0 });
   const drag = useRef<{ pointerId: number; x: number; y: number; originX: number; originY: number } | null>(null);
   const stageRef = useRef<HTMLDivElement>(null);
 
@@ -73,10 +117,49 @@ export function ServiceDependencyMap({
     ? (query.health as HealthFilter)
     : "all";
 
-  const filteredRecords = useMemo(
-    () => filterServiceRecords(services ?? [], { site: activeSite, search, health: activeHealth }),
-    [services, activeSite, search, activeHealth],
+  const siteScopedServices = useMemo(() => {
+    const list = services ?? [];
+    return activeSite ? list.filter(item => item.service.site === activeSite) : list;
+  }, [services, activeSite]);
+
+  const bindingTargetIds = useMemo(
+    () => siteScopedServices.slice(0, MAX_BINDING_SERVICES).map(item => item.service.id),
+    [siteScopedServices],
   );
+  const bindingsTruncated = canOperate && siteScopedServices.length > MAX_BINDING_SERVICES;
+  const bindingsKey = `${revision}:${bindingsReload}:${bindingTargetIds.join(",")}`;
+
+  useEffect(() => {
+    if (!canOperate || !services || !bindingTargetIds.length) return;
+    const controller = new AbortController();
+    void fetchBindingsBounded(bindingTargetIds, controller.signal).then(({ bindingsByService, failed }) => {
+      if (controller.signal.aborted) return;
+      setBindingsState({ key: bindingsKey, byService: bindingsByService, failed });
+    });
+    return () => controller.abort();
+  }, [canOperate, services, bindingTargetIds, bindingsKey]);
+
+  const enrichedServices = useMemo(() => {
+    if (!services) return [];
+    const activeBindings = canOperate && bindingsState.key === bindingsKey ? bindingsState.byService : null;
+    if (!activeBindings) return services;
+    return services.map(item => {
+      const fetched = activeBindings[item.service.id];
+      return fetched ? { ...item, backends: fetched } : item;
+    });
+  }, [services, canOperate, bindingsState, bindingsKey]);
+
+  const filteredRecords = useMemo(
+    () => filterServiceRecords(enrichedServices, { site: activeSite, search, health: activeHealth }),
+    [enrichedServices, activeSite, search, activeHealth],
+  );
+
+  const bindingsFailed = canOperate && bindingsState.key === bindingsKey ? bindingsState.failed : 0;
+
+  function handleRefresh() {
+    refresh();
+    setBindingsReload(n => n + 1);
+  }
 
   const graph = useMemo(() => buildServiceDependencyGraph(filteredRecords), [filteredRecords]);
 
@@ -209,7 +292,7 @@ export function ServiceDependencyMap({
             >
               Service health
             </Button>
-            <Button type="button" size="sm" variant="ghost" onClick={refresh}>
+            <Button type="button" size="sm" variant="ghost" onClick={handleRefresh}>
               <RefreshCw />
               Refresh
             </Button>
@@ -416,6 +499,26 @@ export function ServiceDependencyMap({
               </small>
             </div>
           </div>
+
+          {bindingsTruncated && (
+            <div className="dep-map-banner" role="status">
+              <Layers size={16} aria-hidden="true" />
+              <span>
+                Showing HAProxy bindings for the first {MAX_BINDING_SERVICES} services in this view. Select a site to load
+                bindings for additional services.
+              </span>
+            </div>
+          )}
+
+          {bindingsFailed > 0 && (
+            <div className="dep-map-banner dep-map-banner-warn" role="status">
+              <AlertTriangle size={16} aria-hidden="true" />
+              <span>
+                HAProxy bindings could not be loaded for {bindingsFailed} service{bindingsFailed > 1 ? "s" : ""}.
+                Showing available service-to-asset dependencies.
+              </span>
+            </div>
+          )}
 
           {graph.summary.cycleEdges > 0 && (
             <div className="dep-map-banner dep-map-banner-warn" role="status">
