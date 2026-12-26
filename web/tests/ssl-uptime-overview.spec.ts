@@ -88,10 +88,29 @@ test("renders multi-service Uptime & SSL overview, filters expiring certificates
   await expect(page.getByRole("button", { name: "DR Health" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Storefront HTTPS" })).toHaveCount(0);
 
-  // Viewer role must not call /uptime endpoints
+  // Direct NOC route /noc/services/ssl-certificates, reload persistence, and round-trip to Service Overview
+  role = "Operator";
+  await page.goto("/noc/services/ssl-certificates");
+  const nocNav = page.getByRole("navigation", { name: "NOC navigation" });
+  await expect(nocNav.getByRole("link", { name: "SSL Certificates", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("heading", { name: "Uptime & SSL certificates" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Storefront HTTPS" })).toBeVisible();
+  await page.reload();
+  await expect(nocNav.getByRole("link", { name: "SSL Certificates", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("heading", { name: "Uptime & SSL certificates" })).toBeVisible();
+  await page.getByRole("button", { name: "Service list", exact: true }).click();
+  await expect(page).toHaveURL(/\/noc\/services\/service-overview$/);
+  await expect(page.getByRole("heading", { name: "Monitored services" })).toBeVisible();
+  await page.getByRole("button", { name: "Uptime & SSL", exact: true }).click();
+  await expect(page).toHaveURL(/\/noc\/services\/ssl-certificates$/);
+  await expect(page.getByRole("heading", { name: "Uptime & SSL certificates" })).toBeVisible();
+
+  // Viewer role must not call /uptime endpoints on either query or direct NOC route
   uptimeCalls.length = 0;
   role = "Viewer";
   await page.goto("/?view=operations&tab=Service+health&display=uptime");
   await expect(page.getByText(/Operator access required/)).toBeVisible();
+  await page.goto("/noc/services/ssl-certificates");
+  await expect(page.getByText("This NOC section requires elevated access.")).toBeVisible();
   expect(uptimeCalls).toHaveLength(0);
 });

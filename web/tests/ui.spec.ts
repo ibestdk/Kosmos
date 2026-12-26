@@ -138,6 +138,13 @@ test("NOC workspace has shareable routes and a grouped sidebar", async ({ page }
   await expect(page.getByRole("heading", { name: "Service Dependency Map", exact: true })).toBeVisible();
   expect(impactRequests).toHaveLength(0);
   page.off("request", trackImpact);
+  await noc.getByRole("link", { name: "SSL Certificates", exact: true }).click();
+  await expect(page).toHaveURL(/\/noc\/services\/ssl-certificates$/);
+  await expect(page.getByRole("heading", { name: "Uptime & SSL certificates" })).toBeVisible();
+  await page.reload();
+  await expect(noc.getByRole("link", { name: "SSL Certificates", exact: true })).toHaveAttribute("aria-current", "page");
+  await page.goBack();
+  await expect(page.getByRole("heading", { name: "Service Dependency Map", exact: true })).toBeVisible();
   await page.goBack();
   await expect(page.getByRole("heading", { name: "Network Topology" })).toBeVisible();
   await page.goBack();

@@ -26,7 +26,7 @@ const catalog: Record<string, Destination> = {
   "Service Overview": { view: "operations", query: { tab: "Service health" } },
   "Website Monitoring": { view: "operations", query: { tab: "Service health" }, access: "operate" },
   "API Monitoring": { view: "operations", query: { tab: "Service health" }, access: "operate" },
-  "SSL Certificates": { view: "operations", query: { tab: "Service health" }, access: "operate" },
+  "SSL Certificates": { view: "operations", query: { tab: "Service health", display: "uptime" }, access: "operate" },
   "Load Balancers": { view: "firewall", query: { kind: "HAProxy" }, access: "operate" },
   "Service Dependency Map": { view: "service-dependency-map" },
   "Restore Verification": { view: "operations", query: { tab: "Pipeline health" }, access: "operate" },
@@ -90,9 +90,15 @@ export const nocDetail: Record<string, string> = { alert: "alerts", incident: "i
 export function nocTarget(current: NocPage, view: string, query: Query) {
   const matches = (page: NocPage) => {
     const dest = page.destination;
-    return dest?.view === view && Object.entries(dest.query ?? {}).every(([key, value]) => query[key] == null || query[key] === value)
+    return dest?.view === view
+      && Object.entries(dest.query ?? {}).every(([key, value]) =>
+        key === "display" ? query[key] === value : (query[key] == null || query[key] === value))
       && (query.tab == null || query.tab === dest.query?.tab);
   };
+  if (query.display) {
+    const displayMatch = nocPages.find(page => matches(page) && page.destination?.query?.display === query.display);
+    if (displayMatch) return displayMatch;
+  }
   if (matches(current) || nocDetail[view] === current.destination?.view && view in nocDetail) return current;
   if (view === "asset") return nocDevices;
   if (view === "alert") return nocPages.find(page => page.title === "Event History");
