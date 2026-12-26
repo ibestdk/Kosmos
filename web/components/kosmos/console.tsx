@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ApiError, request, type Query, type User } from "./api";
 import { State } from "./shared";
+import { ConsoleErrorBoundary } from "./error-boundary";
 import { BootstrapForm } from "./setup";
 import { OperationsDesk } from "./operations";
 import { Overview } from "./overview";
@@ -38,6 +39,8 @@ const links = [
   { title: "Integrations", view: "integrations", icon: Plug, admin: true },
   { title: "Settings", view: "settings", icon: Settings, admin: true },
 ];
+
+const timeRangeViews = new Set(["overview", "alerts", "soc", "investigation", "threat-intelligence"]);
 
 type Route = { view: string; query: Query; noc?: NocPage };
 
@@ -198,7 +201,7 @@ export function Console() {
   function range(value: string) {
     setScope(value);
     localStorage.setItem("kosmos.hours", value);
-    if (["overview", "alerts", "soc", "investigation", "threat-intelligence"].includes(route.view)) navigate(route.view, { ...route.query, hours: value, page: "" });
+    if (timeRangeViews.has(route.view)) navigate(route.view, { ...route.query, hours: value, page: "" });
   }
 
   async function logout() {
@@ -280,7 +283,7 @@ export function Console() {
           <Activity size={16} /><span>{noc && "NOC / "}{page?.title || "Overview"}</span>{demo && <span className="demo">Demo data</span>}</div>
         <div className="toolbar-actions">
           <form className="global-search" onSubmit={search}><Search size={15} /><Input aria-label="Search alerts" name="q" placeholder="Search alerts…" maxLength={200} /></form>
-          {view !== "firewall" && <label className="range"><Clock3 size={15} /><select aria-label="Time range" value={query.hours || scope} onChange={e => range(e.target.value)}>
+          {timeRangeViews.has(view) && <label className="range"><Clock3 size={15} /><select aria-label="Time range" value={query.hours || scope} onChange={e => range(e.target.value)}>
             <option value="1">Last hour</option><option value="24">Last 24 hours</option><option value="72">Last 3 days</option><option value="168">Last 7 days</option>
           </select><ChevronDown size={13} /></label>}
           <AppearanceToggle light={light} onToggle={theme} />
@@ -289,7 +292,9 @@ export function Console() {
       <main className="workspace-body" id="console-main" tabIndex={-1} ref={main} aria-busy={pending}>
         <div className="connection" title="Live updates over SignalR"><span className={online ? "online" : ""} /><span role="status">{online ? "Live updates" : "Disconnected · polling"}</span><span className="timezone">Asia/Bangkok</span></div>
         {failed && <State error={failed} retry={loadUser} />}
-        <div className="console-page" key={(noc?.path ?? "/") + ":" + view}>{content}</div>
+        <div className="console-page" key={(noc?.path ?? "/") + ":" + view}>
+          <ConsoleErrorBoundary resetKey={(noc?.path ?? "/") + ":" + view}>{content}</ConsoleErrorBoundary>
+        </div>
       </main>
     </div>
   </div>;
