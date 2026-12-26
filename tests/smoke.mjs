@@ -274,6 +274,20 @@ assert(incidentDetail.incident.acknowledgedAt && incidentDetail.incident.checkli
 assert(incidentDetail.services.some(x => x.id === service.id));
 assert(incidentDetail.incident.closedAt && incidentDetail.activity.some(x => x.action === "Resolution updated"));
 const servicePath = "/operations/services/" + service.id;
+const bindingsPath = servicePath + "/bindings";
+await guest.request(bindingsPath, { expected: 401 });
+await viewer.request(bindingsPath, { expected: 403 });
+await operator.request("/operations/services/" + randomUUID() + "/bindings", { expected: 404 });
+assert.deepEqual(await operator.request(bindingsPath), { serviceId: service.id, bindings: [] });
+const bindings = [
+  { firewall: "edge-a", backend: "api" },
+  { firewall: "edge-a", backend: "web" },
+  { firewall: "edge-z", backend: "api" },
+];
+await client.request(bindingsPath, { method: "PUT", body: { backends: bindings.toReversed() }, expected: 204 });
+assert.deepEqual(await operator.request(bindingsPath), { serviceId: service.id, bindings });
+assert.deepEqual(await client.request(bindingsPath), { serviceId: service.id, bindings });
+console.log("PASS bindings-only service read authorization, not found, empty response and ordering");
 await viewer.request(servicePath + "/impact", { expected: 403 });
 await viewer.request(servicePath + "/uptime", { expected: 403 });
 await operator.request(servicePath + "/uptime", { method: "POST", body: {}, expected: 403 });

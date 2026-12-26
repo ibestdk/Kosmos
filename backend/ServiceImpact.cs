@@ -8,6 +8,7 @@ namespace Kosmos;
 
 internal static class ServiceImpact
 {
+    private const int MaxBindings = 12;
     internal sealed record Binding(string Firewall, string Backend);
     internal sealed record Link(Guid Id, string Name, string Site, string? From, string? Until);
     private sealed record Settings(string? Owner, Binding[] Backends);
@@ -21,15 +22,30 @@ internal static class ServiceImpact
     {
         var group = api.MapGroup("/operations/services/{id:guid}").RequireAuthorization("Operate");
         group.MapGet("/impact", Get);
+        group.MapGet("/bindings", GetBindings);
         group.MapPut("/bindings", Save).RequireAuthorization("Admin");
         group.MapPost("/evidence", Attach);
         UptimeApi.Map(group);
     }
 
+    private static async Task<IResult> GetBindings(Guid id, Store db, CancellationToken ct)
+    {
+        var result = await db.MonitoredServices.AsNoTracking().Where(service => service.Id == id)
+            .Select(service => new
+            {
+                ServiceId = service.Id,
+                Bindings = db.ServiceProxyBackends.Where(binding => binding.ServiceId == service.Id)
+                    .OrderBy(binding => binding.Firewall).ThenBy(binding => binding.Backend)
+                    .Take(MaxBindings)
+                    .Select(binding => new Binding(binding.Firewall, binding.Backend)).ToArray()
+            }).SingleOrDefaultAsync(ct);
+        return result is null ? Results.NotFound() : Results.Ok(result);
+    }
+
     private static async Task<IResult> Save(Guid id, Settings input, Store db, HttpContext http,
         UserManager<IdentityUser> users, CancellationToken ct)
     {
-        if (input.Backends is not { Length: <= 12 } ||
+        if (input.Backends is not { Length: <= MaxBindings } ||
             input.Backends.Any(x => x is null || !Valid(x.Firewall, 200) || !Valid(x.Backend, 128)) ||
             input.Owner is not null && !Valid(input.Owner, 100)) return Results.BadRequest();
         var owner = input.Owner is null ? null : await users.FindByNameAsync(input.Owner.Trim());
