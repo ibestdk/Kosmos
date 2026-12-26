@@ -29,6 +29,9 @@ async function setupApiMocks(
     role: "Admin" | "Operator" | "Viewer";
     services: MockService[];
     sites?: { name: string; environment: string }[];
+    serviceBindings?: Record<string, { firewall: string; backend: string }[]>;
+    failBindingsFor?: string[];
+    onBindingsCalled?: (serviceId: string) => void;
     impactBackends?: Record<string, { firewall: string; backend: string }[]>;
     onImpactCalled?: (serviceId: string) => void;
     onSitesCalled?: () => void;
@@ -80,6 +83,26 @@ async function setupApiMocks(
         return;
       }
       await route.fulfill({ json: options.sites ?? [] });
+      return;
+    }
+    const bindingsMatch = path.match(/^\/api\/v1\/operations\/services\/([^/]+)\/bindings$/);
+    if (bindingsMatch) {
+      const id = bindingsMatch[1];
+      options.onBindingsCalled?.(id);
+      if (options.role === "Viewer") {
+        await route.fulfill({ status: 403, json: { error: "Forbidden" } });
+        return;
+      }
+      if (options.failBindingsFor?.includes(id)) {
+        await route.fulfill({ status: 500, json: { error: "Bindings unavailable" } });
+        return;
+      }
+      await route.fulfill({
+        json: {
+          serviceId: id,
+          bindings: options.serviceBindings?.[id] ?? [],
+        },
+      });
       return;
     }
     const impactMatch = path.match(/^\/api\/v1\/operations\/services\/([^/]+)\/impact$/);
@@ -222,12 +245,17 @@ test("renders Service Dependency Map on direct NOC route, persists site filter o
   expect(impactCalls).toHaveLength(0);
 });
 
-test("enforces Viewer role access without calling Operator-only impact endpoints", async ({ page }) => {
+test("enforces Viewer role access without calling Operator-only impact or bindings endpoints", async ({ page }) => {
   const impactCalls: string[] = [];
+  const bindingsCalls: string[] = [];
   let sitesCalled = 0;
   await setupApiMocks(page, {
     role: "Viewer",
     services: sampleServices,
+    serviceBindings: {
+      "11111111-1111-1111-1111-111111111111": [{ firewall: "edge-hq", backend: "checkout-be" }],
+    },
+    onBindingsCalled: id => bindingsCalls.push(id),
     onImpactCalled: id => impactCalls.push(id),
     onSitesCalled: () => {
       sitesCalled++;
@@ -239,8 +267,43 @@ test("enforces Viewer role access without calling Operator-only impact endpoints
   await page.getByRole("button", { name: /service Checkout API/ }).click();
   await expect(page.getByRole("button", { name: "View in Service health" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Open service impact" })).toHaveCount(0);
+  await expect(page.getByText("1 HAProxy backends mapped")).toHaveCount(0);
+  expect(bindingsCalls).toHaveLength(0);
   expect(impactCalls).toHaveLength(0);
   expect(sitesCalled).toBe(0);
+});
+
+test("enriches graph with HAProxy bindings via /bindings for Operator without calling /impact and degrades cleanly on failure", async ({ page }) => {
+  const impactCalls: string[] = [];
+  const bindingsCalls: string[] = [];
+  await setupApiMocks(page, {
+    role: "Operator",
+    services: sampleServices,
+    serviceBindings: {
+      "11111111-1111-1111-1111-111111111111": [{ firewall: "edge-hq", backend: "checkout-be" }],
+      "22222222-2222-2222-2222-222222222222": [],
+    },
+    failBindingsFor: ["33333333-3333-3333-3333-333333333333"],
+    onBindingsCalled: id => bindingsCalls.push(id),
+    onImpactCalled: id => impactCalls.push(id),
+  });
+
+  await page.goto("/noc/services/service-dependency-map");
+  await expect(page.getByText("1 HAProxy backends mapped")).toBeVisible();
+  await expect(page.getByText(/HAProxy bindings could not be loaded for 1 service/)).toBeVisible();
+  await expect(page.getByRole("button", { name: /backend checkout-be/ })).toBeVisible();
+  await page.getByRole("button", { name: /backend checkout-be/ }).click();
+  await expect(page.getByText("edge-hq", { exact: true }).first()).toBeVisible();
+
+  await page.getByLabel("Find service, asset or backend").fill("checkout-be");
+  await expect(page.getByRole("button", { name: /service Checkout API/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /service DR Mail Relay/ })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Edges", exact: true }).click();
+  await expect(page.getByRole("table").getByText("checkout-be")).toBeVisible();
+
+  expect(bindingsCalls.length).toBeGreaterThan(0);
+  expect(impactCalls).toHaveLength(0);
 });
 
 test("handles empty sites, disconnected services, and unavailable health evidence without synthetic data", async ({ page }) => {
