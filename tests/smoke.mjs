@@ -433,6 +433,138 @@ await eventually(async () => {
 });
 console.log("PASS source workflow output, unsupported input rejection, recovery, Wazuh delivery and duplicate replay");
 
+// K2 latency & packet-loss ingestion and bounded per-asset history replay (#60)
+const icmpFixture = await readExample("zabbix-7.0-icmp-mapping");
+const k2SiteA = "k2-bkk-" + suffix;
+const k2SiteB = "k2-cnx-" + suffix;
+for (const name of [k2SiteA, k2SiteB])
+  await client.request("/sites", { method: "POST", body: { name, environment: "Test" }, expected: 204 });
+const k2Integrations = {
+  "fixture-bangkok": {
+    site: k2SiteA,
+    instance: "zabbix-bkk-" + suffix,
+    ...await client.request("/integrations", { method: "POST", body: {
+      name: "zabbix-bkk-" + suffix, source: "zabbix", instance: "zabbix-bkk-" + suffix,
+      site: k2SiteA, demo: false, sourceBaseUrl: "https://monitor.example.invalid",
+    } }),
+  },
+  "fixture-chiang-mai": {
+    site: k2SiteB,
+    instance: "zabbix-cnx-" + suffix,
+    ...await client.request("/integrations", { method: "POST", body: {
+      name: "zabbix-cnx-" + suffix, source: "zabbix", instance: "zabbix-cnx-" + suffix,
+      site: k2SiteB, demo: false, sourceBaseUrl: "https://monitor.example.invalid",
+    } }),
+  },
+};
+const k2BaseMs = Math.floor((clock - 15 * 60_000) / 300_000) * 300_000;
+const k2FirstFixtureAt = Date.parse(icmpFixture.cases[0].observedAt);
+const postK2Metric = (targetSiteKey, externalEventId, occurredAt, hostId, metrics, expected = 202) => {
+  const integ = k2Integrations[targetSiteKey];
+  return guest.request("/ingest/metrics", {
+    method: "POST",
+    key: integ.key,
+    expected,
+    body: {
+      schemaVersion: 1,
+      externalEventId,
+      sourceInstance: integ.instance,
+      eventType: "metrics",
+      occurredAt,
+      asset: { id: hostId, name: "icmp-router-" + targetSiteKey },
+      metrics,
+    },
+  });
+};
+
+// Old v1 payload (CPU only) remains accepted and keeps latency/loss null
+await postK2Metric("fixture-bangkok", "k2-v1-cpu-" + suffix, new Date(k2BaseMs - 120_000).toISOString(), "10201", { cpu: 31.5 }, 202);
+// Validation rejects out-of-range and empty metrics
+await postK2Metric("fixture-bangkok", "k2-bad-lat-" + suffix, new Date(k2BaseMs).toISOString(), "10201", { latencyMs: 600001 }, 400);
+await postK2Metric("fixture-bangkok", "k2-bad-loss-" + suffix, new Date(k2BaseMs).toISOString(), "10201", { packetLossPct: 101 }, 400);
+
+// Replay all 5 fixture cases across both sites (preserving offset relative to k2BaseMs)
+let firstDelivery = null;
+for (let i = 0; i < icmpFixture.cases.length; i++) {
+  const row = icmpFixture.cases[i];
+  const offsetMs = Date.parse(row.observedAt) - k2FirstFixtureAt;
+  const occurredAt = new Date(k2BaseMs + offsetMs).toISOString();
+  const hasMetric = Object.keys(row.expectedMetrics).length > 0;
+  const eventId = `k2-${row.itemId}-${i}-${suffix}`;
+  const payload = { ...row.expectedMetrics, probe: row.probe, target: row.itemKey.match(/\[([^,\]]+)/)?.[1], sourceKey: row.itemKey };
+  if (!hasMetric) {
+    // Zabbix timeout 0 -> omitted -> empty metrics must be rejected (400), never stored as 0ms
+    await postK2Metric(row.site, eventId, occurredAt, row.hostId, payload, 400);
+  } else {
+    const res = await postK2Metric(row.site, eventId, occurredAt, row.hostId, payload, 202);
+    if (i === 0) {
+      firstDelivery = res;
+      const dup = await postK2Metric(row.site, eventId, occurredAt, row.hostId, payload, 200);
+      assert.equal(dup.duplicate, true);
+      assert.equal(dup.deliveryId, firstDelivery.deliveryId);
+    }
+  }
+}
+// Second loss observation in a 5-minute bucket to verify loss unavailability (never averaged without counts)
+await postK2Metric("fixture-bangkok", "k2-multi-loss-" + suffix, new Date(k2BaseMs + 120_000).toISOString(), "10201",
+  { packetLossPct: 50, probe: "proxy-bkk", target: "192.0.2.10", sourceKey: "icmppingloss[192.0.2.10,4,1000,56,500]" }, 202);
+
+const k2Assets = await eventually(async () => {
+  const a = (await viewer.request("/assets?site=" + k2SiteA)).items.find(x => x.name === "icmp-router-fixture-bangkok");
+  const b = (await viewer.request("/assets?site=" + k2SiteB)).items.find(x => x.name === "icmp-router-fixture-chiang-mai");
+  if (!a || !b) return null;
+  const fromIso = new Date(k2BaseMs - 60_000).toISOString();
+  const untilIso = new Date(k2BaseMs + 5 * 60_000).toISOString();
+  const histA = await viewer.request(`/assets/${a.id}/telemetry?site=${k2SiteA}&from=${encodeURIComponent(fromIso)}&until=${encodeURIComponent(untilIso)}&bucketMinutes=1`);
+  const histB = await viewer.request(`/assets/${b.id}/telemetry?site=${k2SiteB}&from=${encodeURIComponent(fromIso)}&until=${encodeURIComponent(untilIso)}&bucketMinutes=1`);
+  if (histA.series[0]?.totalPacketLossSamples === 3 && histB.series[0]?.totalPacketLossSamples === 1) return { a, b, histA, histB };
+  return null;
+});
+assert.notEqual(k2Assets.a.id, k2Assets.b.id, "Reused hostId across two sites must produce distinct assets");
+await guest.request(`/assets/${k2Assets.a.id}/telemetry`, { expected: 401 });
+await viewer.request(`/assets/${k2Assets.a.id}/telemetry?site=${k2SiteB}`, { expected: 404 });
+await viewer.request(`/assets/${k2Assets.a.id}/telemetry?from=${encodeURIComponent(new Date(k2BaseMs).toISOString())}&until=${encodeURIComponent(new Date(k2BaseMs - 60_000).toISOString())}`, { expected: 400 });
+await viewer.request(`/assets/${k2Assets.a.id}/telemetry?from=${encodeURIComponent(new Date(k2BaseMs - 8 * 86400_000).toISOString())}&until=${encodeURIComponent(new Date(k2BaseMs).toISOString())}`, { expected: 400 });
+await viewer.request(`/assets/${k2Assets.a.id}/telemetry?from=${encodeURIComponent(new Date(k2BaseMs - 10 * 3600_000).toISOString())}&until=${encodeURIComponent(new Date(k2BaseMs).toISOString())}&bucketMinutes=1`, { expected: 400 });
+
+assert.equal(k2Assets.histA.latencyAggregation, "mean-of-window-averages");
+assert.equal(k2Assets.histA.packetLossAggregation, "raw-single-sample-only");
+const bkkSeries = k2Assets.histA.series[0];
+assert.equal(bkkSeries.probe, "proxy-bkk");
+assert.equal(bkkSeries.target, "192.0.2.10");
+const b0 = bkkSeries.buckets.find(x => Date.parse(x.start) === k2BaseMs);
+const b1 = bkkSeries.buckets.find(x => Date.parse(x.start) === k2BaseMs + 60_000);
+const bGap = bkkSeries.buckets.find(x => Date.parse(x.start) === k2BaseMs + 180_000);
+assert.equal(b0.latencyMs, 12.5);
+assert.equal(b0.latencySamples, 1);
+assert.equal(b0.packetLossPct, 0);
+assert.equal(b0.packetLossSamples, 1);
+assert.equal(b0.packetLossUnavailable, false);
+assert.equal(b1.latencyMs, null);
+assert.equal(b1.latencySamples, 0);
+assert.equal(b1.packetLossPct, 100);
+assert.equal(b1.packetLossSamples, 1);
+assert.equal(bGap.latencyMs, null);
+assert.equal(bGap.packetLossPct, null);
+assert.equal(bGap.latencySamples, 0);
+assert.equal(bGap.packetLossSamples, 0);
+
+// 5-minute bucket combining 0%, 100%, and 50% loss must report packetLossUnavailable=true and packetLossPct=null
+const wideFrom = new Date(Math.floor(k2BaseMs / 300_000) * 300_000).toISOString();
+const wideUntil = new Date(Math.floor(k2BaseMs / 300_000) * 300_000 + 600_000).toISOString();
+const wideHist = await viewer.request(`/assets/${k2Assets.a.id}/telemetry?site=${k2SiteA}&from=${encodeURIComponent(wideFrom)}&until=${encodeURIComponent(wideUntil)}&bucketMinutes=5`);
+const multiLossBucket = wideHist.series[0].buckets.find(x => x.packetLossSamples > 1);
+assert(multiLossBucket, "Expected a 5-minute bucket with multiple loss samples");
+assert.equal(multiLossBucket.packetLossPct, null);
+assert.equal(multiLossBucket.packetLossUnavailable, true);
+assert.equal(k2Assets.histB.series[0].latestPacketLossPct, 25);
+const k2DetailA = await viewer.request("/assets/" + k2Assets.a.id);
+const cpuOnlyRow = k2DetailA.metrics.find(x => x.cpu === 31.5);
+assert(cpuOnlyRow, "Old v1 CPU-only metric row must remain present in Asset Detail");
+assert.equal(cpuOnlyRow.latencyMs, null);
+assert.equal(cpuOnlyRow.packetLossPct, null);
+console.log("PASS K2 latency/packet-loss ingestion, zero vs absent, bounded history, multi-loss unavailability, and cross-site isolation");
+
 await client.request("/integrations/" + integrations.zabbix.id + "/credential/revoke", { method: "POST", expected: 204 });
 await send("zabbix", "zabbix", "zabbix-problem", "revoked", -30, {}, 401);
 console.log("PASS credential revocation");

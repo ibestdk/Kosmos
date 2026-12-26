@@ -147,6 +147,11 @@ public sealed class Metric
     public double? Ram { get; set; }
     public double? Disk { get; set; }
     public double? NetworkBps { get; set; }
+    public double? LatencyMs { get; set; }
+    public double? PacketLossPct { get; set; }
+    public string? Probe { get; set; }
+    public string? Target { get; set; }
+    public string? SourceKey { get; set; }
 }
 
 public sealed class Alert

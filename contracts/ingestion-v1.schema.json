@@ -122,6 +122,28 @@
           "type": "number",
           "minimum": 0,
           "maximum": 1000000000000000
+        },
+        "latencyMs": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 600000
+        },
+        "packetLossPct": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "probe": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "target": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "sourceKey": {
+          "type": "string",
+          "maxLength": 240
         }
       }
     },

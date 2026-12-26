@@ -12,7 +12,16 @@ public static class Ingestion
 {
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     public sealed record AssetInput(string Id, string Name, string? Group);
-    public sealed record MetricsInput(double? Cpu, double? Ram, double? Disk, double? NetworkBps);
+    public sealed record MetricsInput(
+        double? Cpu,
+        double? Ram,
+        double? Disk,
+        double? NetworkBps,
+        double? LatencyMs = null,
+        double? PacketLossPct = null,
+        string? Probe = null,
+        string? Target = null,
+        string? SourceKey = null);
     public sealed record SecurityInput(string? RuleId, int? RuleLevel, string? Agent, string? SourceIp, string? DestinationIp, string[]? Mitre);
     public sealed record Event(int SchemaVersion, string ExternalEventId, string SourceInstance, string EventType,
         DateTimeOffset OccurredAt, AssetInput Asset, string? Severity, string? Title, string? Description, string[]? Tags,
@@ -78,10 +87,21 @@ public static class Ingestion
         return Results.Json(new { deliveryId = id, duplicate = inserted == 0 }, statusCode: inserted == 0 ? 200 : 202);
     }
 
+    private static bool FiniteInRange(double? value, double min, double max) =>
+        value is null || (double.IsFinite(value.Value) && value.Value >= min && value.Value <= max);
+
+    private static bool OptionalText(string? value, int maxLength) =>
+        value is null || value.Trim().Length <= maxLength;
+
+    internal static string? CleanProvenance(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
     private static bool ValidMetrics(MetricsInput? m) => m is not null
-        && (m.Cpu.HasValue || m.Ram.HasValue || m.Disk.HasValue || m.NetworkBps.HasValue)
-        && m.Cpu is null or (>= 0 and <= 100) && m.Ram is null or (>= 0 and <= 100)
-        && m.Disk is null or (>= 0 and <= 100) && m.NetworkBps is null or (>= 0 and <= 1e15);
+        && (m.Cpu.HasValue || m.Ram.HasValue || m.Disk.HasValue || m.NetworkBps.HasValue || m.LatencyMs.HasValue || m.PacketLossPct.HasValue)
+        && FiniteInRange(m.Cpu, 0, 100) && FiniteInRange(m.Ram, 0, 100)
+        && FiniteInRange(m.Disk, 0, 100) && FiniteInRange(m.NetworkBps, 0, 1e15)
+        && FiniteInRange(m.LatencyMs, 0, 600_000) && FiniteInRange(m.PacketLossPct, 0, 100)
+        && OptionalText(m.Probe, 128) && OptionalText(m.Target, 200) && OptionalText(m.SourceKey, 240);
 
     internal static bool Required(string? s, int length) => !string.IsNullOrWhiteSpace(s) && s.Length <= length;
     internal static string Hash(string key) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)));
@@ -265,7 +285,11 @@ public sealed class DeliveryWorker(IServiceScopeFactory factory, IHubContext<Upd
         {
             var m = e.Metrics!;
             db.Metrics.Add(new Metric { Id = Guid.NewGuid(), AssetId = asset.Id, OccurredAt = e.OccurredAt,
-                Cpu = m.Cpu, Ram = m.Ram, Disk = m.Disk, NetworkBps = m.NetworkBps });
+                Cpu = m.Cpu, Ram = m.Ram, Disk = m.Disk, NetworkBps = m.NetworkBps,
+                LatencyMs = m.LatencyMs, PacketLossPct = m.PacketLossPct,
+                Probe = Ingestion.CleanProvenance(m.Probe),
+                Target = Ingestion.CleanProvenance(m.Target),
+                SourceKey = Ingestion.CleanProvenance(m.SourceKey) });
             return;
         }
 

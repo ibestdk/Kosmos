@@ -1,12 +1,31 @@
 # Latency and packet loss mapping
 
-This is the K2a handoff for the [K2 ingestion and history contract](https://github.com/ibestdk/Kosmos/issues/60). The proposed fields and fixtures are not an implemented API.
+This document records the Zabbix 7.0 ICMP mapping and the implemented [K2 ingestion and bounded history contract](https://github.com/ibestdk/Kosmos/issues/60).
 
-## Current behavior
+## Implemented contract (#60)
 
-`POST /api/v1/ingest/metrics` requires at least one of `cpu`, `ram`, `disk` (each 0–100 percent), or `networkBps` (0–10¹⁵ bits per second). It rejects an envelope containing only latency or loss. When a supported metric is also present, unrecognized metric properties are ignored and are not persisted or returned. The v1 JSON Schema does not currently reject unrecognized metric properties, so schema validation alone cannot establish runtime support.
+### 1. Ingestion (`POST /api/v1/ingest/metrics`)
+- Additive v1 metrics fields (all optional, finite, stored as nullable so older rows stay absent):
+  - `metrics.latencyMs`: `0`–`600000` ms inclusive (`0` is a valid measured value; `null`/omitted is absent).
+  - `metrics.packetLossPct`: `0`–`100` % inclusive (`0` is measured zero loss; `100` is measured total loss without synthesizing latency; `null`/omitted is absent).
+  - Optional series provenance: `metrics.probe` (max 128 chars), `metrics.target` (max 200 chars), `metrics.sourceKey` (max 240 chars).
+- At least one numeric metric (`cpu`, `ram`, `disk`, `networkBps`, `latencyMs`, or `packetLossPct`) is required. Empty `{}` (such as a Zabbix timeout after omitting `0`) or out-of-range values return `400`.
+- Preserves existing v1 clients, UTC `occurredAt` normalization, integration-derived `site` (never taken from payload), and `(integrationId, externalEventId, eventType)` delivery idempotency. `networkBps` remains throughput.
 
-`GET /api/v1/assets/{id}` returns up to 100 metric samples ordered by descending `occurredAt`, with no metric time-range query, pagination, or aggregation. The integration key determines the site and the source identity is linked to an asset within that site. Asset Detail is an authenticated read by asset ID; its current site filtering is not a per-user site authorization model. Throughput, HAProxy timing, HTTP uptime response time and Wazuh alerts are not substitutes for ICMP latency or packet loss.
+### 2. Bounded per-asset history (`GET /api/v1/assets/{id}/telemetry`)
+- Authenticated read (`401` unauthenticated, `404` unknown asset). Accepts optional `site`, `from`, `until`, and `bucketMinutes`:
+  - `site` (optional): enforced at the API boundary before querying `Metrics`; returns `404` if `asset.site !== site`.
+  - `[from, until)`: explicit UTC start-inclusive / end-exclusive window (default last 24h), positive and at most **7 days** (`400` otherwise).
+  - `bucketMinutes`: optional `1..1440` (auto-selected from `[1, 5, 15, 30, 60, 120, 360]` if omitted) subject to at most **500 UTC-aligned buckets** per series (`400` if exceeded).
+- Series separation & aggregation:
+  - Samples are grouped independently by `(probe, target)` — never pooled across probes or targets.
+  - Buckets are returned in ascending UTC order with separate `latencySamples` and `packetLossSamples` counts. Empty buckets remain explicit gaps (`latencyMs: null`, `packetLossPct: null`, counts `0`).
+  - `latencyMs` uses arithmetic mean of reported window averages (`latencyAggregation: "mean-of-window-averages"`).
+  - `packetLossPct` preserves exact raw values for a single observation (`packetLossAggregation: "raw-single-sample-only"`); when a bucket contains multiple loss observations without packet sent/lost counts, `packetLossPct` is `null` and `packetLossUnavailable` is `true` rather than averaging percentages.
+- `GET /api/v1/assets/{id}` remains backward-compatible (returns up to 100 latest metric rows).
+
+### 3. Migration and rollback
+- Additive EF Core migration `LatencyPacketLossTelemetry` adds five nullable columns (`LatencyMs`, `PacketLossPct`, `Probe`, `Target`, `SourceKey`) to `"Metrics"`. Existing rows stay `NULL` and rolling back the migration drops those columns without touching earlier telemetry.
 
 ## Zabbix 7.0 source values
 

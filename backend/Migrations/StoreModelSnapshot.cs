@@ -779,14 +779,29 @@ namespace Kosmos.Api.Migrations
                     b.Property<double?>("Disk")
                         .HasColumnType("double precision");
 
+                    b.Property<double?>("LatencyMs")
+                        .HasColumnType("double precision");
+
                     b.Property<double?>("NetworkBps")
                         .HasColumnType("double precision");
 
                     b.Property<DateTimeOffset>("OccurredAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<double?>("PacketLossPct")
+                        .HasColumnType("double precision");
+
+                    b.Property<string>("Probe")
+                        .HasColumnType("text");
+
                     b.Property<double?>("Ram")
                         .HasColumnType("double precision");
+
+                    b.Property<string>("SourceKey")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Target")
+                        .HasColumnType("text");
 
                     b.HasKey("Id");
 
