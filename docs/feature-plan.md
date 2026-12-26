@@ -15,15 +15,16 @@ Use [AGENTS.md](../AGENTS.md) and the [engineering workflow](engineering-workflo
 
 ## Wave 1 — active queue
 
-OpenCode starts with telemetry mapping while Antigravity addresses Service Dependency Map review. The latency UI depends on a verified telemetry contract. Priorities reflect data recovery and operator value.
+OpenCode starts with integration examples while Antigravity addresses Service Dependency Map review. The latency UI depends on the telemetry mapping and a verified backend handoff. Priorities reflect data recovery and operator value.
 
 | Task | Primary lane | Handoff |
 | --- | --- | --- |
-| [K4 Backup and restore](https://github.com/ibestdk/Kosmos/issues/52) · P0 | Codex Plus | Disposable drill passed. Repeatable tooling is in local commit `5573509`; push approval is pending. |
+| [K4 Backup and restore](https://github.com/ibestdk/Kosmos/issues/52) · P0 | Codex Plus | Disposable drill and CI passed. [PR #59](https://github.com/ibestdk/Kosmos/pull/59) awaits merge approval. |
 | [K1 Service dependency map](https://github.com/ibestdk/Kosmos/issues/49) · P1 | Antigravity | [PR #54](https://github.com/ibestdk/Kosmos/pull/54) needs review follow-up on automatic impact requests. |
-| [K2a Latency and loss mapping](https://github.com/ibestdk/Kosmos/issues/50) · P1 | OpenCode | Confirm keys, units, missing data and site scope. Current v1 ingestion has no latency or loss fields. |
-| [K2b Latency and loss view](https://github.com/ibestdk/Kosmos/issues/53) · P1 | Antigravity | Blocked on K2a. Coordinate route edits after K1. |
-| [K3 Zabbix and Wazuh examples](https://github.com/ibestdk/Kosmos/issues/51) · P1 | OpenCode | Queue after #50. Keep fixtures and docs separate from the mapping task. |
+| [K2a Latency and loss mapping](https://github.com/ibestdk/Kosmos/issues/50) · P1 | OpenCode | After #51, confirm source keys, units, missing data and site scope. Mapping and fixtures only. |
+| [K2 Network quality ingestion and history](https://github.com/ibestdk/Kosmos/issues/60) · P1 | Codex Plus | Blocked on source evidence from #50. Review an additive contract, authorization and migration before backend implementation. |
+| [K2b Latency and loss view](https://github.com/ibestdk/Kosmos/issues/53) · P1 | Antigravity | Blocked on #50 and verified #60 handoff. Coordinate route edits after K1. |
+| [K3 Zabbix and Wazuh examples](https://github.com/ibestdk/Kosmos/issues/51) · P1 | OpenCode | First independent backend task. Keep fixtures and docs separate from the mapping task. |
 | [Asset Detail charts and resilience](https://github.com/ibestdk/Kosmos/issues/56) · P1 | Antigravity | [PR #57](https://github.com/ibestdk/Kosmos/pull/57) follows #54 for shared console changes; review automated test coverage. |
 | [Bindings-only read API](https://github.com/ibestdk/Kosmos/issues/58) · P2 | OpenCode | Additive endpoint for later HAProxy graph enrichment. Service-to-asset mapping can ship independently. |
 
@@ -41,7 +42,7 @@ Start with metric history, normalized ingestion and the NOC inventory. Document 
 
 **Acceptance criteria.** Show reported latency and loss over a selectable range. Distinguish absent data from zero loss and preserve site filtering. Verify with replayed telemetry.
 
-**GitHub issues.** Mapping [#50](https://github.com/ibestdk/Kosmos/issues/50), UI [#53](https://github.com/ibestdk/Kosmos/issues/53).
+**GitHub issues.** Mapping [#50](https://github.com/ibestdk/Kosmos/issues/50), ingestion and history [#60](https://github.com/ibestdk/Kosmos/issues/60), UI [#53](https://github.com/ibestdk/Kosmos/issues/53).
 
 ### K3 — [P1] Package Zabbix and Wazuh normalization examples
 
@@ -90,4 +91,4 @@ K1 and K2 both need NOC navigation changes. Keep feature code in separate module
 
 ## GitHub publication
 
-The active queue is published as issues #49–#53, #56 and #58. The issue board owns current status. Before marking a task claimed, under review or complete, verify an issue update, a linked commit or PR, and the applicable CI evidence. Wave 2 and Wave 3 are roadmap candidates pending intake and decomposition.
+The active queue is published as issues #49–#53, #56, #58 and #60. The issue board owns current status. Before marking a task claimed, under review or complete, verify an issue update, a linked commit or PR, and the applicable CI evidence. Wave 2 and Wave 3 are roadmap candidates pending intake and decomposition.
