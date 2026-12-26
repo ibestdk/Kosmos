@@ -1,10 +1,17 @@
+import dynamic from "next/dynamic";
 import { useEffect, useMemo, useState } from "react";
 import { alpha2ToNumeric } from "i18n-iso-countries";
 import { Country } from "./country";
 import { Button } from "@/components/ui/button";
 import { date, request, useRead, type Navigate, type Query, type User } from "./api";
-import { countryName, WorldMap } from "./connections-map";
 import { ActionForm, field, Panel, Pill, State } from "./shared";
+
+const WorldMap = dynamic(() => import("./connections-map").then(mod => mod.WorldMap), {
+  ssr: false,
+  loading: () => <State>Loading world map…</State>,
+});
+const regionNames = new Intl.DisplayNames(["en"], { type: "region" });
+const countryName = (code: string) => regionNames.of(code) || code;
 
 const sources = [["firewall", "OPNsense"], ["suricata", "Suricata"], ["haProxy", "HAProxy"], ["wazuh", "Wazuh"]] as const;
 const pageSize = 25;

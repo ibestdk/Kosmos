@@ -1,13 +1,23 @@
+import dynamic from "next/dynamic";
 import { Country } from "./country";
-import { NotificationSettings } from "./notifications";
-import { NetworkRuleSettings } from "./network-rules";
-import { InstallationWizard } from "./setup";
-import { OpenRouterSettings } from "./openrouter";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { request, useRead, date, searchString, type Activity, type Integration, type Page } from "./api";
 import { ActionForm, Choice, Field, Fields, Paging, Panel, Pill, State, field, optional } from "./shared";
 import type { ViewProps } from "./views";
+
+const NotificationSettings = dynamic(() => import("./notifications").then(mod => mod.NotificationSettings), {
+  loading: () => <State>Loading notification settings…</State>,
+});
+const NetworkRuleSettings = dynamic(() => import("./network-rules").then(mod => mod.NetworkRuleSettings), {
+  loading: () => <State>Loading network rules…</State>,
+});
+const InstallationWizard = dynamic(() => import("./setup").then(mod => mod.InstallationWizard), {
+  loading: () => <State>Loading setup wizard…</State>,
+});
+const OpenRouterSettings = dynamic(() => import("./openrouter").then(mod => mod.OpenRouterSettings), {
+  loading: () => <State>Loading OpenRouter settings…</State>,
+});
 
 type Job = { id: string; integrationId: string; externalEventId: string; eventType: string; state: string; receivedAt: string; attempts: number; error?: string };
 type Account = { id: string; userName: string; roles: string[] };
