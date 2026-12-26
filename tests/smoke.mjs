@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
+import { runInNewContext } from "node:vm";
 import { Client, eventually } from "../scripts/client.mjs";
 
 const origin = process.env.KOSMOS_URL || "http://localhost:8080";
@@ -374,6 +375,49 @@ if (process.env.KOSMOS_MOCK_AI === "1") {
   await operator.request(analysisPath, { method: "POST", expected: 409 });
   console.log("PASS incidents, comments, assignments and core operations with AI disabled");
 }
+
+const readExample = async name => JSON.parse(await readFile(new URL("../examples/" + name + ".json", import.meta.url), "utf8"));
+const zabbixWorkflow = await readExample("n8n-zabbix-7.0");
+const wazuhWorkflow = await readExample("n8n-wazuh-4.12");
+function normalize(workflow, body) {
+  const { jsCode } = workflow.nodes.find(node => node.type === "n8n-nodes-base.code").parameters;
+  const $input = { first: () => ({ json: { body } }) };
+  return runInNewContext(`(() => { ${jsCode} })()`, { $input }, { timeout: 1000 })[0].json;
+}
+const problemInput = await readExample("zabbix-7.0-problem-input");
+const recoveryInput = await readExample("zabbix-7.0-recovery-input");
+const wazuhInput = await readExample("wazuh-4.12-alert-input");
+assert.throws(() => normalize(zabbixWorkflow, { ...problemInput, eventType: "update" }), /Unsupported Zabbix event/);
+assert.throws(() => normalize(wazuhWorkflow, { ...wazuhInput, rule: undefined }), /Unsupported Wazuh alert/);
+const exampleProblem = normalize(zabbixWorkflow, problemInput);
+const exampleRecovery = normalize(zabbixWorkflow, recoveryInput);
+const exampleWazuh = normalize(wazuhWorkflow, wazuhInput);
+assert.equal(exampleProblem.externalEventId, problemInput.problemId);
+assert.equal(exampleRecovery.externalEventId, recoveryInput.recoveryId);
+assert.equal(exampleRecovery.correlationKey, exampleProblem.correlationKey);
+assert.equal(exampleWazuh.externalEventId, wazuhInput.id);
+assert.equal(exampleWazuh.occurredAt, "2026-12-20T10:03:01.250Z");
+
+function postExample(source, envelope, seconds, expected) {
+  const { instance, key } = integrations[source];
+  return guest.request("/ingest/" + source, { method: "POST", key, expected,
+    body: { ...envelope, sourceInstance: instance, occurredAt: new Date(clock + seconds * 1000).toISOString() } });
+}
+const importedProblem = await postExample("zabbix", exampleProblem, -60, 202);
+await postExample("zabbix", exampleRecovery, -55, 202);
+const replayedProblem = await postExample("zabbix", exampleProblem, -60, 200);
+assert.equal(replayedProblem.duplicate, true);
+assert.equal(replayedProblem.deliveryId, importedProblem.deliveryId);
+const importedWazuh = await postExample("wazuh", exampleWazuh, -50, 202);
+const replayedWazuh = await postExample("wazuh", exampleWazuh, -50, 200);
+assert.equal(replayedWazuh.duplicate, true);
+assert.equal(replayedWazuh.deliveryId, importedWazuh.deliveryId);
+await eventually(async () => {
+  const { items } = await viewer.request("/alerts?site=" + site);
+  return items.some(item => item.title === exampleProblem.title && item.sourceStatus === "Recovered") &&
+    items.some(item => item.title === exampleWazuh.title && item.source === "wazuh");
+});
+console.log("PASS source workflow output, unsupported input rejection, recovery, Wazuh delivery and duplicate replay");
 
 await client.request("/integrations/" + integrations.zabbix.id + "/credential/revoke", { method: "POST", expected: 204 });
 await send("zabbix", "zabbix", "zabbix-problem", "revoked", -30, {}, 401);

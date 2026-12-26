@@ -1,0 +1,57 @@
+{
+  "name": "Kosmos - Zabbix 7.0 trigger events",
+  "versionId": "941a6bb9-391c-43cc-ab50-62a8c1cf38a5",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "kosmos-zabbix-7-0",
+        "responseMode": "lastNode",
+        "authentication": "headerAuth",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 0],
+      "id": "1cd47bff-0347-4fd8-8826-f3bd3b562301",
+      "name": "Zabbix trigger webhook",
+      "webhookId": "f1e644dc-b1fa-4667-802f-32bd0c980778"
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json.body;\nfunction text(value, max) {\n  if (typeof value !== 'string' || !value.trim() || value.length > max) throw new Error('Invalid Zabbix field');\n  return value;\n}\nfunction id(value) {\n  if (typeof value !== 'string' || !/^[1-9][0-9]{0,19}$/.test(value)) throw new Error('Invalid Zabbix ID');\n  return value;\n}\nif (!input || input.eventSource !== '0' || !['problem', 'recovery'].includes(input.eventType)) throw new Error('Unsupported Zabbix event');\nconst problemId = id(input.problemId);\nconst eventId = input.eventType === 'problem' ? problemId : id(input.recoveryId);\nif (input.eventType === 'recovery' && eventId === problemId) throw new Error('Recovery requires its own event ID');\nif (typeof input.occurredAt !== 'string' || !/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{3})?Z$/.test(input.occurredAt)) throw new Error('Zabbix occurredAt must be UTC');\nconst occurredAt = new Date(input.occurredAt).toISOString();\nif (occurredAt !== input.occurredAt && occurredAt.replace('.000Z', 'Z') !== input.occurredAt) throw new Error('Invalid Zabbix occurredAt');\nreturn [{ json: {\n  schemaVersion: 1,\n  externalEventId: eventId,\n  sourceInstance: 'zabbix-example',\n  eventType: input.eventType,\n  occurredAt,\n  asset: { id: id(input.hostId), name: text(input.hostName, 200) },\n  correlationKey: problemId,\n  title: text(input.eventName, 240)\n} }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [250, 0],
+      "id": "9ee84d0f-7935-4f9e-94c0-e0650ae08273",
+      "name": "Normalize Zabbix trigger"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://kosmos.example.org/api/v1/ingest/zabbix",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json }}",
+        "options": { "timeout": 10000 }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [500, 0],
+      "id": "37b7a8fd-b92d-4910-ba4f-d0c1df6b33ad",
+      "name": "Post to Kosmos",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    }
+  ],
+  "connections": {
+    "Zabbix trigger webhook": { "main": [[{ "node": "Normalize Zabbix trigger", "type": "main", "index": 0 }]] },
+    "Normalize Zabbix trigger": { "main": [[{ "node": "Post to Kosmos", "type": "main", "index": 0 }]] }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" }
+}
