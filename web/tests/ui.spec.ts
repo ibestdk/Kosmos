@@ -1,7 +1,32 @@
-import { chromium, expect, test } from "@playwright/test";
+import { chromium, expect, test, type Cookie, type Page } from "@playwright/test";
 
 const baseURL = process.env.KOSMOS_URL || "http://localhost:8080";
-test.use({ baseURL });
+test.use({ baseURL, trace: "retain-on-failure", screenshot: "only-on-failure" });
+
+let adminCookies: Cookie[] = [];
+
+async function signInAdmin(page: Page, deviceName?: string) {
+  const username = process.env.KOSMOS_ADMIN_USERNAME;
+  const password = process.env.KOSMOS_ADMIN_PASSWORD;
+  if (!username || !password) throw new Error("Set KOSMOS_ADMIN_USERNAME and KOSMOS_ADMIN_PASSWORD.");
+  await page.goto("/");
+  await page.getByRole("textbox", { name: "Username" }).fill(username);
+  await page.getByLabel("Password").fill(password);
+  if (deviceName) await page.getByLabel("Device name").fill(deviceName);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Operations overview" })).toBeVisible();
+  adminCookies = await page.context().cookies();
+}
+
+async function openSignedInDashboard(page: Page) {
+  if (adminCookies.length > 0) {
+    await page.context().addCookies(adminCookies);
+    await page.goto("/");
+    await expect(page.getByRole("heading", { name: "Operations overview" })).toBeVisible();
+    return;
+  }
+  await signInAdmin(page, "Playwright verification");
+}
 
 test.describe("Cosmos login", () => {
   test("renders the Three.js scene and respects motion preferences", async ({}, info) => {
@@ -111,89 +136,97 @@ test("NOC workspace has shareable routes and a grouped sidebar", async ({ page }
   await expect(page.getByRole("navigation", { name: "Main navigation" })).toBeVisible();
 });
 
-test("sign-in and operations dashboard", async ({ page }) => {
-  const username = process.env.KOSMOS_ADMIN_USERNAME;
-  const password = process.env.KOSMOS_ADMIN_PASSWORD;
-  if (!username || !password) throw new Error("Set KOSMOS_ADMIN_USERNAME and KOSMOS_ADMIN_PASSWORD.");
-  await page.goto("/");
-  const login = page.getByRole("heading", { name: "Sign in", exact: true });
-  await expect(login).toBeVisible();
-  const iconUrl = await page.locator('link[rel="icon"]').getAttribute("href");
-  expect(iconUrl).toBeTruthy();
-  const icon = await page.request.get(iconUrl!);
-  expect(icon.ok()).toBe(true);
-  expect(icon.headers()["content-type"]).toContain("image/png");
-  await page.getByRole("button", { name: "Use light theme" }).click();
-  await expect(page.locator("html")).not.toHaveClass(/dark/);
-  await page.reload();
-  await expect(login).toBeVisible();
-  await expect(page.locator("html")).not.toHaveClass(/dark/);
-  await page.getByRole("button", { name: "Use dark theme" }).click();
-  await expect(page.locator("html")).toHaveClass(/dark/);
-  await page.getByRole("textbox", { name: "Username" }).fill(username);
-  await page.getByLabel("Password").fill(password);
-  await page.getByLabel("Device name").fill("Playwright verification");
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  const overview = page.getByRole("heading", { name: "Operations overview" });
-  await expect(overview).toBeVisible();
-  await expect(page.locator(".overview-heading").filter({ has: overview })).toHaveCSS("background-image", /galaxy[^/]*\.webp/);
-  await expect(page.getByRole("button", { name: /Active alerts/ })).toBeVisible();
-  await expect(page.getByText("Live updates", { exact: true })).toBeVisible();
-  const map = page.getByRole("article", { name: "Connection origins" });
-  await expect(map.getByRole("img", { name: "World map of connection origins by country" })).toBeVisible();
-  if (process.env.KOSMOS_OPNSENSE_FIREWALL) {
-    const opnsense = map.getByRole("button", { name: "OPNsense", exact: true });
-    await opnsense.click();
-    await expect(opnsense).toHaveAttribute("aria-pressed", "true");
-    await expect(map.getByText(/inbound firewall records/)).toBeVisible();
-  }
-  await map.getByRole("button", { name: "Sign-ins" }).click();
-  const thailand = map.getByRole("button", { name: /Thailand/ });
-  await expect(thailand).toBeVisible();
-  await thailand.click();
-  await expect(thailand).toHaveAttribute("aria-pressed", "true");
+test.describe.serial("Operations dashboard and workflows", () => {
+  test("signs in, persists theme, and customizes desktop overview layout", async ({ page }) => {
+    const username = process.env.KOSMOS_ADMIN_USERNAME;
+    const password = process.env.KOSMOS_ADMIN_PASSWORD;
+    if (!username || !password) throw new Error("Set KOSMOS_ADMIN_USERNAME and KOSMOS_ADMIN_PASSWORD.");
+    await page.goto("/");
+    const login = page.getByRole("heading", { name: "Sign in", exact: true });
+    await expect(login).toBeVisible();
+    const iconUrl = await page.locator('link[rel="icon"]').getAttribute("href");
+    expect(iconUrl).toBeTruthy();
+    const icon = await page.request.get(iconUrl!);
+    expect(icon.ok()).toBe(true);
+    expect(icon.headers()["content-type"]).toContain("image/png");
+    await page.getByRole("button", { name: "Use light theme" }).click();
+    await expect(page.locator("html")).not.toHaveClass(/dark/);
+    await page.reload();
+    await expect(login).toBeVisible();
+    await expect(page.locator("html")).not.toHaveClass(/dark/);
+    await page.getByRole("button", { name: "Use dark theme" }).click();
+    await expect(page.locator("html")).toHaveClass(/dark/);
+    await page.getByRole("textbox", { name: "Username" }).fill(username);
+    await page.getByLabel("Password").fill(password);
+    await page.getByLabel("Device name").fill("Playwright verification");
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    const overview = page.getByRole("heading", { name: "Operations overview" });
+    await expect(overview).toBeVisible();
+    adminCookies = await page.context().cookies();
+    await expect(page.locator(".overview-heading").filter({ has: overview })).toHaveCSS("background-image", /galaxy[^/]*\.webp/);
+    await expect(page.getByRole("button", { name: /Active alerts/ })).toBeVisible();
+    await expect(page.getByText("Live updates", { exact: true })).toBeVisible();
+    const map = page.getByRole("article", { name: "Connection origins" });
+    await expect(map.getByRole("img", { name: "World map of connection origins by country" })).toBeVisible();
+    if (process.env.KOSMOS_OPNSENSE_FIREWALL) {
+      const opnsense = map.getByRole("button", { name: "OPNsense", exact: true });
+      await opnsense.click();
+      await expect(opnsense).toHaveAttribute("aria-pressed", "true");
+      await expect(map.getByText(/inbound firewall records/)).toBeVisible();
+    }
+    await map.getByRole("button", { name: "Sign-ins" }).click();
+    const thailand = map.getByRole("button", { name: /Thailand/ });
+    await expect(thailand).toBeVisible();
+    await thailand.click();
+    await expect(thailand).toHaveAttribute("aria-pressed", "true");
 
-  await page.getByRole("button", { name: "Customize dashboard" }).click();
-  await page.getByRole("button", { name: "Remove AI usage today (UTC)", exact: true }).click();
-  await expect(page.getByRole("article", { name: "AI usage today (UTC)", exact: true })).toHaveCount(0);
-  await page.getByLabel("Widget to add").selectOption("ai");
-  await page.getByRole("button", { name: "Add widget" }).click();
-  await expect(page.getByRole("article", { name: "AI usage today (UTC)", exact: true })).toBeAttached();
-  await page.getByRole("button", { name: "Remove Asset health", exact: true }).click();
-  if (process.env.KOSMOS_OPNSENSE_FIREWALL) {
-    await page.getByLabel("Widget to add").selectOption("firewall");
+    await page.getByRole("button", { name: "Customize dashboard" }).click();
+    await page.getByRole("button", { name: "Remove AI usage today (UTC)", exact: true }).click();
+    await expect(page.getByRole("article", { name: "AI usage today (UTC)", exact: true })).toHaveCount(0);
+    await page.getByLabel("Widget to add").selectOption("ai");
     await page.getByRole("button", { name: "Add widget" }).click();
-    await page.getByLabel("Widget to add").selectOption("haproxy");
-    await page.getByRole("button", { name: "Add widget" }).click();
-  }
+    await expect(page.getByRole("article", { name: "AI usage today (UTC)", exact: true })).toBeAttached();
+    await page.getByRole("button", { name: "Remove Asset health", exact: true }).click();
+    if (process.env.KOSMOS_OPNSENSE_FIREWALL) {
+      await page.getByLabel("Widget to add").selectOption("firewall");
+      await page.getByRole("button", { name: "Add widget" }).click();
+      await page.getByLabel("Widget to add").selectOption("haproxy");
+      await page.getByRole("button", { name: "Add widget" }).click();
+    }
 
-  await map.scrollIntoViewIfNeeded();
-  const original = (await map.boundingBox())!;
-  const corner = (await map.locator(".react-resizable-handle-se").boundingBox())!;
-  await page.mouse.move(corner.x + corner.width / 2, corner.y + corner.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(corner.x - original.width / 5, corner.y - 26, { steps: 10 });
-  await page.mouse.up();
-  await expect.poll(async () => (await map.boundingBox())!.width).toBeLessThan(original.width - 50);
+    await map.scrollIntoViewIfNeeded();
+    const resizeHandle = map.locator(".react-resizable-handle-se");
+    await expect(resizeHandle).toBeVisible();
+    const original = (await map.boundingBox())!;
+    const corner = (await resizeHandle.boundingBox())!;
+    await page.mouse.move(corner.x + corner.width / 2, corner.y + corner.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(corner.x - original.width / 5, corner.y - 26, { steps: 10 });
+    await page.mouse.up();
+    await expect.poll(async () => (await map.boundingBox())!.width).toBeLessThan(original.width - 50);
 
-  const handle = map.getByRole("button", { name: "Move or resize Connection origins", exact: true });
-  const grip = (await handle.boundingBox())!;
-  await page.mouse.move(grip.x + 10, grip.y + grip.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(grip.x + 115, grip.y + grip.height / 2, { steps: 9 });
-  await page.mouse.up();
-  await expect.poll(async () => (await map.boundingBox())!.x).toBeGreaterThan(original.x + 40);
+    const handle = map.getByRole("button", { name: "Move or resize Connection origins", exact: true });
+    const grip = (await handle.boundingBox())!;
+    await page.mouse.move(grip.x + 10, grip.y + grip.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(grip.x + 115, grip.y + grip.height / 2, { steps: 9 });
+    await page.mouse.up();
+    await expect.poll(async () => (await map.boundingBox())!.x).toBeGreaterThan(original.x + 40);
 
-  await page.getByRole("button", { name: "Save layout" }).click();
-  await expect(page.getByText("Dashboard layout saved.", { exact: true })).toBeVisible();
-  const stored = await (await page.request.get("/api/v1/overview/layout")).json();
-  expect(stored.desktop.find((item: { id: string }) => item.id === "map").x).toBeGreaterThan(0);
-  expect(stored.desktop.find((item: { id: string }) => item.id === "map").w).toBeLessThan(24);
-  expect(stored.mobile.find((item: { id: string }) => item.id === "map").w).toBe(12);
-  await page.reload();
-  await expect(map).toBeVisible();
-  await expect(page.getByRole("article", { name: "Asset health", exact: true })).toHaveCount(0);
-  if (process.env.KOSMOS_OPNSENSE_FIREWALL) {
+    await page.getByRole("button", { name: "Save layout" }).click();
+    await expect(page.getByText("Dashboard layout saved.", { exact: true })).toBeVisible();
+    const stored = await (await page.request.get("/api/v1/overview/layout")).json();
+    expect(stored.desktop.find((item: { id: string }) => item.id === "map").x).toBeGreaterThan(0);
+    expect(stored.desktop.find((item: { id: string }) => item.id === "map").w).toBeLessThan(24);
+    expect(stored.mobile.find((item: { id: string }) => item.id === "map").w).toBe(12);
+    await page.reload();
+    await expect(map).toBeVisible();
+    await expect(page.getByRole("article", { name: "Asset health", exact: true })).toHaveCount(0);
+  });
+
+  test("filters OPNsense and HAProxy widgets, investigates IPs, and attaches incident evidence", async ({ page }) => {
+    test.skip(!process.env.KOSMOS_OPNSENSE_FIREWALL, "Requires OPNsense firewall fixture.");
+    await openSignedInDashboard(page);
     const firewall = page.getByRole("article", { name: "OPNsense firewall", exact: true });
     await expect(firewall.getByRole("heading", { name: "Top blocked inbound sources" })).toBeVisible();
     await firewall.getByRole("button", { name: "Filter events by 192.0.2.3", exact: true }).first().click();
@@ -232,155 +265,174 @@ test("sign-in and operations dashboard", async ({ page }) => {
     await page.getByRole("button", { name: "View details" }).click();
     await expect(page.getByText("primary-rule", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Overview", exact: true }).click();
-  }
+  });
 
-  await page.setViewportSize({ width: 390, height: 804 });
-  await page.getByRole("button", { name: "Open navigation", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Close navigation menu" })).toBeVisible();
-  await expect(page.getByRole("navigation", { name: "Main navigation" }).getByText("Operations desk")).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(page.getByRole("button", { name: "Open navigation", exact: true })).toHaveAttribute("aria-expanded", "false");
-  await page.getByRole("button", { name: "Customize dashboard" }).click();
-  await expect(page.getByText(/Editing mobile layout/)).toBeVisible();
-  await map.getByRole("button", { name: "Move or resize Connection origins", exact: true }).press("Shift+ArrowUp");
-  await page.getByRole("button", { name: "Save layout" }).click();
-  await expect(page.getByText("Dashboard layout saved.", { exact: true })).toBeVisible();
-  const mobile = await (await page.request.get("/api/v1/overview/layout")).json();
-  expect(mobile.desktop).toEqual(stored.desktop);
-  expect(mobile.mobile.find((item: { id: string }) => item.id === "map").h).toBeLessThan(19);
-  await page.setViewportSize({ width: 1280, height: 720 });
-  await page.getByRole("button", { name: "Customize dashboard" }).click();
-  await page.getByLabel("Widget to add").selectOption("zabbix-sites");
-  await page.getByRole("button", { name: "Add widget" }).click();
-  const added = page.getByRole("button", { name: "Move or resize Active Zabbix problems by site" });
-  await added.scrollIntoViewIfNeeded();
-  const addedGrip = (await added.boundingBox())!;
-  await page.mouse.move(addedGrip.x + 12, addedGrip.y + addedGrip.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(addedGrip.x + 12, 3, { steps: 15 });
-  await page.waitForFunction(() => window.scrollY === 0);
-  const board = (await page.locator(".dashboard-board").boundingBox())!;
-  await page.mouse.move(board.x + 30, board.y + 10);
-  await page.mouse.up();
-  await page.getByRole("button", { name: "Save layout" }).click();
-  await expect(page.getByText("Dashboard layout saved.", { exact: true })).toBeVisible();
-  const inserted = await (await page.request.get("/api/v1/overview/layout")).json();
-  expect(inserted.desktop.find((item: { id: string }) => item.id === "zabbix-sites").y).toBe(0);
-  expect(inserted.desktop.find((item: { id: string }) => item.id === "incidents").y).toBeGreaterThan(0);
+  test("persists mobile layout, desktop drag-to-top, sidebar width, and default layout reset", async ({ page }) => {
+    await openSignedInDashboard(page);
+    const map = page.getByRole("article", { name: "Connection origins" });
+    await expect(map).toBeVisible();
+    const stored = await (await page.request.get("/api/v1/overview/layout")).json();
 
-  await page.setViewportSize({ width: 1280, height: 720 });
-  const sidebar = page.getByRole("separator", { name: "Sidebar width" });
-  await sidebar.press("ArrowRight");
-  await expect(sidebar).toHaveAttribute("aria-valuenow", "240");
-  await page.getByRole("button", { name: "Collapse sidebar" }).click();
-  await expect(sidebar).toHaveCount(0);
-  await page.reload();
-  await page.getByRole("button", { name: "Expand sidebar" }).click();
-  await expect(sidebar).toHaveAttribute("aria-valuenow", "240");
-  await page.getByRole("button", { name: "Customize dashboard" }).click();
-  await page.getByRole("button", { name: "Reset to default" }).click();
-  await page.getByLabel("Widget to add").selectOption("fw-volume");
-  await page.getByRole("button", { name: "Add widget" }).click();
-  await page.getByLabel("Widget to add").selectOption("fw-block-heatmap");
-  await page.getByRole("button", { name: "Add widget" }).click();
-  await page.getByRole("button", { name: "Save layout" }).click();
-  await expect(page.getByRole("article", { name: "Asset health", exact: true })).toBeAttached();
-  const flow = page.getByRole("article", { name: "Firewall pass and block trend", exact: true });
-  if (process.env.KOSMOS_OPNSENSE_FIREWALL) {
-    await expect(flow.getByRole("img", { name: /Firewall pass and block trend/ })).toBeVisible();
-    await flow.getByRole("button", { name: /Show data/ }).click();
-    await expect(flow.getByRole("table")).toBeVisible();
-    await expect(page.getByRole("article", { name: "Firewall blocks by day and hour" }).getByRole("table")).toBeVisible();
-  }
+    await page.setViewportSize({ width: 390, height: 804 });
+    await page.getByRole("button", { name: "Open navigation", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Close navigation menu" })).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "Main navigation" }).getByText("Operations desk")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("button", { name: "Open navigation", exact: true })).toHaveAttribute("aria-expanded", "false");
+    await page.getByRole("button", { name: "Customize dashboard" }).click();
+    await expect(page.getByText(/Editing mobile layout/)).toBeVisible();
+    await map.getByRole("button", { name: "Move or resize Connection origins", exact: true }).press("Shift+ArrowUp");
+    await page.getByRole("button", { name: "Save layout" }).click();
+    await expect(page.getByText("Dashboard layout saved.", { exact: true })).toBeVisible();
+    const mobile = await (await page.request.get("/api/v1/overview/layout")).json();
+    expect(mobile.desktop).toEqual(stored.desktop);
+    expect(mobile.mobile.find((item: { id: string }) => item.id === "map").h).toBeLessThan(19);
 
-  await page.getByRole("button", { name: "SOC", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Security operations" })).toBeVisible();
-  await page.getByRole("button", { name: /Repeated SSH authentication failures/ }).first().click();
-  await expect(page.getByRole("heading", { name: "Alert details" })).toBeVisible();
-  await expect(page.getByText("MITRE ATT&CK", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Threat Intelligence", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Threat Intelligence", exact: true })).toBeVisible();
-  await expect(page.getByRole("img", { name: "World map of matched IPs by country" })).toBeVisible();
-  await page.getByLabel("Origin country").selectOption("TH");
-  await expect(page).toHaveURL(/country=TH/);
-  await page.getByLabel("Origin country").selectOption("");
-  await page.getByRole("button", { name: "Import indicators", exact: true }).click();
-  await page.getByLabel("Label", { exact: true }).fill("Browser watchlist fixture");
-  await page.getByLabel("Intelligence source").fill("Verification");
-  await page.getByLabel("IPv4 or IPv6 addresses").fill("198.51.100.123");
-  await page.getByRole("button", { name: "Add to watchlist" }).click();
-  await expect(page.getByRole("button", { name: "198.51.100.123", exact: true })).toBeVisible();
-  if (process.env.KOSMOS_OPNSENSE_FIREWALL) {
-    await page.getByRole("button", { name: "192.0.2.3", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "IP Investigation" })).toBeVisible();
-  }
-  await page.getByRole("button", { name: "Operations desk", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Suggested correlations" })).toBeVisible();
-  if (process.env.KOSMOS_OPNSENSE_FIREWALL) {
-    await page.getByRole("button", { name: /Service impact · Verification service/ }).click();
-    await expect(page.getByRole("heading", { name: /Verification service .*Service impact/ })).toBeVisible();
-    await expect(page.getByLabel("Impact window")).toHaveValue("fixed");
-    await expect(page.getByRole("img", { name: /Service HTTP 5xx rate/ })).toBeVisible();
-    await expect(page.getByText("66.67%", { exact: true })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "End-to-end uptime" })).toBeVisible();
-    await page.getByRole("button", { name: /Multi-site fixture/ }).click();
-    await page.getByRole("button", { name: /External west/ }).click();
-    await expect(page.getByRole("heading", { name: "Uptime history · External west" })).toBeVisible();
-    await page.getByRole("button", { name: "Add HTTP check" }).click();
-    await expect(page.getByRole("checkbox", { name: "Headquarters" })).toBeChecked();
-    await page.getByRole("checkbox", { name: /External east/ }).check();
-    await page.getByLabel("Check name").fill("Browser check");
-    await page.getByLabel("HTTP/HTTPS URL").fill("https://service.example.com/health");
-    await page.getByRole("button", { name: "Save check" }).click();
-    await expect(page.getByRole("button", { name: /Browser check.*Paused/ })).toBeVisible();
-  }
-  await page.getByRole("button", { name: "On call", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Daily on-call coverage" })).toBeVisible();
-  await page.getByRole("button", { name: "Service health", exact: true }).click();
-  await page.getByRole("button", { name: /Verification service/ }).click();
-  await expect(page.getByText("30-day availability", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Pipeline health", exact: true }).click();
-  await expect(page.getByText("Last verified restore", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Incidents", exact: true }).click();
-  await page.getByRole("button", { name: /Correlated alerts for/ }).click();
-  await expect(page.getByRole("heading", { name: "Response checklist" })).toBeVisible();
-  await expect(page.getByRole("checkbox", { name: "Triage evidence" })).toBeChecked();
-  await expect(page.getByRole("heading", { name: "Potentially affected services" })).toBeVisible();
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await page.getByRole("button", { name: "Network rules", exact: true }).click();
-  await page.getByRole("button", { name: "Add rule", exact: true }).click();
-  await page.getByLabel("Rule name").fill("Browser preview test");
-  await page.getByLabel("Minimum requests per backend").fill("3");
-  await page.getByLabel("Evaluation window").selectOption("60");
-  await page.getByLabel("Firewall name (optional)").fill("rule-fixture");
-  await page.getByRole("button", { name: "Preview matches" }).click();
-  await expect(page.getByRole("region", { name: "Rule preview" })).toBeVisible();
-  await expect(page.getByText(/No notifications sent/)).toBeVisible();
-  await page.getByRole("button", { name: "Save rule", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Edit Browser preview test" })).toContainText("Disabled");
-  await page.route("**/api/v1/openrouter/models", route => route.fulfill({ json: [
-    { id: "fixture/free:free", name: "Fixture Free", free: true, promptPerMillion: 0, completionPerMillion: 0, perRequest: 0 },
-    { id: "fixture/paid", name: "Fixture Paid", free: false, promptPerMillion: 1, completionPerMillion: 2, perRequest: 0 },
-  ] }));
-  await page.getByRole("button", { name: "OpenRouter", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "OpenRouter model routing" })).toBeVisible();
-  const primaryModel = page.getByLabel("Primary model");
-  await primaryModel.selectOption("fixture/free:free");
-  await expect(page.getByText("Catalog price: free")).toBeVisible();
-  await expect(primaryModel.locator('option[value="fixture/paid"]')).toHaveCount(0);
-  await page.getByRole("checkbox", { name: "Allow paid requests" }).check();
-  await primaryModel.selectOption("fixture/paid");
-  await expect(page.getByText("Output per million tokens", { exact: true })).toBeVisible();
-  await expect(page.getByLabel("Reserve per paid attempt")).toBeVisible();
-  await expect(page.getByText("Open Kosmos over HTTPS to enter an API key.")).toBeVisible();
-  await page.getByRole("button", { name: "Login audit", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Authentication events" })).toBeVisible();
-  await expect(page.getByText("Playwright verification", { exact: true }).first()).toBeVisible();
-  await page.getByRole("button", { name: "Use light theme" }).click();
-  await expect(page.locator("html")).not.toHaveClass(/dark/);
-  await page.getByRole("button", { name: "Sign out" }).click();
-  await expect(login).toBeVisible();
-  await expect(page.locator("html")).not.toHaveClass(/dark/);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.getByRole("button", { name: "Customize dashboard" }).click();
+    await page.getByLabel("Widget to add").selectOption("zabbix-sites");
+    await page.getByRole("button", { name: "Add widget" }).click();
+    const added = page.getByRole("button", { name: "Move or resize Active Zabbix problems by site" });
+    await expect(added).toBeVisible();
+    await added.scrollIntoViewIfNeeded();
+    const addedGrip = (await added.boundingBox())!;
+    await page.mouse.move(addedGrip.x + 12, addedGrip.y + addedGrip.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(addedGrip.x + 12, 3, { steps: 15 });
+    await page.waitForFunction(() => window.scrollY === 0);
+    const board = (await page.locator(".dashboard-board").boundingBox())!;
+    await page.mouse.move(board.x + 30, board.y + 10);
+    await page.mouse.up();
+    await page.getByRole("button", { name: "Save layout" }).click();
+    await expect(page.getByText("Dashboard layout saved.", { exact: true })).toBeVisible();
+    const inserted = await (await page.request.get("/api/v1/overview/layout")).json();
+    expect(inserted.desktop.find((item: { id: string }) => item.id === "zabbix-sites").y).toBe(0);
+    expect(inserted.desktop.find((item: { id: string }) => item.id === "incidents").y).toBeGreaterThan(0);
+
+    await page.setViewportSize({ width: 1280, height: 720 });
+    const sidebar = page.getByRole("separator", { name: "Sidebar width" });
+    await expect(sidebar).toHaveAttribute("aria-valuenow", "224");
+    await sidebar.press("ArrowRight");
+    await expect(sidebar).toHaveAttribute("aria-valuenow", "240");
+    await page.getByRole("button", { name: "Collapse sidebar" }).click();
+    await expect(sidebar).toHaveCount(0);
+    await page.reload();
+    await page.getByRole("button", { name: "Expand sidebar" }).click();
+    await expect(sidebar).toHaveAttribute("aria-valuenow", "240");
+
+    await page.getByRole("button", { name: "Customize dashboard" }).click();
+    await page.getByRole("button", { name: "Reset to default" }).click();
+    await page.getByLabel("Widget to add").selectOption("fw-volume");
+    await page.getByRole("button", { name: "Add widget" }).click();
+    await page.getByLabel("Widget to add").selectOption("fw-block-heatmap");
+    await page.getByRole("button", { name: "Add widget" }).click();
+    await page.getByRole("button", { name: "Save layout" }).click();
+    await expect(page.getByRole("article", { name: "Asset health", exact: true })).toBeAttached();
+    const flow = page.getByRole("article", { name: "Firewall pass and block trend", exact: true });
+    if (process.env.KOSMOS_OPNSENSE_FIREWALL) {
+      await expect(flow.getByRole("img", { name: /Firewall pass and block trend/ })).toBeVisible();
+      await flow.getByRole("button", { name: /Show data/ }).click();
+      await expect(flow.getByRole("table")).toBeVisible();
+      await expect(page.getByRole("article", { name: "Firewall blocks by day and hour" }).getByRole("table")).toBeVisible();
+    }
+  });
+
+  test("navigates SOC, Threat Intelligence, and Operations desk workflows", async ({ page }) => {
+    await openSignedInDashboard(page);
+    await page.getByRole("button", { name: "SOC", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Security operations" })).toBeVisible();
+    await page.getByRole("button", { name: /Repeated SSH authentication failures/ }).first().click();
+    await expect(page.getByRole("heading", { name: "Alert details" })).toBeVisible();
+    await expect(page.getByText("MITRE ATT&CK", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Threat Intelligence", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Threat Intelligence", exact: true })).toBeVisible();
+    await expect(page.getByRole("img", { name: "World map of matched IPs by country" })).toBeVisible();
+    await page.getByLabel("Origin country").selectOption("TH");
+    await expect(page).toHaveURL(/country=TH/);
+    await page.getByLabel("Origin country").selectOption("");
+    await page.getByRole("button", { name: "Import indicators", exact: true }).click();
+    await page.getByLabel("Label", { exact: true }).fill("Browser watchlist fixture");
+    await page.getByLabel("Intelligence source").fill("Verification");
+    await page.getByLabel("IPv4 or IPv6 addresses").fill("198.51.100.123");
+    await page.getByRole("button", { name: "Add to watchlist" }).click();
+    await expect(page.getByRole("button", { name: "198.51.100.123", exact: true })).toBeVisible();
+    if (process.env.KOSMOS_OPNSENSE_FIREWALL) {
+      await page.getByRole("button", { name: "192.0.2.3", exact: true }).click();
+      await expect(page.getByRole("heading", { name: "IP Investigation" })).toBeVisible();
+    }
+    await page.getByRole("button", { name: "Operations desk", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Suggested correlations" })).toBeVisible();
+    if (process.env.KOSMOS_OPNSENSE_FIREWALL) {
+      await page.getByRole("button", { name: /Service impact · Verification service/ }).click();
+      await expect(page.getByRole("heading", { name: /Verification service .*Service impact/ })).toBeVisible();
+      await expect(page.getByLabel("Impact window")).toHaveValue("fixed");
+      await expect(page.getByRole("img", { name: /Service HTTP 5xx rate/ })).toBeVisible();
+      await expect(page.getByText("66.67%", { exact: true })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "End-to-end uptime" })).toBeVisible();
+      await page.getByRole("button", { name: /Multi-site fixture/ }).click();
+      await page.getByRole("button", { name: /External west/ }).click();
+      await expect(page.getByRole("heading", { name: "Uptime history · External west" })).toBeVisible();
+      await page.getByRole("button", { name: "Add HTTP check" }).click();
+      await expect(page.getByRole("checkbox", { name: "Headquarters" })).toBeChecked();
+      await page.getByRole("checkbox", { name: /External east/ }).check();
+      await page.getByLabel("Check name").fill("Browser check");
+      await page.getByLabel("HTTP/HTTPS URL").fill("https://service.example.com/health");
+      await page.getByRole("button", { name: "Save check" }).click();
+      await expect(page.getByRole("button", { name: /Browser check.*Paused/ })).toBeVisible();
+    }
+    await page.getByRole("button", { name: "On call", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Daily on-call coverage" })).toBeVisible();
+    await page.getByRole("button", { name: "Service health", exact: true }).click();
+    await page.getByRole("button", { name: /Verification service/ }).click();
+    await expect(page.getByText("30-day availability", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Pipeline health", exact: true }).click();
+    await expect(page.getByText("Last verified restore", { exact: true })).toBeVisible();
+  });
+
+  test("verifies incident checklist, settings rules, OpenRouter routing, login audit, and sign out", async ({ page }) => {
+    await openSignedInDashboard(page);
+    const login = page.getByRole("heading", { name: "Sign in", exact: true });
+    await page.getByRole("button", { name: "Incidents", exact: true }).click();
+    await page.getByRole("button", { name: /Correlated alerts for/ }).click();
+    await expect(page.getByRole("heading", { name: "Response checklist" })).toBeVisible();
+    await expect(page.getByRole("checkbox", { name: "Triage evidence" })).toBeChecked();
+    await expect(page.getByRole("heading", { name: "Potentially affected services" })).toBeVisible();
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await page.getByRole("button", { name: "Network rules", exact: true }).click();
+    await page.getByRole("button", { name: "Add rule", exact: true }).click();
+    await page.getByLabel("Rule name").fill("Browser preview test");
+    await page.getByLabel("Minimum requests per backend").fill("3");
+    await page.getByLabel("Evaluation window").selectOption("60");
+    await page.getByLabel("Firewall name (optional)").fill("rule-fixture");
+    await page.getByRole("button", { name: "Preview matches" }).click();
+    await expect(page.getByRole("region", { name: "Rule preview" })).toBeVisible();
+    await expect(page.getByText(/No notifications sent/)).toBeVisible();
+    await page.getByRole("button", { name: "Save rule", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Edit Browser preview test" })).toContainText("Disabled");
+    await page.route("**/api/v1/openrouter/models", route => route.fulfill({ json: [
+      { id: "fixture/free:free", name: "Fixture Free", free: true, promptPerMillion: 0, completionPerMillion: 0, perRequest: 0 },
+      { id: "fixture/paid", name: "Fixture Paid", free: false, promptPerMillion: 1, completionPerMillion: 2, perRequest: 0 },
+    ] }));
+    await page.getByRole("button", { name: "OpenRouter", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "OpenRouter model routing" })).toBeVisible();
+    const primaryModel = page.getByLabel("Primary model");
+    await primaryModel.selectOption("fixture/free:free");
+    await expect(page.getByText("Catalog price: free")).toBeVisible();
+    await expect(primaryModel.locator('option[value="fixture/paid"]')).toHaveCount(0);
+    await page.getByRole("checkbox", { name: "Allow paid requests" }).check();
+    await primaryModel.selectOption("fixture/paid");
+    await expect(page.getByText("Output per million tokens", { exact: true })).toBeVisible();
+    await expect(page.getByLabel("Reserve per paid attempt")).toBeVisible();
+    await expect(page.getByText("Open Kosmos over HTTPS to enter an API key.")).toBeVisible();
+    await page.getByRole("button", { name: "Login audit", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Authentication events" })).toBeVisible();
+    await expect(page.getByText("Playwright verification", { exact: true }).first()).toBeVisible();
+    await page.getByRole("button", { name: "Use light theme" }).click();
+    await expect(page.locator("html")).not.toHaveClass(/dark/);
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await expect(login).toBeVisible();
+    await expect(page.locator("html")).not.toHaveClass(/dark/);
+  });
 });
 
 test.describe("Asset metrics and console hardening", () => {
