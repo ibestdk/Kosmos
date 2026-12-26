@@ -1,16 +1,33 @@
 import { Activity, AlertTriangle, Crosshair, Server, Shield, Sparkles } from "lucide-react";
+import dynamic from "next/dynamic";
 import { useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { type Incident, type Integration, type Navigate, date, levels, useRead } from "./api";
-import { ConnectionsMap } from "./connections-map";
-import { CustomDashboard } from "./custom-dashboard";
 import { type DashboardLayout, type WidgetId, widgetAccess, widgetTitles } from "./dashboard-layout";
-import { FirewallWidget } from "./firewall";
-import { ProxyWidget } from "./haproxy";
 import { SourceWidget, sourceWidgets } from "./source-widgets";
 import { chartIds } from "./chart-catalog";
-import { ChartWidget } from "./chart-widget";
 import { Panel, Pill, State } from "./shared";
+
+const ConnectionsMap = dynamic(() => import("./connections-map").then(mod => mod.ConnectionsMap), {
+  ssr: false,
+  loading: () => <Panel title={widgetTitles.map}><State>Loading world map…</State></Panel>,
+});
+const CustomDashboard = dynamic(() => import("./custom-dashboard").then(mod => mod.CustomDashboard), {
+  ssr: false,
+  loading: () => <State>Loading dashboard layout…</State>,
+});
+const FirewallWidget = dynamic(() => import("./firewall").then(mod => mod.FirewallWidget), {
+  ssr: false,
+  loading: () => <Panel title={widgetTitles.firewall}><State>Loading firewall widget…</State></Panel>,
+});
+const ProxyWidget = dynamic(() => import("./haproxy").then(mod => mod.ProxyWidget), {
+  ssr: false,
+  loading: () => <Panel title={widgetTitles.haproxy}><State>Loading HAProxy widget…</State></Panel>,
+});
+const ChartWidget = dynamic(() => import("./chart-widget").then(mod => mod.ChartWidget), {
+  ssr: false,
+  loading: () => <State>Loading chart…</State>,
+});
 
 type OverviewData = { now: string; freshness: string; hours: number; active: number; assets: number;
   availability?: number; security: number; openIncidents: number; latestReceived?: string;
