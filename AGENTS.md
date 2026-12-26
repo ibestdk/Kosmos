@@ -10,6 +10,10 @@ Best is the project owner and approves changes to shared branches and deployment
 
 Communicate with Best in Thai. Keep source code, technical documentation, issue specifications and architectural decisions in English.
 
+Treat standalone `CHECK`, `STATUS`, `REVIEW`, `NEXT`, `SYNC`, `AUDIT`,
+`ROADMAP` and `RELEASE` messages as [engineering commands](docs/engineering-workflow.md#engineering-commands).
+Match case-insensitively and execute the workflow within existing approvals.
+
 ## Claim and deliver work
 
 - Inspect existing code, docs, worktrees, issues and PRs before creating or claiming work. Claim one issue before implementation and record the branch and ownership on the issue. Use the feature plan as a fallback when GitHub writing is unavailable.
