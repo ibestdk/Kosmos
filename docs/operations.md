@@ -29,6 +29,29 @@ docker compose exec -T db rm /tmp/kosmos.dump
 
 Verify the dump by restoring it to a separate PostgreSQL instance and checking application data and health. Establish backup, rotation, encryption and restore testing schedules with the organization. The [operations desk runbook](operations-desk.md#restore-verification) includes an isolated restore check and instructions for recording successful drills.
 
+### Disposable Compose restore drill
+
+From a source checkout matching a published release, run the following on a
+local development Docker engine. Pass the local context name, for example
+`desktop-linux` on Windows:
+
+```bash
+node scripts/compose-restore-drill.mjs desktop-linux
+```
+
+The drill creates two uniquely named Compose projects, uses loopback-only
+gateway ports and generates its own credentials and sample records. It creates
+a backup, rejects an invalid archive on the fresh target, then restores the good
+archive and checks the application readiness, incident evidence links, record
+counts and Viewer access. It removes only its own projects, volumes and temporary
+archives on exit. The example uses two dedicated subnets, `172.30.219.0/24` and
+`172.30.220.0/24`; use a development engine where both are free.
+
+Save the JSON summary in the task evidence. Timings measure backup and copy,
+copy and restore, and stack startup to API readiness. The synthetic dataset is
+suitable for regression checks. Measure recovery objectives separately with a
+representative dataset and deployment configuration.
+
 ## Restore
 
 Stop API and web traffic, establish a fresh PostgreSQL database on the compatible server major, and use the matching app image. Copy the dump into the database container and run `pg_restore --exit-on-error --no-owner` against the empty database. Restore into a temporary database first when validating a backup. Before redirecting any existing deployment, confirm the target database name, migration history, application records and authorization checks. Enable traffic after readiness succeeds. Retain the pre-restore data volume until the recovery is accepted.
