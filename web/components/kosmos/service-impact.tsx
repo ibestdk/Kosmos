@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { date, levels, type Incident, type Navigate, type Query, request, searchString, useRead } from "./api";
 import { TimeChart } from "./chart-widget";
 import { IncidentPicker } from "./investigation";
@@ -121,9 +122,9 @@ function ImpactSettings({ value, onSaved }: { value: Impact; onSaved: () => void
       <div className="wide stack">
         {rows.map((row, index) => <div className="impact-binding" key={row.key}>
           <label className="field"><span>Firewall name {index + 1}</span>
-            <input value={row.firewall} maxLength={200} required onChange={e => change(row.key, "firewall", e.target.value)} /></label>
+            <Input value={row.firewall} maxLength={200} required onChange={e => change(row.key, "firewall", e.target.value)} /></label>
           <label className="field"><span>HAProxy backend {index + 1}</span>
-            <input value={row.backend} maxLength={128} required onChange={e => change(row.key, "backend", e.target.value)} /></label>
+            <Input value={row.backend} maxLength={128} required onChange={e => change(row.key, "backend", e.target.value)} /></label>
           <Button type="button" size="sm" variant="ghost" aria-label={"Remove mapping " + (index + 1)}
             onClick={() => setRows(items => items.filter(item => item.key !== row.key))}>Remove</Button>
         </div>)}
