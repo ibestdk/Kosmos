@@ -5,15 +5,15 @@ Best is the project owner and approves changes to shared branches and deployment
 | Owner | Scope |
 | --- | --- |
 | Codex Plus | Architecture, core development, complex implementation, security, database and shared API decisions, CI/CD and release readiness |
-| Codex Business | Backend and SOC, NOC, network and infrastructure integrations |
-| Antigravity | Frontend, UX, visualization and browser verification |
+| OpenCode with ChatGPT Business | Backend and SOC, NOC, network and infrastructure integrations; use `agent:codex-business` |
+| Antigravity with Google AI Pro | Frontend, UX, visualization and browser verification; use `agent:antigravity` |
 
 Communicate with Best in Thai. Keep source code, technical documentation, issue specifications and architectural decisions in English.
 
 ## Claim and deliver work
 
 - Inspect existing code, docs, worktrees, issues and PRs before creating or claiming work. Claim one issue before implementation and record the branch and ownership on the issue. Use the feature plan as a fallback when GitHub writing is unavailable.
-- Use a separate Git worktree from current `main` per task. Use `codex/<topic>` for Codex Plus, `feature/backend-<topic>` for Codex Business and `feature/frontend-<topic>` for Antigravity. Preserve other agents' local changes.
+- Use a separate Git worktree from current `main` per task. Use `codex/<topic>` for Codex Plus, `feature/backend-<topic>` for OpenCode and `feature/frontend-<topic>` for Antigravity. Preserve other agents' local changes.
 - Coordinate API contracts, migrations, NOC navigation and CI changes with Codex Plus before adding shared files to a task's scope.
 - Verify handoffs using issue updates, commits, PRs and CI results. A label records the responsible lane; it does not prove acknowledgement or completion.
 - Prepare a draft PR against `main` with a linked issue, verification evidence and deployment impact. Push, merge and deploy only after Best explicitly approves the corresponding action. Codex Plus reviews CI and resolves conflicts before requesting final approval.

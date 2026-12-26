@@ -8,22 +8,24 @@ Baseline: v0.22.5, main at 14ff116. The 101-entry NOC menu includes 54 entries m
 | --- | --- | --- |
 | Project owner | Best | Confirm scope and milestones |
 | Lead engineer | Codex Plus | Maintain the plan and GitHub queue, coordinate shared changes, review PRs |
-| Backend | Codex Business | API, ingestion contracts and PostgreSQL |
-| Frontend | Antigravity | Next.js views, NOC routes and operator workflows |
+| Backend | OpenCode with ChatGPT Business | API, ingestion and SOC/NOC, network and infrastructure integrations |
+| Frontend | Antigravity with Google AI Pro | Next.js views, NOC routes and operator workflows |
 
 Use [AGENTS.md](../AGENTS.md) and the [engineering workflow](engineering-workflow.md) in every worktree. Supplemental automation may help with isolated verification, but the issue owner remains responsible for evidence and the handoff.
 
 ## Wave 1 — active queue
 
-Start the restore drill, service map review and integration work in separate worktrees. The latency UI depends on the telemetry mapping. Priorities reflect data recovery and operator value.
+OpenCode starts with telemetry mapping while Antigravity addresses Service Dependency Map review. The latency UI depends on a verified telemetry contract. Priorities reflect data recovery and operator value.
 
 | Task | Primary lane | Handoff |
 | --- | --- | --- |
-| [K4 Backup and restore](https://github.com/ibestdk/Kosmos/issues/52) · P0 | Codex Plus | Recovery evidence gates database rollout readiness. |
-| [K1 Service dependency map](https://github.com/ibestdk/Kosmos/issues/49) · P1 | Antigravity | Local commit `c6f7cb0` observed. Verify it before requesting approval to push. |
-| [K2a Latency and loss mapping](https://github.com/ibestdk/Kosmos/issues/50) · P1 | Codex Business | Confirm metric keys, canonical units, missing data and site scope. |
+| [K4 Backup and restore](https://github.com/ibestdk/Kosmos/issues/52) · P0 | Codex Plus | Disposable drill passed. Repeatable tooling is in local commit `5573509`; push approval is pending. |
+| [K1 Service dependency map](https://github.com/ibestdk/Kosmos/issues/49) · P1 | Antigravity | [PR #54](https://github.com/ibestdk/Kosmos/pull/54) needs review follow-up on automatic impact requests. |
+| [K2a Latency and loss mapping](https://github.com/ibestdk/Kosmos/issues/50) · P1 | OpenCode | Confirm keys, units, missing data and site scope. Current v1 ingestion has no latency or loss fields. |
 | [K2b Latency and loss view](https://github.com/ibestdk/Kosmos/issues/53) · P1 | Antigravity | Blocked on K2a. Coordinate route edits after K1. |
-| [K3 Zabbix and Wazuh examples](https://github.com/ibestdk/Kosmos/issues/51) · P1 | Codex Business | Extend existing samples and verify the v1 contract. |
+| [K3 Zabbix and Wazuh examples](https://github.com/ibestdk/Kosmos/issues/51) · P1 | OpenCode | Queue after #50. Keep fixtures and docs separate from the mapping task. |
+| [Asset Detail charts and resilience](https://github.com/ibestdk/Kosmos/issues/56) · P1 | Antigravity | [PR #57](https://github.com/ibestdk/Kosmos/pull/57) follows #54 for shared console changes; review automated test coverage. |
+| [Bindings-only read API](https://github.com/ibestdk/Kosmos/issues/58) · P2 | OpenCode | Additive endpoint for later HAProxy graph enrichment. Service-to-asset mapping can ship independently. |
 
 ### K1 — [P1] Add a service dependency map
 
@@ -88,4 +90,4 @@ K1 and K2 both need NOC navigation changes. Keep feature code in separate module
 
 ## GitHub publication
 
-Wave 1 is published as issues #49–#53. The issue board owns current status. Before marking a task claimed, under review or complete, verify an issue update, a linked commit or PR, and the applicable CI evidence. Wave 2 and Wave 3 are roadmap candidates pending intake and decomposition.
+The active queue is published as issues #49–#53, #56 and #58. The issue board owns current status. Before marking a task claimed, under review or complete, verify an issue update, a linked commit or PR, and the applicable CI evidence. Wave 2 and Wave 3 are roadmap candidates pending intake and decomposition.

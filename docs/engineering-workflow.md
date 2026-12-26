@@ -17,6 +17,8 @@
 
 **P0** protects production data, availability or release safety. **P1** delivers the current milestone. **P2** follows after the milestone or requires further design. Keep priority in the issue title and body. An open issue with no status label is queued or in progress according to its latest verified update. GitHub issues and PRs are the canonical board. Do not mark an agent as working or finished without a recorded update or repository evidence.
 
+The existing `agent:codex-business` label routes tasks to OpenCode with ChatGPT Business. `agent:antigravity` routes to Antigravity with Google AI Pro. The label is a queue, not a notification or acknowledgement.
+
 ## Shared files
 
 - Codex Plus coordinates `contracts/`, authorization conventions, migrations, root `AGENTS.md`, release workflows and cross-lane changes.
