@@ -46,6 +46,7 @@ export function AssetMetricsPanel({ metrics }: { metrics: Metrics[] }) {
       }
     >
       <div className="stack">
+        <p className="muted">Up to 100 most recent metric samples returned for this asset.</p>
         <Fields
           entries={[
             ["Sample time", date(summary.latest.occurredAt)],
