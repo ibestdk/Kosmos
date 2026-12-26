@@ -1,0 +1,9 @@
+{
+  "eventSource": "0",
+  "eventType": "problem",
+  "problemId": "41001",
+  "occurredAt": "2026-12-20T10:00:00Z",
+  "hostId": "10201",
+  "hostName": "edge-router.example.invalid",
+  "eventName": "Interface link is down"
+}
