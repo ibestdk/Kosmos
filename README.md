@@ -6,6 +6,8 @@ Kosmos supports one organization with multiple sites and environments. It accept
 
 [Product website](https://kosmoscore.app/) · [Documentation](https://docs.kosmoscore.app/) · [Website source](https://github.com/ibestdk/KosmosCore-Web)
 
+Engineering coordinators can run [GitHub Projects sync](docs/project-sync.md) as part of CHECK.
+
 ## Start with Docker Compose
 
 Download `compose.yaml` and `kosmos.env.example` from the [latest release](https://github.com/ibestdk/Kosmos/releases/latest). They are pinned to that release. The deployment bundle also includes operator runbooks and samples.
