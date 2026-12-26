@@ -8,6 +8,7 @@ import type { ViewProps } from "./views";
 import { openNetworkEvidence } from "./network-rules";
 import { ServiceImpactView } from "./service-impact";
 import { ServiceDependencyMap } from "./service-dependency-map";
+import { SslUptimeOverview } from "./ssl-uptime-overview";
 
 type Correlation = {
   id: string; zabbixTitle: string; zabbixAt: string; wazuhId: string; wazuhTitle: string;
@@ -119,6 +120,9 @@ function Services(props: ViewProps) {
   if (query.display === "map" && !selected) {
     return <ServiceDependencyMap {...props} embedded />;
   }
+  if (query.display === "uptime" && !selected) {
+    return <SslUptimeOverview {...props} />;
+  }
   const impact = selected && user.role !== "Viewer" &&
     <ServiceImpactView id={selected.service.id} query={query} navigate={navigate} user={user} />;
   return <div className="stack">
@@ -127,7 +131,10 @@ function Services(props: ViewProps) {
     {selected ? <>
       <Button size="sm" variant="outline" onClick={() => navigate("operations", { tab: "Service health" })}>All services</Button>
       <Button size="sm" variant="outline" onClick={() => navigate("service-dependency-map", { site: selected.service.site, service: selected.service.id })}>Dependency map</Button>
-    </> : <Button size="sm" variant="outline" onClick={() => navigate("operations", { tab: "Service health", display: "map" })}>Dependency map</Button>}
+    </> : <>
+      <Button size="sm" variant="outline" onClick={() => navigate("operations", { tab: "Service health", display: "map" })}>Dependency map</Button>
+      {user.role !== "Viewer" && <Button size="sm" variant="outline" onClick={() => navigate("operations", { tab: "Service health", display: "uptime" })}>Uptime &amp; SSL</Button>}
+    </>}
     {canEdit && <Button size="sm" onClick={() => setEditing(selected?.service.id ?? "new")}>{selected ? "Edit service" : "Add service"}</Button>}
   </div>}>
     <p className="description">Availability uses fresh dependency heartbeats sampled each minute. Telemetry gaps reduce coverage.</p>
