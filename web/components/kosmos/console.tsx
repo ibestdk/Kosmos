@@ -19,6 +19,7 @@ import { TrafficTraceView } from "./traffic-trace";
 import { FirewallView } from "./firewall-view";
 import { SidebarResize, useSidebar } from "./sidebar";
 import { ThreatIntelligence } from "./threat-intelligence";
+import { ServiceDependencyMap } from "./service-dependency-map";
 import { canOpenNoc, nocDetail, nocDevices, nocHome, nocPages, nocTarget, type NocPage } from "./noc-routes";
 import { NocSidebar } from "./noc-sidebar";
 import { LoginCosmos } from "./login-cosmos";
@@ -233,6 +234,7 @@ export function Console() {
     case "soc": case "alerts": content = <AlertList key={view} {...props} source={view === "soc" ? "wazuh" : undefined} />; break;
     case "alert": content = <AlertDetail {...props} />; break;
     case "operations": content = <OperationsDesk {...props} />; break;
+    case "service-dependency-map": content = <ServiceDependencyMap {...props} />; break;
     case "incidents": content = <Incidents {...props} />; break;
     case "incident": content = <IncidentDetail {...props} />; break;
     case "firewall": content = user.role === "Viewer" ? <State error="Operator access required." /> :
