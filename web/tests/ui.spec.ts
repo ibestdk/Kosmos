@@ -1,4 +1,4 @@
-import { chromium, expect, test, type Cookie, type Page } from "@playwright/test";
+import { chromium, expect, test, type Cookie, type Locator, type Page } from "@playwright/test";
 
 const baseURL = process.env.KOSMOS_URL || "http://localhost:8080";
 test.use({ baseURL, trace: "retain-on-failure", screenshot: "only-on-failure" });
@@ -26,6 +26,25 @@ async function openSignedInDashboard(page: Page) {
     return;
   }
   await signInAdmin(page, "Playwright verification");
+}
+
+async function stableBox(locator: Locator) {
+  await expect(locator).toBeVisible();
+  await locator.scrollIntoViewIfNeeded();
+  let previous = await locator.boundingBox();
+  await expect.poll(async () => {
+    const current = await locator.boundingBox();
+    const settled = Boolean(
+      previous && current &&
+      Math.abs(current.x - previous.x) < 1 &&
+      Math.abs(current.y - previous.y) < 1 &&
+      Math.abs(current.width - previous.width) < 1 &&
+      Math.abs(current.height - previous.height) < 1,
+    );
+    previous = current;
+    return settled;
+  }).toBe(true);
+  return previous!;
 }
 
 test.describe("Cosmos login", () => {
@@ -196,9 +215,8 @@ test.describe.serial("Operations dashboard and workflows", () => {
 
     await map.scrollIntoViewIfNeeded();
     const resizeHandle = map.locator(".react-resizable-handle-se");
-    await expect(resizeHandle).toBeVisible();
+    const corner = await stableBox(resizeHandle);
     const original = (await map.boundingBox())!;
-    const corner = (await resizeHandle.boundingBox())!;
     await page.mouse.move(corner.x + corner.width / 2, corner.y + corner.height / 2);
     await page.mouse.down();
     await page.mouse.move(corner.x - original.width / 5, corner.y - 26, { steps: 10 });
@@ -206,8 +224,8 @@ test.describe.serial("Operations dashboard and workflows", () => {
     await expect.poll(async () => (await map.boundingBox())!.width).toBeLessThan(original.width - 50);
 
     const handle = map.getByRole("button", { name: "Move or resize Connection origins", exact: true });
-    const grip = (await handle.boundingBox())!;
-    await page.mouse.move(grip.x + 10, grip.y + grip.height / 2);
+    const grip = await stableBox(handle);
+    await page.mouse.move(grip.x + Math.min(12, grip.width / 2), grip.y + grip.height / 2);
     await page.mouse.down();
     await page.mouse.move(grip.x + 115, grip.y + grip.height / 2, { steps: 9 });
     await page.mouse.up();
@@ -293,9 +311,7 @@ test.describe.serial("Operations dashboard and workflows", () => {
     await page.getByLabel("Widget to add").selectOption("zabbix-sites");
     await page.getByRole("button", { name: "Add widget" }).click();
     const added = page.getByRole("button", { name: "Move or resize Active Zabbix problems by site" });
-    await expect(added).toBeVisible();
-    await added.scrollIntoViewIfNeeded();
-    const addedGrip = (await added.boundingBox())!;
+    const addedGrip = await stableBox(added);
     await page.mouse.move(addedGrip.x + 12, addedGrip.y + addedGrip.height / 2);
     await page.mouse.down();
     await page.mouse.move(addedGrip.x + 12, 3, { steps: 15 });
