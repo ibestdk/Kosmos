@@ -1,5 +1,6 @@
 {
   "name": "Kosmos - Wazuh 4.12 JSON alerts",
+  "versionId": "96f4eceb-bdac-48bc-9d5a-cbaf450143d2",
   "nodes": [
     {
       "parameters": {

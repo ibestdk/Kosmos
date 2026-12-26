@@ -1,5 +1,6 @@
 {
   "name": "Kosmos - Zabbix 7.0 trigger events",
+  "versionId": "941a6bb9-391c-43cc-ab50-62a8c1cf38a5",
   "nodes": [
     {
       "parameters": {
