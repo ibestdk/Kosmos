@@ -15,9 +15,34 @@
 | Area (one or more) | `area:frontend`, `area:backend`, `area:soc`, `area:noc`, `area:network`, `area:security` |
 | Status (when applicable) | `status:blocked`, `status:review` |
 
-**P0** protects production data, availability or release safety. **P1** delivers the current milestone. **P2** follows after the milestone or requires further design. Keep priority in the issue title and body. An open issue with no status label is queued or in progress according to its latest verified update. GitHub issues and PRs are the canonical board. Do not mark an agent as working or finished without a recorded update or repository evidence.
+**P0** protects production data, availability or release safety. **P1** delivers the current milestone. **P2** follows after the milestone or requires further design. Keep priority in the issue title and body. GitHub issues and PRs are the shared record, and the Command Center displays their current state.
 
 The existing `agent:codex-business` label routes tasks to OpenCode with ChatGPT Business. `agent:antigravity` routes to Antigravity with Google AI Pro. The label is a queue, not a notification or acknowledgement.
+
+## Status reports
+
+Add a complete block to the issue body or a comment. Use `None` for values
+that do not apply. Use a worktree name or repository-relative identifier because
+Kosmos issues are public. Link the PR in the same update and include the latest
+verification evidence. CHECK reads status blocks from the issue and its 50 latest
+comments by owners, members, or collaborators.
+
+```text
+<!-- kosmos-status -->
+Status: In Progress
+Branch: feature/backend-telemetry-mapping
+Worktree: Kosmos-telemetry-mapping
+Blocker: None
+Next action: Verify the mapping against the sanitized fixtures
+<!-- /kosmos-status -->
+```
+
+Report Backlog, Ready, In Progress, and non-issue blockers on the issue. Use
+native GitHub dependency links for issue blockers and clear `status:blocked`
+when the blocker is resolved. A draft PR provides evidence of in-progress work.
+An open, non-draft PR supplies review status. Ready to Merge requires approval,
+a clean merge state, and successful CI on the current head. A closed issue is
+Done. Reopen an issue if work is still required.
 
 ## Shared files
 
@@ -37,7 +62,7 @@ or posted evidence before recording progress.
 
 | Keyword | Actions and output |
 | --- | --- |
-| `CHECK` | Primary daily workflow. Identify new PRs, completed tasks, failed checks, unresolved reviews and blocked dependencies. Review changed PR heads against acceptance criteria, architecture, security and compatibility. Post actionable feedback and update linked issues. Mark verified PRs ready for Best's merge approval and unblock tasks when their dependencies are verified. Update the board, create or assign the next independent work when appropriate, and continue approved lead-owned work. Report actions taken, approvals, risks and next steps. |
+| `CHECK` | Run [Command Center synchronization](#engineering-command-center) before reporting and after issue or PR updates. Identify new PRs, completed tasks, failed checks, unresolved reviews and blocked dependencies. Review changed PR heads against acceptance criteria, architecture, security and compatibility. Post actionable feedback and update linked issues. Mark verified PRs ready for Best's merge approval and unblock tasks when their dependencies are verified. Create or assign the next independent work when appropriate and continue approved lead-owned work. Report actions taken, approvals, risks and next steps. |
 | `STATUS` | Report active work by agent, pending PRs, completed features, blockers, dependencies and current priorities. |
 | `REVIEW` | Inspect the actual changes and current CI for new or updated PRs awaiting lead review. Record findings, required fixes and merge readiness without duplicating feedback on the same head. |
 | `NEXT` | Select the highest-priority independent work. Define priority, owner, dependencies, file ownership, acceptance criteria and tests. Reuse or create appropriately labeled GitHub issues. |
@@ -45,6 +70,47 @@ or posted evidence before recording progress.
 | `AUDIT` | Inspect security, performance, reliability, dependencies, code quality and technical debt. Rank verified findings and create bounded remediation issues. |
 | `ROADMAP` | Reconcile the roadmap with repository and board evidence, revisit priorities and feature gaps, and maintain the feature plan. |
 | `RELEASE` | Validate CI, tests, migrations, security, documentation and unresolved issues against the candidate commit. Present the candidate and request approval before publishing or deploying. |
+
+## Engineering Command Center
+
+The [GitHub Project](https://github.com/users/ibestdk/projects/1) references the
+original issues and PRs. The issue title is the task. Owner labels, title priority,
+dependency links, status reports, PR reviews, and Actions runs supply the dashboard
+fields. Use `Closes #123` in a PR description to link the issue, or put
+`Tracks #123` on its own line if the issue should stay open after merge.
+Open PRs without a task show a next action to add the link.
+
+Run from the repository with Node.js and the authenticated GitHub CLI. Live sync
+requires Projects write access and writes only to the specified Project. It
+updates existing items and skips archived items. CI links point to the PR head's
+CI run. For merged PRs, CHECK reports the publish workflow and GitHub deployment
+record for the merge commit when present. Worktree names come from the issue
+report or an observed local worktree for the linked branch.
+
+```sh
+node scripts/check.mjs
+node scripts/check.mjs --dry-run
+```
+
+CHECK defaults to Project 1. Override it with `--project <number>` or
+`KOSMOS_PROJECT_NUMBER`. Dry run reads the issue, PR, and Actions data without
+accessing the board. Pass `--setup` to initialize fields and saved views. Run
+setup again only to restore the documented layouts, filters, and visible fields.
+
+| View | Layout | Scope |
+| --- | --- | --- |
+| All Engineering Tasks | Table | Engineering issues |
+| Tasks by Agent | Table | Engineering issues grouped by Agent |
+| Kanban by Status | Board | Engineering issues by workflow status |
+| PRs Awaiting Review | Table | PRs in In Review, including PRs with failed CI |
+| Blocked Tasks | Table | Issues in Blocked |
+| Development Roadmap | Roadmap | Engineering issues on a timeline |
+
+In **Tasks by Agent**, select **Group by → Agent** and save. GitHub's view API
+does not expose grouping writes. In **Development Roadmap**, choose **Start Date**
+and **Target Date** if GitHub has selected different fields. Enter dates when Best
+confirms them. Unscheduled work remains in the issue views. CHECK leaves dates
+and milestones under project-owner control.
 
 Keep each run bounded. Preserve all uncommitted work and stop at missing access,
 a blocking dependency or pending approval. A keyword does not authorize a

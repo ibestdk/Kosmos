@@ -22,6 +22,22 @@ Match case-insensitively and execute the workflow within existing approvals.
 - Verify handoffs using issue updates, commits, PRs and CI results. A label records the responsible lane; it does not prove acknowledgement or completion.
 - Prepare a draft PR against `main` with a linked issue, verification evidence and deployment impact. Push, merge and deploy only after Best explicitly approves the corresponding action. Codex Plus reviews CI and resolves conflicts before requesting final approval.
 
+## Mandatory task status reporting
+
+Codex Plus, OpenCode Business, and Antigravity must keep their claimed GitHub
+issue current. Apply exactly one agent label and put P0, P1, or P2 in the title.
+Post the [status report](docs/engineering-workflow.md#status-reports) when
+claiming work, at each change of status or handoff, and before ending a work
+session on an active task. Include the branch, worktree name, blocker or
+dependency, and one next action. Link the PR and verification evidence when
+available. Use GitHub dependency links and explain external blockers.
+
+Use Backlog, Ready, In Progress, Blocked, In Review, Changes Requested, Ready to
+Merge, and Done. A claim needs an issue update or repository evidence. PR reviews
+and current-head CI govern review and merge readiness. Codex Plus runs CHECK
+before reporting shared status and resolves discrepancies against issue and PR
+evidence. Best approves merges and deployments.
+
 ## Architecture
 
 - `backend/` contains the ASP.NET Core API and PostgreSQL migrations. Enforce role and site access at the API boundary.

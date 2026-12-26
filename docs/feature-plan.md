@@ -19,7 +19,8 @@ OpenCode starts with integration examples while Antigravity addresses Service De
 
 | Task | Primary lane | Handoff |
 | --- | --- | --- |
-| [K4 Backup and restore](https://github.com/ibestdk/Kosmos/issues/52) · P0 | Codex Plus | Disposable drill and CI passed. [PR #59](https://github.com/ibestdk/Kosmos/pull/59) awaits merge approval. |
+| [K4 Backup and restore](https://github.com/ibestdk/Kosmos/issues/52) · P0 | Codex Plus | Disposable drill and CI passed. [PR #59](https://github.com/ibestdk/Kosmos/pull/59) merged. |
+| [Engineering Command Center](https://github.com/ibestdk/Kosmos/issues/62) · P1 | Codex Plus | Extend the [engineering workflow](engineering-workflow.md#engineering-command-center) in [PR #55](https://github.com/ibestdk/Kosmos/pull/55). |
 | [K1 Service dependency map](https://github.com/ibestdk/Kosmos/issues/49) · P1 | Antigravity | [PR #54](https://github.com/ibestdk/Kosmos/pull/54) needs review follow-up on automatic impact requests. |
 | [K2a Latency and loss mapping](https://github.com/ibestdk/Kosmos/issues/50) · P1 | OpenCode | After #51, confirm source keys, units, missing data and site scope. Mapping and fixtures only. |
 | [K2 Network quality ingestion and history](https://github.com/ibestdk/Kosmos/issues/60) · P1 | Codex Plus | Blocked on source evidence from #50. Review an additive contract, authorization and migration before backend implementation. |
@@ -91,4 +92,4 @@ K1 and K2 both need NOC navigation changes. Keep feature code in separate module
 
 ## GitHub publication
 
-The active queue is published as issues #49–#53, #56, #58 and #60. The issue board owns current status. Before marking a task claimed, under review or complete, verify an issue update, a linked commit or PR, and the applicable CI evidence. Wave 2 and Wave 3 are roadmap candidates pending intake and decomposition.
+The [Engineering Command Center](https://github.com/users/ibestdk/projects/1) tracks the linked issues. Before marking a task claimed, under review or complete, verify an issue update, a linked commit or PR, and the applicable CI evidence. Wave 2 and Wave 3 are roadmap candidates pending intake and decomposition.
