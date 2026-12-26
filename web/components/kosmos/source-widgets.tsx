@@ -15,12 +15,12 @@ export function SourceWidget({ id, hours, revision, navigate }: {
   const limit = id === "zabbix-sites" || id === "incident-queue" ? "Current" : `Last ${hours}h`;
   const max = Math.max(1, ...(value ?? []).map(row => row.value));
   return <Panel title={widgetTitles[id]} action={<Button size="sm" variant="ghost" onClick={refresh}>Refresh</Button>}>
-    <p className="muted">{limit}</p>
+    <p className="muted widget-chart-caption">{limit}</p>
     {!value ? <State error={error} retry={refresh} /> : value.length ? <div className="mini-list source-widget-rows">
       {value.map((row, index) => {
         const label = <span className="source-widget-label">{row.label}{row.detail && <small>{row.detail}</small>}</span>;
         const metric = <strong>{row.value.toLocaleString()}{id === "proxy-latency" ? " ms" : ""}</strong>;
-        const bar = <span className="source-widget-bar" aria-hidden style={{ width: `${row.value / max * 100}%` }} />;
+        const bar = <span className="source-widget-track" aria-hidden><span className="source-widget-bar" style={{ width: `${row.value / max * 100}%` }} /></span>;
         const key = row.key || row.label + index;
         if (row.key && id === "wazuh-rules") return <button key={key} type="button"
           onClick={() => navigate("soc", { rule: row.key!, hours: String(hours) })}>{label}{metric}{bar}</button>;
