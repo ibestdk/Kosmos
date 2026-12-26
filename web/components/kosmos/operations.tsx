@@ -7,6 +7,7 @@ import { ActionForm, Choice, Field, Fields, Panel, Pill, State, field, optional 
 import type { ViewProps } from "./views";
 import { openNetworkEvidence } from "./network-rules";
 import { ServiceImpactView } from "./service-impact";
+import { ServiceDependencyMap } from "./service-dependency-map";
 
 type Correlation = {
   id: string; zabbixTitle: string; zabbixAt: string; wazuhId: string; wazuhTitle: string;
@@ -108,18 +109,25 @@ function DutySchedule({ admin, revision }: { admin: boolean; revision: number })
 const percent = (number: number | null, precision = 3) => number == null ? "Unknown" : number.toFixed(precision) + "%";
 const burn = (number: number | null) => number == null ? "Insufficient data" : number.toFixed(1) + "×";
 
-function Services({ query, navigate, revision, user }: ViewProps) {
+function Services(props: ViewProps) {
+  const { query, navigate, revision, user } = props;
   const data = useRead<Service[]>("/operations/services", revision);
   const selected = data.value?.find(x => x.service.id === query.service);
   const [editing, setEditing] = useState<string | null>(null);
   const subject = data.value?.find(x => x.service.id === editing);
   const canEdit = user.role === "Admin";
+  if (query.display === "map" && !selected) {
+    return <ServiceDependencyMap {...props} embedded />;
+  }
   const impact = selected && user.role !== "Viewer" &&
     <ServiceImpactView id={selected.service.id} query={query} navigate={navigate} user={user} />;
   return <div className="stack">
     {query.from && impact}
     <Panel title={selected ? selected.service.name : "Monitored services"} action={<div className="actions">
-    {selected && <Button size="sm" variant="outline" onClick={() => navigate("operations", { tab: "Service health" })}>All services</Button>}
+    {selected ? <>
+      <Button size="sm" variant="outline" onClick={() => navigate("operations", { tab: "Service health" })}>All services</Button>
+      <Button size="sm" variant="outline" onClick={() => navigate("service-dependency-map", { site: selected.service.site, service: selected.service.id })}>Dependency map</Button>
+    </> : <Button size="sm" variant="outline" onClick={() => navigate("operations", { tab: "Service health", display: "map" })}>Dependency map</Button>}
     {canEdit && <Button size="sm" onClick={() => setEditing(selected?.service.id ?? "new")}>{selected ? "Edit service" : "Add service"}</Button>}
   </div>}>
     <p className="description">Availability uses fresh dependency heartbeats sampled each minute. Telemetry gaps reduce coverage.</p>

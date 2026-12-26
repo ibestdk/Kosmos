@@ -28,6 +28,7 @@ const catalog: Record<string, Destination> = {
   "API Monitoring": { view: "operations", query: { tab: "Service health" }, access: "operate" },
   "SSL Certificates": { view: "operations", query: { tab: "Service health" }, access: "operate" },
   "Load Balancers": { view: "firewall", query: { kind: "HAProxy" }, access: "operate" },
+  "Service Dependency Map": { view: "service-dependency-map" },
   "Restore Verification": { view: "operations", query: { tab: "Pipeline health" }, access: "operate" },
   "Log Explorer": { view: "firewall", query: { kind: "all" }, access: "operate" },
   "Network Logs": { view: "firewall", access: "operate" },
