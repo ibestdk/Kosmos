@@ -2,6 +2,7 @@ import { type FormEvent, useState } from "react";
 import { Search } from "lucide-react";
 import { Country } from "./country";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { type Incident, type Navigate, type Page, type Query, date, levels, request, searchString, useRead } from "./api";
 import { Panel, Pill, State } from "./shared";
 
@@ -23,9 +24,9 @@ export function IpInvestigation({ query, navigate, revision }: { query: Query; n
     <div className="page-heading"><div><h1>IP Investigation</h1><p>Find events with the same source IP across your connected systems</p></div></div>
     <Panel title="Find source IP">
       <form className="investigation-search" key={[query.ip, query.firewall, query.site].join("|")} onSubmit={search}>
-        <label className="field"><span>Source IP address</span><input required name="ip" defaultValue={query.ip} maxLength={64} placeholder="IPv4 or IPv6" /></label>
-        <label className="field"><span>OPNsense firewall (optional)</span><input name="firewall" defaultValue={query.firewall} maxLength={200} /></label>
-        <label className="field"><span>Wazuh site (optional)</span><input name="site" defaultValue={query.site} maxLength={120} /></label>
+        <label className="field"><span>Source IP address</span><Input required name="ip" defaultValue={query.ip} maxLength={64} placeholder="IPv4 or IPv6" /></label>
+        <label className="field"><span>OPNsense firewall (optional)</span><Input name="firewall" defaultValue={query.firewall} maxLength={200} /></label>
+        <label className="field"><span>Wazuh site (optional)</span><Input name="site" defaultValue={query.site} maxLength={120} /></label>
         <Button type="submit"><Search /> Search</Button>
       </form>
     </Panel>
@@ -136,7 +137,7 @@ function AttachEvidence({ rows, ip, query, navigate, clear, target }: {
       </select></label>
       {mode === "existing" ? <IncidentPicker incident={incident} setIncident={setIncident} demo={!!rows[0].demo} /> :
         <div className="investigation-search">
-          <label className="field"><span>Incident title</span><input name="title" required maxLength={240} defaultValue={"Investigate " + ip} /></label>
+          <label className="field"><span>Incident title</span><Input name="title" required maxLength={240} defaultValue={"Investigate " + ip} /></label>
           <label className="field"><span>Priority</span><select name="priority" defaultValue="2">
             {levels.map((level, index) => <option value={index} key={level}>{level}</option>)}
           </select></label>
@@ -156,7 +157,7 @@ export function IncidentPicker({ incident, setIncident, demo }: {
   const [page, setPage] = useState(1);
   const { value, error, refresh } = useRead<Page<Incident>>("/incidents?" + searchString({ q, page: String(page), demo: String(demo) }));
   return <>
-    <label className="field"><span>Filter incidents by title</span><input value={q} maxLength={200}
+    <label className="field"><span>Filter incidents by title</span><Input value={q} maxLength={200}
       onChange={e => { setQ(e.target.value); setPage(1); }} /></label>
     <label className="field"><span>Incident</span>
       <select value={incident?.demo === demo ? incident.id : ""} onChange={e => setIncident(value?.items.find(x => x.id === e.target.value) ?? null)}>
@@ -191,7 +192,7 @@ export function IncidentEvidence({ id, revision, demo, onSaved }: { id: string; 
     <details>
       <summary>Find and attach events by IP</summary>
       <form className="investigation-search" onSubmit={search}>
-        <label className="field"><span>Source IP address</span><input name="ip" required maxLength={64} placeholder="IPv4 or IPv6" /></label>
+        <label className="field"><span>Source IP address</span><Input name="ip" required maxLength={64} placeholder="IPv4 or IPv6" /></label>
         <label className="field"><span>Time range</span><select name="hours" defaultValue="24">
           <option value="1">Last hour</option><option value="24">Last 24 hours</option><option value="168">Last 7 days</option>
         </select></label>
