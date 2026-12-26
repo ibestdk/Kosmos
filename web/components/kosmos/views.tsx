@@ -7,6 +7,7 @@ import { ActionForm, Back, Choice, Field, Fields, Paging, Panel, Pill, State, Ti
 import { IncidentServices, IncidentWorkflow, type AffectedService } from "./operations";
 import { IncidentEvidence } from "./investigation";
 import { AssetMetricsPanel } from "./asset-metrics";
+import { IncidentSummaryPanel } from "./incident-summary-panel";
 
 export type ViewProps = { query: Query; navigate: Navigate; revision: number; user: User; title?: string };
 type AlertResponse = { alert: Alert; asset?: Asset; activity: Activity[]; incidents: Incident[];
@@ -191,9 +192,7 @@ export function Incidents({ query, navigate, revision, title }: ViewProps) {
   const report = title === "Incident Reports";
   const review = title === "Post-Incident Review";
   const analysis = title === "Root Cause Analysis";
-  const completed = value?.items.filter(item => item.closedAt) ?? [];
-  const averageHours = completed.length ? completed.reduce((hours, item) =>
-    hours + (Date.parse(item.closedAt!) - Date.parse(item.openedAt)) / 3_600_000, 0) / completed.length : null;
+  const summaryMode = report ? "report" : review ? "review" : analysis ? "analysis" : null;
   const description = analysis ? "Open an incident to inspect linked evidence, affected services and AI analysis." :
     review ? "Review closed incidents and their recorded resolutions." :
     report ? "Review incident counts and time to resolution for the current selection." :
@@ -204,19 +203,14 @@ export function Incidents({ query, navigate, revision, title }: ViewProps) {
     </Heading>
     <Filters query={query} onApply={q => navigate("incidents", q)}><Field label="Search" name="q" value={query.q} />
       <Choice label="Status" name="status" options={incidentStates} value={query.status} optional="All statuses" /></Filters>
-    {report && value && <Panel title="Incident summary">
-      <Fields entries={[
-        ["Matching incidents", String(value.total)],
-        ["Resolved or closed on this page", String(completed.length)],
-        ["Mean time to resolution on this page", averageHours === null ? "No completed incidents" : averageHours.toFixed(1) + " hours"],
-      ]} />
-    </Panel>}
+    {summaryMode && value && <IncidentSummaryPanel items={value.items} total={value.total} mode={summaryMode} />}
     <Panel title={review ? "Incident reviews" : analysis ? "Incidents to investigate" : "Incident queue"}>
       {!value ? <State error={error} retry={refresh} /> : !value.items.length ? <State>No incidents match this view. Select alerts to create an incident.</State> :
         <div className="table-wrap"><table><thead><tr><th>Incident</th><th>Priority</th><th>Status</th><th>Owner</th><th>Opened</th><th>Closed</th>{review && <th>Resolution</th>}</tr></thead>
           <tbody>{value.items.map(x => <tr key={x.id}><td><button className="link-button" onClick={() => navigate("incident", { id: x.id })}>{x.title}</button>
             {x.demo && <div className="muted">Demo</div>}</td><td><Pill>{levels[x.priority]}</Pill></td><td><Pill>{x.status}</Pill></td>
-            <td>{x.owner || "Unassigned"}</td><td>{date(x.openedAt)}</td><td>{date(x.closedAt)}</td>{review && <td>{x.resolution || "No resolution recorded"}</td>}</tr>)}</tbody></table></div>}
+            <td>{x.owner || "Unassigned"}</td><td>{date(x.openedAt)}</td><td>{date(x.closedAt)}</td>
+            {review && <td>{x.resolution?.trim() ? x.resolution : <Pill tone="medium">Needs resolution</Pill>}</td>}</tr>)}</tbody></table></div>}
       {value && <Paging data={value} onPage={page => navigate("incidents", { ...query, page: String(page) })} />}
     </Panel></>;
 }
