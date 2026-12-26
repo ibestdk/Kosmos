@@ -80,11 +80,20 @@ test("NOC workspace has shareable routes and a grouped sidebar", async ({ page }
   await expect(page.getByRole("heading", { name: "Network Topology" })).toBeVisible();
   await expect(page.getByText("Planned for a future release.")).toBeVisible();
   await noc.getByText("Services", { exact: true }).click();
+  const impactRequests: string[] = [];
+  const trackImpact = (req: { url: () => string }) => {
+    if (/\/api\/v1\/operations\/services\/[^/]+\/impact/.test(req.url())) impactRequests.push(req.url());
+  };
+  page.on("request", trackImpact);
   await noc.getByRole("link", { name: "Service Dependency Map", exact: true }).click();
   await expect(page).toHaveURL(/\/noc\/services\/service-dependency-map$/);
   await expect(page.getByRole("heading", { name: "Service Dependency Map", exact: true })).toBeVisible();
   await page.reload();
   await expect(noc.getByRole("link", { name: "Service Dependency Map", exact: true })).toHaveAttribute("aria-current", "page");
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Service Dependency Map", exact: true })).toBeVisible();
+  expect(impactRequests).toHaveLength(0);
+  page.off("request", trackImpact);
   await page.goBack();
   await expect(page.getByRole("heading", { name: "Network Topology" })).toBeVisible();
   await page.goBack();

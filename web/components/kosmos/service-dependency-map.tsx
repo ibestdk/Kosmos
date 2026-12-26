@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { AlertTriangle, GitBranch, Layers, List, Maximize2, Minus, Network, Plus, RefreshCw, RotateCcw, Server, Share2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { date, request, useRead, type Query } from "./api";
+import { date, useRead, type Query } from "./api";
 import { Fields, Panel, Pill, State } from "./shared";
 import type { ViewProps } from "./views";
 import {
@@ -15,10 +15,7 @@ import {
   type DependencyNode,
   type HealthFilter,
   type ServiceDependencyRecord,
-  type ServiceProxyBinding,
 } from "./service-dependency-graph";
-
-type ImpactBindingsResponse = { id: string; backends: ServiceProxyBinding[] };
 
 const HEALTH_FILTERS: { id: HealthFilter; label: string }[] = [
   { id: "all", label: "All health" },
@@ -27,7 +24,6 @@ const HEALTH_FILTERS: { id: HealthFilter; label: string }[] = [
   { id: "degraded", label: "Non-healthy" },
 ];
 
-const MAX_ENRICHED_SERVICES = 16;
 const MIN_ZOOM = 0.55;
 const MAX_ZOOM = 1.65;
 
@@ -56,7 +52,6 @@ export function ServiceDependencyMap({
   const configuredSites = useRead<{ name: string }[]>(user.role === "Admin" ? "/sites" : null, revision);
   const canOperate = user.role !== "Viewer";
 
-  const [impactBackends, setImpactBackends] = useState<Record<string, ServiceProxyBinding[]>>({});
   const [viewMode, setViewMode] = useState<"graph" | "list">("graph");
   const [search, setSearch] = useState(query.q ?? "");
   const [selectedId, setSelectedId] = useState<string | null>(() => (query.service ? serviceNodeId(query.service) : null));
@@ -78,49 +73,9 @@ export function ServiceDependencyMap({
     ? (query.health as HealthFilter)
     : "all";
 
-  // Enrich Operator/Admin views with HAProxy upstream backend mappings from existing Service Impact API.
-  const enrichTargets = useMemo(() => {
-    if (!canOperate || !services?.length) return [];
-    const scoped = activeSite ? services.filter(item => item.service.site === activeSite) : services;
-    return scoped.slice(0, MAX_ENRICHED_SERVICES).map(item => item.service.id);
-  }, [canOperate, services, activeSite]);
-
-  const enrichKey = enrichTargets.join(",");
-
-  useEffect(() => {
-    if (!canOperate || !enrichKey) return;
-    const ids = enrichKey.split(",");
-    const controller = new AbortController();
-    Promise.all(
-      ids.map(id =>
-        request<ImpactBindingsResponse>(`/operations/services/${id}/impact?hours=24`, "GET", undefined, controller.signal)
-          .then(result => [id, result.backends ?? []] as const)
-          .catch(() => null),
-      ),
-    ).then(results => {
-      if (controller.signal.aborted) return;
-      const next: Record<string, ServiceProxyBinding[]> = {};
-      for (const entry of results) {
-        if (entry) next[entry[0]] = entry[1];
-      }
-      if (Object.keys(next).length) {
-        setImpactBackends(previous => ({ ...previous, ...next }));
-      }
-    });
-    return () => controller.abort();
-  }, [canOperate, enrichKey, revision]);
-
-  const mergedRecords = useMemo<ServiceDependencyRecord[]>(() => {
-    if (!services) return [];
-    return services.map(record => {
-      const bindings = record.backends?.length ? record.backends : impactBackends[record.service.id];
-      return bindings?.length ? { ...record, backends: bindings } : record;
-    });
-  }, [services, impactBackends]);
-
   const filteredRecords = useMemo(
-    () => filterServiceRecords(mergedRecords, { site: activeSite, search, health: activeHealth }),
-    [mergedRecords, activeSite, search, activeHealth],
+    () => filterServiceRecords(services ?? [], { site: activeSite, search, health: activeHealth }),
+    [services, activeSite, search, activeHealth],
   );
 
   const graph = useMemo(() => buildServiceDependencyGraph(filteredRecords), [filteredRecords]);
@@ -243,7 +198,7 @@ export function ServiceDependencyMap({
         <div className="page-heading">
           <div>
             <h1>{title || "Service Dependency Map"}</h1>
-            <p>Inspect upstream ingress, monitored services, and shared infrastructure dependencies by site.</p>
+            <p>Inspect monitored services and shared infrastructure dependencies by site.</p>
           </div>
           <div className="actions">
             <Button
@@ -444,9 +399,7 @@ export function ServiceDependencyMap({
               <small>
                 {graph.summary.backends > 0
                   ? `${graph.summary.backends} HAProxy backends mapped`
-                  : canOperate
-                    ? "No HAProxy backends mapped"
-                    : "Service-to-asset graph"}
+                  : "Service-to-asset graph"}
               </small>
             </div>
             <div>

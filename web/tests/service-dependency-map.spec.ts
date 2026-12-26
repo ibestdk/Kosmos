@@ -176,15 +176,14 @@ const sampleServices: MockService[] = [
   },
 ];
 
-test("renders Service Dependency Map on direct NOC route, persists site filter on reload, and inspects upstream/downstream paths", async ({
+test("renders Service Dependency Map on direct NOC route, persists site filter on reload, and does not request /impact on load or refresh", async ({
   page,
 }) => {
+  const impactCalls: string[] = [];
   await setupApiMocks(page, {
     role: "Operator",
     services: sampleServices,
-    impactBackends: {
-      "11111111-1111-1111-1111-111111111111": [{ firewall: "fw-hq", backend: "checkout-be" }],
-    },
+    onImpactCalled: id => impactCalls.push(id),
   });
 
   await page.goto("/noc/services/service-dependency-map");
@@ -197,20 +196,19 @@ test("renders Service Dependency Map on direct NOC route, persists site filter o
   // Disconnected banner for 2 groups across HQ + DR.
   await expect(page.getByText(/Showing 2 disconnected dependency groups/)).toBeVisible();
 
-  // Upstream HAProxy backend appears for Operator role.
-  const backendNode = page.locator('[data-graph-node="true"][data-kind="backend"]');
-  await expect(backendNode).toBeVisible();
-
-  // Filter by HQ site and verify reload preserves selection.
+  // Filter by HQ site, reload, and manually refresh — verify zero /impact calls occur.
   await page.getByLabel("Filter by site").selectOption("HQ");
   await expect(page).toHaveURL(/\/noc\/services\/service-dependency-map\?site=HQ/);
   await page.reload();
   await expect(page.getByLabel("Filter by site")).toHaveValue("HQ");
   await expect(page.getByRole("heading", { name: "Dependency topology · HQ" })).toBeVisible();
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Dependency topology · HQ" })).toBeVisible();
+  expect(impactCalls).toHaveLength(0);
 
   // Click shared asset node and verify upstream blast radius in inspector.
   await page.getByRole("button", { name: /asset db-shared-01/ }).click();
-  await expect(page.getByText("Upstream (2 direct · 3 total)")).toBeVisible();
+  await expect(page.getByText("Upstream (2 direct · 2 total)")).toBeVisible();
   await expect(page.getByRole("button", { name: "Open asset detail" })).toBeVisible();
 
   // Switch to Edges table view and back.
@@ -221,6 +219,7 @@ test("renders Service Dependency Map on direct NOC route, persists site filter o
   // Select Checkout API node and verify Operator sees Open service impact.
   await page.getByRole("button", { name: /service Checkout API/ }).click();
   await expect(page.getByRole("button", { name: "Open service impact" })).toBeVisible();
+  expect(impactCalls).toHaveLength(0);
 });
 
 test("enforces Viewer role access without calling Operator-only impact endpoints", async ({ page }) => {
