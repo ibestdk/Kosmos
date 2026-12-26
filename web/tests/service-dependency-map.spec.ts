@@ -30,7 +30,9 @@ async function setupApiMocks(
     services: MockService[];
     sites?: { name: string; environment: string }[];
     impactBackends?: Record<string, { firewall: string; backend: string }[]>;
+    serviceBindings?: Record<string, { firewall: string; backend: string }[]>;
     onImpactCalled?: (serviceId: string) => void;
+    onBindingsCalled?: (serviceId: string) => void;
     onSitesCalled?: () => void;
   },
 ) {
@@ -80,6 +82,17 @@ async function setupApiMocks(
         return;
       }
       await route.fulfill({ json: options.sites ?? [] });
+      return;
+    }
+    const bindingsMatch = path.match(/^\/api\/v1\/operations\/services\/([^/]+)\/bindings$/);
+    if (bindingsMatch) {
+      const id = bindingsMatch[1];
+      options.onBindingsCalled?.(id);
+      if (options.role === "Viewer") {
+        await route.fulfill({ status: 403, json: { error: "Forbidden" } });
+        return;
+      }
+      await route.fulfill({ json: { serviceId: id, bindings: options.serviceBindings?.[id] ?? [] } });
       return;
     }
     const impactMatch = path.match(/^\/api\/v1\/operations\/services\/([^/]+)\/impact$/);
@@ -176,14 +189,19 @@ const sampleServices: MockService[] = [
   },
 ];
 
-test("renders Service Dependency Map on direct NOC route, persists site filter on reload, and does not request /impact on load or refresh", async ({
+test("renders Service Dependency Map on direct NOC route, loads /bindings without calling /impact, and inspects upstream/downstream paths", async ({
   page,
 }) => {
   const impactCalls: string[] = [];
+  const bindingsCalls: string[] = [];
   await setupApiMocks(page, {
     role: "Operator",
     services: sampleServices,
+    serviceBindings: {
+      "11111111-1111-1111-1111-111111111111": [{ firewall: "fw-hq", backend: "checkout-be" }],
+    },
     onImpactCalled: id => impactCalls.push(id),
+    onBindingsCalled: id => bindingsCalls.push(id),
   });
 
   await page.goto("/noc/services/service-dependency-map");
@@ -193,6 +211,11 @@ test("renders Service Dependency Map on direct NOC route, persists site filter o
     "aria-current",
     "page",
   );
+  // Upstream HAProxy backend appears via configuration-only /bindings API for Operator role.
+  const backendNode = page.locator('[data-graph-node="true"][data-kind="backend"]');
+  await expect(backendNode).toBeVisible();
+  expect(bindingsCalls.length).toBeGreaterThan(0);
+
   // Disconnected banner for 2 groups across HQ + DR.
   await expect(page.getByText(/Showing 2 disconnected dependency groups/)).toBeVisible();
 
@@ -206,9 +229,9 @@ test("renders Service Dependency Map on direct NOC route, persists site filter o
   await expect(page.getByRole("heading", { name: "Dependency topology · HQ" })).toBeVisible();
   expect(impactCalls).toHaveLength(0);
 
-  // Click shared asset node and verify upstream blast radius in inspector.
+  // Click shared asset node and verify upstream blast radius includes mapped HAProxy backend + 2 services.
   await page.getByRole("button", { name: /asset db-shared-01/ }).click();
-  await expect(page.getByText("Upstream (2 direct · 2 total)")).toBeVisible();
+  await expect(page.getByText("Upstream (2 direct · 3 total)")).toBeVisible();
   await expect(page.getByRole("button", { name: "Open asset detail" })).toBeVisible();
 
   // Switch to Edges table view and back.
@@ -222,13 +245,15 @@ test("renders Service Dependency Map on direct NOC route, persists site filter o
   expect(impactCalls).toHaveLength(0);
 });
 
-test("enforces Viewer role access without calling Operator-only impact endpoints", async ({ page }) => {
+test("enforces Viewer role access without calling Operator-only /bindings or /impact endpoints", async ({ page }) => {
   const impactCalls: string[] = [];
+  const bindingsCalls: string[] = [];
   let sitesCalled = 0;
   await setupApiMocks(page, {
     role: "Viewer",
     services: sampleServices,
     onImpactCalled: id => impactCalls.push(id),
+    onBindingsCalled: id => bindingsCalls.push(id),
     onSitesCalled: () => {
       sitesCalled++;
     },
@@ -240,6 +265,7 @@ test("enforces Viewer role access without calling Operator-only impact endpoints
   await expect(page.getByRole("button", { name: "View in Service health" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Open service impact" })).toHaveCount(0);
   expect(impactCalls).toHaveLength(0);
+  expect(bindingsCalls).toHaveLength(0);
   expect(sitesCalled).toBe(0);
 });
 

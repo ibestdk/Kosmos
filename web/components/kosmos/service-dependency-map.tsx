@@ -1,9 +1,9 @@
 "use client";
 
-import { useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { AlertTriangle, GitBranch, Layers, List, Maximize2, Minus, Network, Plus, RefreshCw, RotateCcw, Server, Share2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { date, useRead, type Query } from "./api";
+import { date, request, useRead, type Query } from "./api";
 import { Fields, Panel, Pill, State } from "./shared";
 import type { ViewProps } from "./views";
 import {
@@ -15,7 +15,10 @@ import {
   type DependencyNode,
   type HealthFilter,
   type ServiceDependencyRecord,
+  type ServiceProxyBinding,
 } from "./service-dependency-graph";
+
+type ServiceBindingsResponse = { serviceId: string; bindings: ServiceProxyBinding[] };
 
 const HEALTH_FILTERS: { id: HealthFilter; label: string }[] = [
   { id: "all", label: "All health" },
@@ -24,6 +27,7 @@ const HEALTH_FILTERS: { id: HealthFilter; label: string }[] = [
   { id: "degraded", label: "Non-healthy" },
 ];
 
+const MAX_BINDING_SERVICES = 25;
 const MIN_ZOOM = 0.55;
 const MAX_ZOOM = 1.65;
 
@@ -52,6 +56,8 @@ export function ServiceDependencyMap({
   const configuredSites = useRead<{ name: string }[]>(user.role === "Admin" ? "/sites" : null, revision);
   const canOperate = user.role !== "Viewer";
 
+  const [serviceBindings, setServiceBindings] = useState<Record<string, ServiceProxyBinding[]>>({});
+  const [bindingsReload, setBindingsReload] = useState(0);
   const [viewMode, setViewMode] = useState<"graph" | "list">("graph");
   const [search, setSearch] = useState(query.q ?? "");
   const [selectedId, setSelectedId] = useState<string | null>(() => (query.service ? serviceNodeId(query.service) : null));
@@ -73,9 +79,49 @@ export function ServiceDependencyMap({
     ? (query.health as HealthFilter)
     : "all";
 
+  const scopedForBindings = useMemo(() => {
+    if (!canOperate || !services?.length) return [];
+    return activeSite ? services.filter(item => item.service.site === activeSite) : services;
+  }, [canOperate, services, activeSite]);
+
+  const bindingsTruncated = scopedForBindings.length > MAX_BINDING_SERVICES;
+  const bindingKey = scopedForBindings.slice(0, MAX_BINDING_SERVICES).map(item => item.service.id).join(",");
+
+  // Read configuration-only HAProxy bindings via GET /operations/services/{id}/bindings (Operator/Admin only; never calls /impact).
+  useEffect(() => {
+    if (!canOperate || !bindingKey) return;
+    const ids = bindingKey.split(",");
+    const controller = new AbortController();
+    Promise.all(
+      ids.map(id =>
+        request<ServiceBindingsResponse>(`/operations/services/${id}/bindings`, "GET", undefined, controller.signal)
+          .then(result => [id, result.bindings ?? []] as const)
+          .catch(() => null),
+      ),
+    ).then(results => {
+      if (controller.signal.aborted) return;
+      const next: Record<string, ServiceProxyBinding[]> = {};
+      for (const entry of results) {
+        if (entry) next[entry[0]] = entry[1];
+      }
+      if (Object.keys(next).length) {
+        setServiceBindings(previous => ({ ...previous, ...next }));
+      }
+    });
+    return () => controller.abort();
+  }, [canOperate, bindingKey, revision, bindingsReload]);
+
+  const enrichedRecords = useMemo<ServiceDependencyRecord[]>(() => {
+    if (!services) return [];
+    return services.map(record => {
+      const bindings = record.backends?.length ? record.backends : serviceBindings[record.service.id];
+      return bindings?.length ? { ...record, backends: bindings } : record;
+    });
+  }, [services, serviceBindings]);
+
   const filteredRecords = useMemo(
-    () => filterServiceRecords(services ?? [], { site: activeSite, search, health: activeHealth }),
-    [services, activeSite, search, activeHealth],
+    () => filterServiceRecords(enrichedRecords, { site: activeSite, search, health: activeHealth }),
+    [enrichedRecords, activeSite, search, activeHealth],
   );
 
   const graph = useMemo(() => buildServiceDependencyGraph(filteredRecords), [filteredRecords]);
@@ -209,7 +255,7 @@ export function ServiceDependencyMap({
             >
               Service health
             </Button>
-            <Button type="button" size="sm" variant="ghost" onClick={refresh}>
+            <Button type="button" size="sm" variant="ghost" onClick={() => { refresh(); setBindingsReload(x => x + 1); }}>
               <RefreshCw />
               Refresh
             </Button>
@@ -416,6 +462,16 @@ export function ServiceDependencyMap({
               </small>
             </div>
           </div>
+
+          {bindingsTruncated && (
+            <div className="dep-map-banner" role="status">
+              <Layers size={16} aria-hidden="true" />
+              <span>
+                HAProxy backend bindings are loaded for the first {MAX_BINDING_SERVICES} services in scope. Filter by site to
+                inspect bindings for a specific site.
+              </span>
+            </div>
+          )}
 
           {graph.summary.cycleEdges > 0 && (
             <div className="dep-map-banner dep-map-banner-warn" role="status">
