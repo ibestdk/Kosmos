@@ -6,6 +6,7 @@ import { ActionForm, Back, Choice, Field, Fields, Paging, Panel, Pill, State, Ti
 
 import { IncidentServices, IncidentWorkflow, type AffectedService } from "./operations";
 import { IncidentEvidence } from "./investigation";
+import { AssetMetricsPanel } from "./asset-metrics";
 
 export type ViewProps = { query: Query; navigate: Navigate; revision: number; user: User; title?: string };
 type AlertResponse = { alert: Alert; asset?: Asset; activity: Activity[]; incidents: Incident[];
@@ -175,9 +176,7 @@ export function AssetDetail({ query, navigate, revision, user }: ViewProps) {
     <div className="detail-grid"><div className="stack">
       <Panel title="Asset information"><Fields entries={[["Asset ID", asset.id], ["Status updated", date(asset.statusAt)], ["Last seen", date(asset.lastSeen)],
         ["Host group", asset.group], ["Tags", asset.tags.join(", ") || "—"]]} /></Panel>
-      <Panel title="Latest metrics">{metrics.length ? <Fields entries={[["Sample time", date(metrics[0].occurredAt)],
-        ["CPU", percentage(metrics[0].cpu)], ["RAM", percentage(metrics[0].ram)], ["Disk", percentage(metrics[0].disk)], ["Network", network(metrics[0].networkBps)]]} />
-        : <State>No metric samples received.</State>}</Panel>
+      <AssetMetricsPanel metrics={metrics} />
       <Panel title="Source identities">{identities.map(item => <details key={item.id}><summary>{item.source} · {item.instance} · {item.externalId}</summary>
         {user.role === "Admin" && <ActionForm submit="Link identity" onSubmit={f => request("/identities/" + item.id + "/link", "POST", { targetAssetId: field(f, "asset") })}
           onSaved={refresh}><Field label="Target asset ID (same site)" name="asset" required /></ActionForm>}</details>)}</Panel>
@@ -284,13 +283,41 @@ export function IncidentDetail({ query, navigate, revision, user }: ViewProps) {
     </div></div></>;
 }
 
+type ParsedAnalysis = {
+  summary: string;
+  impact: string;
+  observedFacts: string[];
+  hypotheses: string[];
+  recommendedChecks: string[];
+  alertIds: string[];
+};
+
+function parseAnalysisResult(raw: string): ParsedAnalysis | null {
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown> | null;
+    if (!parsed || typeof parsed !== "object") return null;
+    const strings = (value: unknown) =>
+      Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+    const summary = typeof parsed.summary === "string" ? parsed.summary : "";
+    const impact = typeof parsed.impact === "string" ? parsed.impact : "";
+    const observedFacts = strings(parsed.observedFacts);
+    const hypotheses = strings(parsed.hypotheses);
+    const recommendedChecks = strings(parsed.recommendedChecks);
+    const alertIds = strings(parsed.alertIds);
+    if (!summary && !impact && !observedFacts.length && !hypotheses.length && !recommendedChecks.length) return null;
+    return { summary, impact, observedFacts, hypotheses, recommendedChecks, alertIds };
+  } catch {
+    return null;
+  }
+}
+
 function AnalysisResult({ result, navigate, alerts }: { result: string; navigate: Navigate; alerts: Alert[] }) {
-  const parsed = JSON.parse(result) as { summary: string; impact: string; observedFacts: string[]; hypotheses: string[];
-    recommendedChecks: string[]; alertIds: string[] };
+  const parsed = parseAnalysisResult(result);
+  if (!parsed) return <State error="AI analysis output could not be formatted." />;
   return <div className="stack" lang="th">
-    <p>{parsed.summary}</p><p>{parsed.impact}</p>
-    <Fields entries={[["Observed facts", parsed.observedFacts.join("\n")], ["Hypotheses", parsed.hypotheses.join("\n")],
-      ["Recommended checks", parsed.recommendedChecks.join("\n")]]} />
+    {parsed.summary && <p>{parsed.summary}</p>}{parsed.impact && <p>{parsed.impact}</p>}
+    <Fields entries={[["Observed facts", parsed.observedFacts.join("\n") || "—"], ["Hypotheses", parsed.hypotheses.join("\n") || "—"],
+      ["Recommended checks", parsed.recommendedChecks.join("\n") || "—"]]} />
     {parsed.alertIds.length > 0 && <div className="mini-list" aria-label="Evidence alerts">{parsed.alertIds.map(id =>
       alerts.some(alert => alert.id === id) ? <button key={id} className="link-button" onClick={() => navigate("alert", { id })}>Alert · {id}</button> : <span key={id}>Network evidence · {id}</span>)}</div>}
   </div>;
