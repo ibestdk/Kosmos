@@ -35,6 +35,8 @@ const catalog: Record<string, Destination> = {
   "Asset Inventory": { view: "noc" },
   "Sites & Locations": { view: "sites", access: "admin" },
   "Operation Records": { view: "settings", query: { tab: "audit" }, access: "admin" },
+  "Daily Checklist": { view: "shift-handover" },
+  "Shift Handover": { view: "shift-handover" },
   "AI Overview": { view: "settings", query: { tab: "openrouter" }, access: "admin" },
   "Availability & Uptime": { view: "operations", query: { tab: "Service health" } },
   "SLA / SLO": { view: "operations", query: { tab: "Service health" } },
