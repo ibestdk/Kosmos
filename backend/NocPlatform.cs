@@ -65,6 +65,8 @@ internal static class NocPlatform
         noc.MapGet("/capacity", GetCapacity);
         noc.MapGet("/ai-insights", GetAiInsights);
         noc.MapGet("/nav-counts", GetNavCounts);
+        noc.MapGet("/maintenance/active", GetActiveMaintenance);
+        noc.MapPost("/dns/{id:guid}/check", CheckDnsProbe).RequireAuthorization("Operate");
     }
 
     private static bool CanOperate(HttpContext c) => c.User.IsInRole("Admin") || c.User.IsInRole("Operator");
@@ -305,9 +307,14 @@ internal static class NocPlatform
         CancellationToken ct,
         string? source,
         string? q,
+        string? level,
+        int? hours,
         int? limit)
     {
         var cap = Math.Clamp(limit ?? 100, 1, 200);
+        var windowHours = Math.Clamp(hours ?? 24, 1, 168);
+        var cutoff = DateTimeOffset.UtcNow.AddHours(-windowHours);
+        var levelFilter = string.IsNullOrWhiteSpace(level) ? null : level.Trim();
         var mode = string.IsNullOrWhiteSpace(source) ? "all" : source.Trim().ToLowerInvariant();
         if (mode is not ("all" or "system" or "application" or "traffic" or "firewall"))
             return Results.BadRequest(new { error = "source must be all, system, application, traffic, or firewall." });
@@ -318,7 +325,7 @@ internal static class NocPlatform
 
         if (mode is "all" or "application")
         {
-            var appQuery = db.ApplicationTraceEvents.AsNoTracking()
+            var appQuery = db.ApplicationTraceEvents.AsNoTracking().Where(x => x.ReceivedAt >= cutoff)
                 .Join(db.Assets.AsNoTracking(), e => e.AssetId, a => a.Id,
                     (e, a) => new { e.Id, e.ReceivedAt, e.Status, e.EventId, e.RequestId, AssetName = a.Name, a.Site });
             if (pattern is not null)
@@ -337,7 +344,7 @@ internal static class NocPlatform
 
         if (mode is "all" or "traffic")
         {
-            var trQuery = db.TrafficTraceEvents.AsNoTracking();
+            var trQuery = db.TrafficTraceEvents.AsNoTracking().Where(x => x.ReceivedAt >= cutoff);
             if (pattern is not null)
                 trQuery = trQuery.Where(x => EF.Functions.ILike(x.Host, pattern) || EF.Functions.ILike(x.Service, pattern)
                     || EF.Functions.ILike(x.ClientIp, pattern) || EF.Functions.ILike(x.RequestId, pattern));
@@ -356,7 +363,7 @@ internal static class NocPlatform
 
         if (mode is "all" or "firewall")
         {
-            var fwQuery = db.FirewallEvents.AsNoTracking();
+            var fwQuery = db.FirewallEvents.AsNoTracking().Where(x => x.ReceivedAt >= cutoff);
             if (pattern is not null)
                 fwQuery = fwQuery.Where(x => EF.Functions.ILike(x.Firewall, pattern) || EF.Functions.ILike(x.SourceIp, pattern)
                     || EF.Functions.ILike(x.Rule, pattern)
@@ -381,7 +388,7 @@ internal static class NocPlatform
 
         if (mode is "all" or "system")
         {
-            var sysQuery = db.Activities.AsNoTracking().Where(x => x.Entity != "Auth");
+            var sysQuery = db.Activities.AsNoTracking().Where(x => x.Entity != "Auth" && x.At >= cutoff);
             if (pattern is not null)
                 sysQuery = sysQuery.Where(x => EF.Functions.ILike(x.Action, pattern) || EF.Functions.ILike(x.Entity, pattern)
                     || EF.Functions.ILike(x.Actor, pattern) || (x.Detail != null && EF.Functions.ILike(x.Detail, pattern)));
@@ -398,8 +405,26 @@ internal static class NocPlatform
                 null)));
         }
 
-        var ordered = entries.OrderByDescending(x => x.At).Take(cap).ToArray();
-        return Results.Ok(new { source = mode, total = ordered.Length, items = ordered });
+        var filtered = levelFilter is null
+            ? entries
+            : entries.Where(x => string.Equals(x.Level, levelFilter, StringComparison.OrdinalIgnoreCase)).ToList();
+
+        var ordered = filtered.OrderByDescending(x => x.At).Take(cap).ToArray();
+        var nowUtc = DateTimeOffset.UtcNow;
+        var spanSeconds = Math.Max(60.0, (nowUtc - cutoff).TotalSeconds);
+        const int bucketCount = 12;
+        var bucketSeconds = spanSeconds / bucketCount;
+        var counts = new int[bucketCount];
+        foreach (var item in filtered)
+        {
+            var idx = (int)Math.Floor((item.At - cutoff).TotalSeconds / bucketSeconds);
+            if (idx >= 0 && idx < bucketCount) counts[idx]++;
+        }
+        var buckets = Enumerable.Range(0, bucketCount)
+            .Select(i => new { at = cutoff.AddSeconds(i * bucketSeconds), count = counts[i] })
+            .ToArray();
+
+        return Results.Ok(new { source = mode, hours = windowHours, level = levelFilter, total = ordered.Length, buckets, items = ordered });
     }
 
     private static async Task<IResult> GetDatabaseHealth(Store db, CancellationToken ct)
@@ -602,6 +627,165 @@ internal static class NocPlatform
             openIncidents,
             activeMaintenance,
             pendingApprovals,
+        });
+    }
+
+    internal static async Task<NocRecord?> FindActiveMaintenanceAsync(
+        Store db,
+        string site,
+        string? assetName,
+        DateTimeOffset at,
+        CancellationToken ct)
+    {
+        var active = await db.NocRecords.AsNoTracking()
+            .Where(x => x.Domain == "maintenance"
+                && (x.Status == "In Progress"
+                    || (x.Status == "Scheduled" && x.EffectiveAt <= at && (x.ExpiresAt == null || x.ExpiresAt >= at))))
+            .OrderByDescending(x => x.UpdatedAt)
+            .Take(50)
+            .ToListAsync(ct);
+
+        foreach (var mw in active)
+        {
+            if (!string.IsNullOrWhiteSpace(mw.Site) && !string.Equals(mw.Site, site, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            string? scopedAsset = null;
+            if (!string.IsNullOrEmpty(mw.MetadataJson))
+            {
+                try
+                {
+                    using var doc = JsonDocument.Parse(mw.MetadataJson);
+                    if (doc.RootElement.TryGetProperty("assetName", out var prop) && prop.ValueKind == JsonValueKind.String)
+                        scopedAsset = prop.GetString()?.Trim();
+                }
+                catch { /* ignore malformed metadata */ }
+            }
+
+            if (!string.IsNullOrWhiteSpace(scopedAsset) &&
+                !string.Equals(scopedAsset, assetName, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            return mw;
+        }
+        return null;
+    }
+
+    private static async Task<IResult> GetActiveMaintenance(Store db, CancellationToken ct)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var items = await db.NocRecords.AsNoTracking()
+            .Where(x => x.Domain == "maintenance"
+                && (x.Status == "In Progress"
+                    || (x.Status == "Scheduled" && x.EffectiveAt <= now && (x.ExpiresAt == null || x.ExpiresAt >= now))))
+            .OrderBy(x => x.ExpiresAt ?? DateTimeOffset.MaxValue)
+            .Take(50)
+            .ToListAsync(ct);
+
+        return Results.Ok(new { checkedAt = now, count = items.Count, items = items.Select(ProjectRecord) });
+    }
+
+    private static string? ExtractHostname(NocRecord record)
+    {
+        if (!string.IsNullOrEmpty(record.MetadataJson))
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(record.MetadataJson);
+                if (doc.RootElement.TryGetProperty("hostname", out var h) && h.ValueKind == JsonValueKind.String)
+                {
+                    var candidate = h.GetString()?.Trim();
+                    if (!string.IsNullOrEmpty(candidate)) return candidate;
+                }
+            }
+            catch { /* ignore */ }
+        }
+        if (string.IsNullOrWhiteSpace(record.Reference)) return null;
+        var tokens = record.Reference.Split([' ', '@', ',', ';', '/'], StringSplitOptions.RemoveEmptyEntries);
+        foreach (var tok in tokens)
+        {
+            if (tok.Contains('.') && !tok.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+                return tok.Trim();
+        }
+        return record.Reference.Trim();
+    }
+
+    private static bool IsValidHostname(string host)
+    {
+        if (host.Length is < 1 or > 253) return false;
+        foreach (var ch in host)
+        {
+            if (!(char.IsAsciiLetterOrDigit(ch) || ch is '.' or '-')) return false;
+        }
+        return !host.StartsWith('-') && !host.EndsWith('-');
+    }
+
+    private static async Task<IResult> CheckDnsProbe(Guid id, HttpContext c, Store db, CancellationToken ct)
+    {
+        var record = await db.NocRecords.SingleOrDefaultAsync(x => x.Id == id && x.Domain == "dns-probe", ct);
+        if (record is null) return Results.NotFound();
+
+        var host = ExtractHostname(record);
+        if (string.IsNullOrEmpty(host) || !IsValidHostname(host))
+            return Results.BadRequest(new { error = "DNS probe requires a valid hostname in metadata.hostname or reference." });
+
+        string? expectedIp = null;
+        var existingMeta = new Dictionary<string, object?>(StringComparer.Ordinal);
+        if (!string.IsNullOrEmpty(record.MetadataJson))
+        {
+            try
+            {
+                var parsed = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(record.MetadataJson);
+                if (parsed is not null)
+                {
+                    foreach (var kv in parsed) existingMeta[kv.Key] = kv.Value;
+                    if (parsed.TryGetValue("expectedIp", out var exp) && exp.ValueKind == JsonValueKind.String)
+                        expectedIp = exp.GetString()?.Trim();
+                }
+            }
+            catch { /* ignore */ }
+        }
+
+        var sw = Stopwatch.StartNew();
+        string[] resolved = [];
+        string? error = null;
+        try
+        {
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeoutCts.CancelAfter(TimeSpan.FromSeconds(5));
+            var addresses = await System.Net.Dns.GetHostAddressesAsync(host, timeoutCts.Token);
+            resolved = addresses.Select(a => a.ToString()).Distinct(StringComparer.OrdinalIgnoreCase).Take(8).ToArray();
+        }
+        catch (Exception ex)
+        {
+            error = SafeData.Text(ex.Message) ?? "DNS lookup failed";
+        }
+        sw.Stop();
+
+        var matched = resolved.Length > 0 && (string.IsNullOrWhiteSpace(expectedIp) || resolved.Contains(expectedIp, StringComparer.OrdinalIgnoreCase));
+        record.Status = matched ? "Healthy" : "Degraded";
+        var now = DateTimeOffset.UtcNow;
+        existingMeta["hostname"] = host;
+        existingMeta["lastCheckedAt"] = now.ToString("O");
+        existingMeta["latencyMs"] = Math.Round(sw.Elapsed.TotalMilliseconds, 1);
+        existingMeta["resolvedIps"] = string.Join(", ", resolved);
+        existingMeta["lastError"] = error ?? (resolved.Length == 0 ? "No DNS records returned" : matched ? "" : $"Expected {expectedIp}");
+        var metaElem = JsonSerializer.SerializeToElement(existingMeta);
+        record.MetadataJson = SafeData.Redact(metaElem)?.GetRawText();
+        record.UpdatedAt = now;
+
+        Operations.Record(db, c, "NocRecord", record.Id, "Checked dns-probe", $"{host} -> {record.Status} ({Math.Round(sw.Elapsed.TotalMilliseconds, 1)}ms)");
+        await db.SaveChangesAsync(ct);
+
+        return Results.Ok(new
+        {
+            record = ProjectRecord(record),
+            hostname = host,
+            latencyMs = Math.Round(sw.Elapsed.TotalMilliseconds, 1),
+            resolvedIps = resolved,
+            matched,
+            error = existingMeta["lastError"],
+            checkedAt = now,
         });
     }
 }
