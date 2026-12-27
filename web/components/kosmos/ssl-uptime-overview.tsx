@@ -25,10 +25,10 @@ const FILTERS: { id: UptimeFilter; label: string }[] = [
   { id: "paused", label: "Paused" },
 ];
 
-export function SslUptimeOverview({ query, navigate, revision, user }: ViewProps) {
+export function SslUptimeOverview({ query, navigate, revision, user, title }: ViewProps) {
   const canOperate = user.role !== "Viewer";
   const services = useRead<ServiceListRow[]>(canOperate ? "/operations/services" : null, revision);
-  const [site, setSite] = useState(query.site ?? "");
+  const site = (query.site ?? "").trim();
   const [filter, setFilter] = useState<UptimeFilter>("all");
   const [search, setSearch] = useState("");
   const [reload, setReload] = useState(0);
@@ -40,10 +40,11 @@ export function SslUptimeOverview({ query, navigate, revision, user }: ViewProps
     loadedAt: number;
   }>({ key: "", entries: [], failed: 0, truncated: false, loadedAt: 0 });
 
-  const sites = useMemo(
-    () => [...new Set((services.value ?? []).map(row => row.service.site))].sort((a, b) => a.localeCompare(b)),
-    [services.value],
-  );
+  const sites = useMemo(() => {
+    const names = new Set((services.value ?? []).map(row => row.service.site));
+    if (site) names.add(site);
+    return [...names].sort((a, b) => a.localeCompare(b));
+  }, [services.value, site]);
 
   const scopedServices = useMemo(() => {
     const list = (services.value ?? []).map(row => row.service);
@@ -127,12 +128,20 @@ export function SslUptimeOverview({ query, navigate, revision, user }: ViewProps
       >
         <div className="stack">
           <p className="muted">
-            Consolidated HTTP/HTTPS uptime checks and TLS certificate expiration across monitored services.
+            {title === "Website Monitoring"
+              ? "Monitor website availability, HTTP status codes, response latency, and TLS health across sites."
+              : title === "API Monitoring"
+                ? "Monitor API endpoint uptime, HTTP status codes, response latency, and TLS health across sites."
+                : "Consolidated HTTP/HTTPS uptime checks and TLS certificate expiration across monitored services."}
           </p>
           <div className="filters">
             <label className="field">
               <span>Site</span>
-              <select aria-label="Filter checks by site" value={site} onChange={event => setSite(event.target.value)}>
+              <select
+                aria-label="Filter checks by site"
+                value={site}
+                onChange={event => navigate("operations", { tab: "Service health", display: "uptime", site: event.target.value })}
+              >
                 <option value="">All sites ({sites.length})</option>
                 {sites.map(name => (
                   <option key={name} value={name}>

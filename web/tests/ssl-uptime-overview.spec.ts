@@ -105,12 +105,30 @@ test("renders multi-service Uptime & SSL overview, filters expiring certificates
   await expect(page).toHaveURL(/\/noc\/services\/ssl-certificates$/);
   await expect(page.getByRole("heading", { name: "Uptime & SSL certificates" })).toBeVisible();
 
-  // Viewer role must not call /uptime endpoints on either query or direct NOC route
+  // Direct Website Monitoring and API Monitoring routes with URL-persisted ?site= filter
+  await page.goto("/noc/services/website-monitoring");
+  await expect(nocNav.getByRole("link", { name: "Website Monitoring", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("heading", { name: "Website Monitoring", exact: true })).toBeVisible();
+  await page.getByLabel("Filter checks by site").selectOption("HQ");
+  await expect(page).toHaveURL(/\/noc\/services\/website-monitoring\?site=HQ$/);
+  await expect(page.getByRole("button", { name: "Storefront HTTPS" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "DR Health" })).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByLabel("Filter checks by site")).toHaveValue("HQ");
+
+  await page.goto("/noc/services/api-monitoring");
+  await expect(nocNav.getByRole("link", { name: "API Monitoring", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("heading", { name: "API Monitoring", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Uptime & SSL certificates" })).toBeVisible();
+
+  // Viewer role must not call /uptime endpoints on any uptime route
   uptimeCalls.length = 0;
   role = "Viewer";
   await page.goto("/?view=operations&tab=Service+health&display=uptime");
   await expect(page.getByText(/Operator access required/)).toBeVisible();
-  await page.goto("/noc/services/ssl-certificates");
-  await expect(page.getByText("This NOC section requires elevated access.")).toBeVisible();
+  for (const path of ["/noc/services/ssl-certificates", "/noc/services/website-monitoring", "/noc/services/api-monitoring"]) {
+    await page.goto(path);
+    await expect(page.getByText("This NOC section requires elevated access.")).toBeVisible();
+  }
   expect(uptimeCalls).toHaveLength(0);
 });

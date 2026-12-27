@@ -25,8 +25,8 @@ const catalog: Record<string, Destination> = {
   "Hardware Health": { view: "noc", query: { metricsView: "hardware" } },
   "Firewall & Gateway": { view: "firewall", access: "operate" },
   "Service Overview": { view: "operations", query: { tab: "Service health" } },
-  "Website Monitoring": { view: "operations", query: { tab: "Service health" }, access: "operate" },
-  "API Monitoring": { view: "operations", query: { tab: "Service health" }, access: "operate" },
+  "Website Monitoring": { view: "operations", query: { tab: "Service health", display: "uptime" }, access: "operate" },
+  "API Monitoring": { view: "operations", query: { tab: "Service health", display: "uptime" }, access: "operate" },
   "SSL Certificates": { view: "operations", query: { tab: "Service health", display: "uptime" }, access: "operate" },
   "Load Balancers": { view: "firewall", query: { kind: "HAProxy" }, access: "operate" },
   "Service Dependency Map": { view: "service-dependency-map" },
@@ -98,8 +98,10 @@ export function nocTarget(current: NocPage, view: string, query: Query) {
         key === "display" ? query[key] === value : (query[key] == null || query[key] === value))
       && (query.tab == null || query.tab === dest.query?.tab);
   };
+  if (query.display && current.destination?.query?.display === query.display && matches(current)) return current;
   if (query.display) {
-    const displayMatch = nocPages.find(page => matches(page) && page.destination?.query?.display === query.display);
+    const displayMatch = nocPages.find(page => matches(page) && page.destination?.query?.display === query.display && page.title === "SSL Certificates")
+      ?? nocPages.find(page => matches(page) && page.destination?.query?.display === query.display);
     if (displayMatch) return displayMatch;
   }
   if (matches(current) || nocDetail[view] === current.destination?.view && view in nocDetail) return current;
