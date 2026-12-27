@@ -8,6 +8,7 @@ import { IncidentServices, IncidentWorkflow, type AffectedService } from "./oper
 import { IncidentEvidence } from "./investigation";
 import { AssetMetricsPanel } from "./asset-metrics";
 import { IncidentSummaryPanel } from "./incident-summary-panel";
+import { queueContext, returnToQueue } from "./soc-queue";
 import { NocMarkdown } from "./noc-markdown";
 import type { NocRecordItem } from "./noc-records-panel";
 
@@ -86,7 +87,9 @@ export function AlertList({ query, navigate, user, revision, source, title }: Vi
           {source && <><th>Agent</th><th>Rule</th></>}<th>Occurrences</th><th>Last seen</th></tr></thead>
           <tbody>{data.items.map(row => <tr key={row.id}>{canEdit && <td><input type="checkbox" aria-label={"Select " + row.title}
             checked={ids.includes(row.id)} onChange={e => setSelected(e.target.checked ? [...ids, row.id] : ids.filter(x => x !== row.id))} /></td>}
-            <td><button className="link-button" onClick={() => navigate("alert", { id: row.id, from: view })}>{row.title}</button>
+            <td><button className="link-button" onClick={() => navigate("alert", {
+              id: row.id, from: view, ...(source === "wazuh" && !title ? { queue: view, queueFilters: queueContext(query, "alert") } : {}),
+            })}>{row.title}</button>
               <div className="muted">{row.site}{row.demo && " · Demo"}</div></td>
             <td><Pill>{levels[row.severity]}</Pill>{source && <div className="muted">{row.originalSeverity}</div>}</td>
             <td>{row.source}</td><td><Pill>{row.sourceStatus}</Pill></td><td><Pill>{row.teamStatus}</Pill></td>
@@ -99,12 +102,16 @@ export function AlertList({ query, navigate, user, revision, source, title }: Vi
 
 export function AlertDetail({ query, navigate, revision, user }: ViewProps) {
   const { value, error, refresh } = useRead<AlertResponse>("/alerts/" + encodeURIComponent(query.id || ""), revision);
-  if (!value) return <><Back onClick={() => navigate(query.from || "alerts")}>Alerts</Back><State error={error} retry={refresh} /></>;
+  function back() {
+    const queue = returnToQueue(query, "alert");
+    navigate(queue?.view || query.from || "alerts", queue?.query);
+  }
+  if (!value) return <><Back onClick={back}>Alerts</Back><State error={error} retry={refresh} /></>;
   const { alert, asset, incidents, deliveries, activity } = value;
   const link = alert.sourceUrl && /^https?:\/\//i.test(alert.sourceUrl) ? alert.sourceUrl : null;
   const canEdit = user.role !== "Viewer";
   return <>
-    <Back onClick={() => navigate(query.from || "alerts")}>Back to alerts</Back>
+    <Back onClick={back}>Back to alerts</Back>
     <Heading title={alert.title} description={alert.site + " · " + alert.source}>{alert.demo && <span className="demo">Demo data</span>}</Heading>
     <div className="detail-grid">
       <div className="stack">
@@ -194,8 +201,8 @@ export function AssetDetail({ query, navigate, revision, user }: ViewProps) {
     </div></div></>;
 }
 
-export function Incidents({ query, navigate, revision, title, destination = "incidents", fixedStatus }: ViewProps & {
-  destination?: string; fixedStatus?: string;
+export function Incidents({ query, navigate, revision, title, destination = "incidents", fixedStatus, preserveQueue }: ViewProps & {
+  destination?: string; fixedStatus?: string; preserveQueue?: boolean;
 }) {
   const { value, error, refresh } = useRead<Page<Incident>>(
     "/incidents?" + searchString(fixedStatus ? { ...query, status: fixedStatus } : query), revision);
@@ -204,6 +211,9 @@ export function Incidents({ query, navigate, revision, title, destination = "inc
   const analysis = title === "Root Cause Analysis" || query.mode === "rca";
   const timeline = title === "Incident Timeline" || query.mode === "timeline";
   const summaryMode = report ? "report" : review ? "review" : analysis ? "analysis" : null;
+  function openIncident(id: string) {
+    navigate("incident", { id, ...(preserveQueue ? { queue: destination, queueFilters: queueContext(query, "incident") } : {}) });
+  }
   const description = analysis ? "Open an incident to inspect linked evidence, affected services and AI analysis." :
     review ? "Review closed incidents and their recorded resolutions." :
     report ? "Review incident counts and time to resolution for the current selection." :
@@ -248,7 +258,7 @@ export function Incidents({ query, navigate, revision, title, destination = "inc
     <Panel title={review ? "Incident reviews" : analysis ? "Incidents to investigate" : "Incident queue"}>
       {!value ? <State error={error} retry={refresh} /> : !value.items.length ? <State>No incidents match this view. Select alerts to create an incident.</State> :
         <div className="table-wrap"><table><thead><tr><th>Incident</th><th>Priority</th><th>Status</th><th>Owner</th><th>Opened</th><th>Closed</th>{review && <th>Resolution</th>}</tr></thead>
-          <tbody>{value.items.map(x => <tr key={x.id}><td><button className="link-button" onClick={() => navigate("incident", { id: x.id })}>{x.title}</button>
+          <tbody>{value.items.map(x => <tr key={x.id}><td><button className="link-button" onClick={() => openIncident(x.id)}>{x.title}</button>
             {x.demo && <div className="muted">Demo</div>}</td><td><Pill>{levels[x.priority]}</Pill></td><td><Pill>{x.status}</Pill></td>
             <td>{x.owner || "Unassigned"}</td><td>{date(x.openedAt)}</td><td>{date(x.closedAt)}</td>
             {review && <td>{x.resolution?.trim() ? x.resolution : <Pill tone="medium">Needs resolution</Pill>}</td>}</tr>)}</tbody></table></div>}
@@ -263,7 +273,8 @@ export function IncidentDetail({ query, navigate, revision, user }: ViewProps) {
   if (!value) return <State error={error} retry={refresh} />;
   const { incident, alerts, assets, activity, analysis, services, checklistSteps } = value;
   const canEdit = user.role !== "Viewer";
-  return <><Back onClick={() => navigate("incidents")}>Back to incidents</Back>
+  const queue = returnToQueue(query, "incident");
+  return <><Back onClick={() => navigate(queue?.view || "incidents", queue?.query)}>Back to incidents</Back>
     <Heading title={incident.title} description={"Opened " + date(incident.openedAt)}><Pill>{incident.status}</Pill></Heading>
     <div className="detail-grid"><div className="stack">
       <Panel title="Incident details">
