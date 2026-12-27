@@ -717,6 +717,13 @@ assert.equal(flowViewer.sources.length, 5);
 assert(flowViewer.sources.some(s => s.id === "traefik") && flowViewer.sources.some(s => s.id === "npm") && flowViewer.sources.some(s => s.id === "k3s"));
 const flowOp = await operator.request("/noc/ingress-flow?hours=24");
 assert(Array.isArray(flowOp.firewalls) && flowOp.firewalls.length >= 1);
+const execViewer = await viewer.request("/noc/reports/executive?days=30");
+assert.equal(execViewer.days, 30);
+assert.equal(execViewer.traffic, null);
+const execOp = await operator.request("/noc/reports/executive?days=30");
+assert.equal(execOp.days, 30);
+assert(execOp.traffic !== null && typeof execOp.traffic.firewallObservations === "number");
+assert(Array.isArray(execOp.topCountries));
 console.log("PASS NOC Platform APIs (records RBAC/CRUD, topology, unified logs, database health, capacity, AI insights)");
 
 await client.request("/integrations/" + integrations.zabbix.id + "/credential/revoke", { method: "POST", expected: 204 });
