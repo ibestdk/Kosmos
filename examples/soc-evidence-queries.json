@@ -1,0 +1,32 @@
+[
+  {
+    "source": "Wazuh",
+    "path": "/api/v1/alerts?source=wazuh&site=fixture-hq&rule=5710&hours=24",
+    "minimumRole": "Viewer",
+    "unit": "alert group"
+  },
+  {
+    "source": "Suricata",
+    "path": "/api/v1/firewall/events?kind=Suricata&sourceIp=192.0.2.10&hours=24",
+    "minimumRole": "Operator",
+    "unit": "normalized event"
+  },
+  {
+    "source": "Wazuh IP evidence",
+    "path": "/api/v1/investigation/ip?ip=2001%3Adb8%3A%3A10&source=Wazuh&site=fixture-hq&hours=24",
+    "minimumRole": "Operator",
+    "unit": "timeline match"
+  },
+  {
+    "source": "Authentication",
+    "path": "/api/v1/auth-audit?ip=198.51.100.20&after=2026-12-26T00%3A00%3A00Z&before=2026-12-27T00%3A00%3A00Z",
+    "minimumRole": "Admin",
+    "unit": "audit event"
+  },
+  {
+    "source": "Observed Wazuh rules",
+    "path": "/api/v1/overview/source-widgets/wazuh-rules?hours=24",
+    "minimumRole": "Viewer",
+    "unit": "rule by alert groups"
+  }
+]
