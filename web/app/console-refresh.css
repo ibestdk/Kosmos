@@ -347,7 +347,11 @@ html:has(.console) { scroll-padding-top: 66px; }
 .noc-flow-stream { animation: noc-flow-dash 1.35s linear infinite; }
 .noc-flow-beacon { animation: noc-flow-pulse 2.2s ease-in-out infinite; }
 .noc-flow-shell.is-paused .noc-flow-stream,
-.noc-flow-shell.is-paused .noc-flow-beacon { animation-play-state: paused; }
+.noc-flow-shell.is-paused .noc-flow-beacon,
+.noc-flow-canvas.is-paused .noc-flow-stream,
+.noc-flow-canvas.is-paused .noc-flow-beacon { animation-play-state: paused; }
+.noc-flow-pill-bg { fill: color-mix(in srgb, var(--card) 95%, var(--background)); }
+.noc-flow-pill-text { fill: var(--foreground); font-size: 10px; font-weight: 600; }
 .noc-flow-footer {
   display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
   gap: .5rem; font-size: .78rem;
