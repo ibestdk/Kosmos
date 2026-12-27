@@ -455,3 +455,17 @@ html:has(.console) { scroll-padding-top: 66px; }
   background: color-mix(in srgb, var(--card) 92%, var(--panel-shade)); display: flex; flex-direction: column; gap: .6rem;
 }
 .noc-sw-inspector-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .5rem; }
+/* Synthetic Prober & 48-bar Uptime Strips */
+.noc-synth-list { display: grid; gap: .75rem; }
+.noc-synth-card {
+  display: flex; flex-direction: column; gap: .55rem; padding: .75rem .9rem;
+  border-radius: .65rem; border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--card) 92%, var(--panel-shade));
+}
+.noc-synth-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; }
+.noc-uptime-bars { display: grid; grid-template-columns: repeat(32, minmax(0, 1fr)); gap: 3px; height: 26px; align-items: stretch; }
+.noc-uptime-bar { border-radius: 3px; background: color-mix(in srgb, var(--border) 65%, transparent); transition: transform 120ms ease; }
+.noc-uptime-bar:hover { transform: scaleY(1.12); }
+.noc-uptime-bar[data-state="up"] { background: #10b981; }
+.noc-uptime-bar[data-state="warn"] { background: #f59e0b; }
+.noc-uptime-bar[data-state="down"] { background: #f43f5e; }
