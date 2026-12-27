@@ -10,6 +10,7 @@ import type { ViewProps } from "./views";
 import { formatLatencyMs, formatPacketLossPct } from "./latency-loss-model";
 import { NocRecordsPanel, statusTone, type NocRecordItem } from "./noc-records-panel";
 import { NocMarkdown } from "./noc-markdown";
+import { NocWanHeatmapPanel } from "./noc-wan-heatmap";
 import { NocSwitchPortMatrix } from "./noc-switch-matrix";
 import { cubicPath, FlowCanvas, FlowCard, flowColor, FlowEdge } from "./noc-flow-kit";
 
@@ -662,6 +663,7 @@ export function NocNetworkSectionView(props: ViewProps) {
             )}
           </div>
         </div>
+        <NocWanHeatmapPanel revision={revision} navigate={navigate} />
         <Panel title="Live WAN & ISP Uplink Flow">
           <FlowCanvas
             ariaLabel="Animated WAN and ISP uplink quality flow"
