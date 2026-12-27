@@ -40,6 +40,7 @@ function collect(query, variables, connection) {
 }
 
 const pageInfo = "pageInfo { hasNextPage endCursor }";
+const trustedAssociations = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 const issueQuery = `query($cursor:String) {
   repository(owner:"ibestdk", name:"Kosmos") {
     issues(first:50,after:$cursor) {
@@ -66,20 +67,53 @@ const prQuery = `query($cursor:String) {
 }`;
 
 function report(issue) {
-  const trusted = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
   const reports = [{ body: issue.body, authorAssociation: issue.authorAssociation },
     ...issue.comments.nodes];
   const fields = {};
-  for (const entry of reports.filter(entry => trusted.has(entry.authorAssociation))) {
+  for (const entry of reports.filter(entry => trustedAssociations.has(entry.authorAssociation))) {
     const blocks = entry.body.matchAll(/<!-- kosmos-status -->\s*([\s\S]*?)\s*<!-- \/kosmos-status -->/g);
     for (const [, block] of blocks) {
       for (const line of block.split(/\r?\n/)) {
-        const match = /^(Status|Branch|Worktree|Blocker|Next action):\s*(.+)$/.exec(line);
+        const match = /^(Status|Branch|Worktree|Blocker|Dependency gate|Next action):\s*(.+)$/.exec(line);
         if (match) fields[match[1]] = match[2].trim();
       }
     }
   }
   return fields;
+}
+
+export function recordedReview(head, comments) {
+  let status;
+  for (const comment of comments) {
+    if (!trustedAssociations.has(comment.authorAssociation)) continue;
+    const blocks = comment.body.matchAll(
+      /^<!-- kosmos-review -->\r?\nHead: ([0-9a-f]{40})\r?\nStatus: (Changes Requested|In Review)\r?\n<!-- \/kosmos-review -->\r?$/gm,
+    );
+    for (const [, commit, decision] of blocks) {
+      if (commit === head) status = decision;
+    }
+  }
+  return status;
+}
+
+function reviewContext(pr) {
+  const { node } = graphql(`query($id:ID!) {
+    node(id:$id) { ... on PullRequest {
+      headRefOid reviewDecision
+      comments(last:50) { nodes { body authorAssociation } }
+      latestOpinionatedReviews(first:100) {
+        ${pageInfo}
+        nodes { state commit { oid } }
+      }
+    } }
+  }`, { id: pr.id });
+  if (node.headRefOid !== pr.headRefOid) throw new Error(`PR head changed during CHECK: ${pr.url}. Rerun sync.`);
+  if (node.latestOpinionatedReviews.pageInfo.hasNextPage) throw new Error(`Too many reviews on ${pr.url}.`);
+  const currentReviews = node.latestOpinionatedReviews.nodes.filter(review => review.commit?.oid === pr.headRefOid);
+  return {
+    decision: currentReviews.some(review => review.state === node.reviewDecision) ? node.reviewDecision : undefined,
+    recorded: recordedReview(pr.headRefOid, node.comments.nodes),
+  };
 }
 
 function result(run) {
@@ -106,13 +140,15 @@ function evidence(pr) {
 
 export function taskStatus(issue, labels, progress, blockers, prs) {
   if (issue.state === "CLOSED") return "Done";
-  if (blockers.length || labels.includes("status:blocked") || progress.Status === "Blocked") return "Blocked";
-  const open = prs.filter(pr => pr.state === "OPEN" && !pr.isDraft);
-  if (open.some(pr => pr.reviewDecision === "CHANGES_REQUESTED")) return "Changes Requested";
-  if (open.length && open.every(pr => pr.reviewDecision === "APPROVED"
+  if ((blockers.length && progress["Dependency gate"] !== "Integration")
+    || labels.includes("status:blocked") || progress.Status === "Blocked") return "Blocked";
+  const open = prs.filter(pr => pr.state === "OPEN");
+  if (open.some(pr => pr.review?.decision === "CHANGES_REQUESTED"
+    || pr.review?.recorded === "Changes Requested")) return "Changes Requested";
+  if (open.length && !blockers.length && open.every(pr => !pr.isDraft && pr.review?.decision === "APPROVED"
     && pr.mergeStateStatus === "CLEAN" && pr.evidence.ci === "Passed")) return "Ready to Merge";
-  if (open.length) return "In Review";
-  if (prs.some(pr => pr.state === "OPEN") || progress.Status === "In Progress") return "In Progress";
+  if (open.some(pr => !pr.isDraft || pr.review?.recorded === "In Review")) return "In Review";
+  if (open.length || progress.Status === "In Progress") return "In Progress";
   if (labels.includes("status:review")) return "In Review";
   return progress.Status === "Ready" ? "Ready" : "Backlog";
 }
@@ -150,10 +186,14 @@ function snapshot() {
   }
   // Include open unlinked PRs in the review queue so missing issue links stay visible.
   for (const pr of prs.filter(pr => pr.state === "OPEN")) relevant.set(pr.id, pr);
-  for (const pr of relevant.values()) pr.evidence = evidence(pr);
+  for (const pr of relevant.values()) {
+    pr.evidence = evidence(pr);
+    if (pr.state === "OPEN") pr.review = reviewContext(pr);
+  }
 
+  const dependencies = issue => issue.blockedBy.nodes.filter(dep => dep.state !== "CLOSED").map(dep => dep.url);
   const rows = tasks.map(({ issue, labels, owners, progress, linked }) => {
-    const blockers = issue.blockedBy.nodes.filter(dep => dep.state !== "CLOSED").map(dep => dep.url);
+    const blockers = dependencies(issue);
     const status = taskStatus(issue, labels, progress, blockers, linked);
     const current = linked.filter(pr => pr.state === "OPEN");
     const visible = current.length ? current : linked.filter(pr => pr.state === "MERGED");
@@ -179,7 +219,10 @@ function snapshot() {
   for (const pr of relevant.values()) {
     const tasksForPr = tasks.filter(task => task.linked.includes(pr));
     const task = tasksForPr[0];
-    const status = pr.state !== "OPEN" ? "Done" : taskStatus({ state: "OPEN" }, [], {}, [], [pr]);
+    const progress = { "Dependency gate": task?.progress["Dependency gate"] };
+    const status = pr.state !== "OPEN" ? "Done" : taskStatus(
+      { state: "OPEN" }, [], progress, task ? dependencies(task.issue) : [], [pr],
+    );
     rows.push({ id: pr.id, title: pr.title, url: pr.url, fields: {
       Agent: task?.owners.length === 1 ? task.owners[0] : "",
       Priority: task?.issue.title.match(/^\[(P[012])\]/)?.[1] ?? "",
@@ -189,7 +232,8 @@ function snapshot() {
       "CI/CD": pr.evidence.details,
       "Last Activity": pr.evidence.activity,
       "Next Action": task ? (
-        status === "In Review" && pr.evidence.ci.startsWith("Failed")
+        status === "Blocked" && task.progress["Next action"] ? task.progress["Next action"]
+          : status === "In Review" && pr.evidence.ci.startsWith("Failed")
           ? "Fix failed CI and verify the new head" : nextActions[status]
       ) : "Link an engineering issue and confirm ownership",
     } });

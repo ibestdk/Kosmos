@@ -38,7 +38,28 @@ Next action: Verify the fixture against the supported source
 ```
 
 Use a worktree name, not a private filesystem path. Link prerequisites using
-native GitHub dependencies. Use `Closes #123` or a standalone `Tracks #123`
+native GitHub dependencies. When work can proceed against fixtures but cannot
+pass live integration acceptance while a dependency is open, include
+`Dependency gate: Integration` in the issue status report. An explicit blocker
+still blocks the task, and the dependency still prevents merge readiness.
+Use `Closes #123` or a standalone `Tracks #123`
 line in the PR body. Board status also uses issue owner and status labels,
 priority in the issue title, PR review state, and checks for the current head.
 GitHub Issues and Pull Requests remain the authoritative record.
+
+When a lead review has to be recorded as a comment, post a review block on the
+PR using its full head commit SHA. CHECK accepts blocks from owners, members
+and collaborators and uses the latest matching block among the 50 most recent
+PR comments. A push to a new head requires a new review block.
+
+```text
+<!-- kosmos-review -->
+Head: 0123456789abcdef0123456789abcdef01234567
+Status: Changes Requested
+<!-- /kosmos-review -->
+```
+
+Use `In Review` to clear an earlier change request recorded by comment on the
+same head. A comment cannot clear a formal GitHub change request or grant
+approval. Sync requires a current-head formal approval, a clean merge state,
+successful CI and resolved dependencies before setting Ready to Merge.

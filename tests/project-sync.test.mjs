@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { planSync, taskStatus } from "../scripts/check.mjs";
+import { planSync, recordedReview, taskStatus } from "../scripts/check.mjs";
 
 const text = ["Dependencies", "Blocker", "Branch", "Worktree", "Pull Request", "CI/CD", "Last Activity", "Next Action"];
 const fields = [
@@ -45,9 +45,62 @@ test("rejects an invalid project field type or missing choice before application
 
 test("blocked or failed checks never appear ready to merge", () => {
   const open = { state: "OPEN" };
-  const approved = { state: "OPEN", isDraft: false, reviewDecision: "APPROVED", mergeStateStatus: "CLEAN" };
+  const approved = { state: "OPEN", isDraft: false, review: { decision: "APPROVED" }, mergeStateStatus: "CLEAN" };
   assert.equal(taskStatus(open, [], {}, [], [{ ...approved, evidence: { ci: "Passed" } }]), "Ready to Merge");
   assert.equal(taskStatus(open, [], {}, [], [{ ...approved, evidence: { ci: "Failed (failure)" } }]), "In Review");
   assert.equal(taskStatus(open, [], {}, ["blocked-by"], [{ ...approved, evidence: { ci: "Passed" } }]), "Blocked");
   assert.equal(taskStatus(open, [], {}, [], [{ ...approved, isDraft: true, evidence: { ci: "Passed" } }]), "In Progress");
+});
+
+const head = "a".repeat(40);
+const nextHead = "b".repeat(40);
+const reviewNote = (commit, status, authorAssociation = "OWNER") => ({
+  authorAssociation,
+  body: `Lead review\r\n\r\n<!-- kosmos-review -->\r\nHead: ${commit}\r\nStatus: ${status}\r\n<!-- /kosmos-review -->`,
+});
+const issue = { state: "OPEN" };
+const cleanPr = { state: "OPEN", isDraft: false, mergeStateStatus: "CLEAN", evidence: { ci: "Passed" } };
+
+test("preserves a current-head change request and drops it when the head changes", () => {
+  const comments = [
+    reviewNote(head, "Changes Requested"),
+    reviewNote(head, "In Review", "NONE"),
+    reviewNote(nextHead, "In Review"),
+  ];
+  const current = { ...cleanPr, review: { recorded: recordedReview(head, comments) } };
+  const updated = { ...cleanPr, review: { recorded: recordedReview(nextHead, comments) } };
+  assert.equal(taskStatus(issue, [], {}, [], [current]), "Changes Requested");
+  assert.equal(taskStatus(issue, [], {}, [], [updated]), "In Review");
+  assert.equal(recordedReview("c".repeat(40), comments), undefined);
+  assert.equal(recordedReview(head, [...comments, reviewNote(head, "In Review")]), "In Review");
+});
+
+test("review comments never confer approval and cannot clear formal changes requested", () => {
+  assert.equal(recordedReview(head, [reviewNote(head, "Ready to Merge")]), undefined);
+  assert.equal(taskStatus(issue, [], {}, [], [{ ...cleanPr, reviewDecision: "APPROVED" }]), "In Review");
+  assert.equal(taskStatus(issue, [], {}, [], [{
+    ...cleanPr, review: { decision: "CHANGES_REQUESTED", recorded: "In Review" },
+  }]), "Changes Requested");
+  assert.equal(taskStatus(issue, [], {}, [], [{
+    ...cleanPr, isDraft: true, review: { recorded: "Changes Requested" },
+  }]), "Changes Requested");
+});
+
+test("an integration-only dependency allows work but blocks readiness", () => {
+  const progress = { Status: "In Progress", "Dependency gate": "Integration" };
+  assert.equal(taskStatus(issue, [], progress, ["upstream"], []), "In Progress");
+  const approved = { ...cleanPr, review: { decision: "APPROVED" } };
+  assert.equal(taskStatus(issue, [], progress, ["upstream"], [approved]), "In Review");
+  assert.equal(taskStatus(issue, [], progress, [], [approved]), "Ready to Merge");
+  assert.equal(taskStatus(issue, ["status:blocked"], progress, ["upstream"], [approved]), "Blocked");
+});
+
+test("repeated sync leaves a saved current-head review status intact", () => {
+  const schema = fields.map(field => field.name === "Status"
+    ? { ...field, options: [...field.options, { name: "Changes Requested", id: "changes" }] } : field);
+  const pr = { ...cleanPr, review: { recorded: recordedReview(head, [reviewNote(head, "Changes Requested")]) } };
+  const row = { ...task, fields: { Status: taskStatus(issue, [], {}, [], [pr]) } };
+  const saved = persisted([{ field: { id: "status" }, optionId: "changes" }]);
+  assert.deepEqual(planSync(schema, [saved], [row, row]), []);
+  assert.deepEqual(planSync(schema, [saved], [row]), []);
 });
