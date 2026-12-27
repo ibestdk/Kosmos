@@ -21,6 +21,7 @@ const catalog: Record<string, Destination> = {
   "Network Overview": { view: "noc" },
   "Network Devices": { view: "noc" },
   "Bandwidth & Traffic": { view: "noc", query: { metricsView: "traffic" } },
+  "Latency & Packet Loss": { view: "latency-packet-loss" },
   "Hardware Health": { view: "noc", query: { metricsView: "hardware" } },
   "Firewall & Gateway": { view: "firewall", access: "operate" },
   "Service Overview": { view: "operations", query: { tab: "Service health" } },

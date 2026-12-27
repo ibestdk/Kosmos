@@ -123,6 +123,13 @@ test("NOC workspace has shareable routes and a grouped sidebar", async ({ page }
   await noc.getByRole("link", { name: /Network Topology/ }).click();
   await expect(page.getByRole("heading", { name: "Network Topology" })).toBeVisible();
   await expect(page.getByText("Planned for a future release.")).toBeVisible();
+  await noc.getByRole("link", { name: "Latency & Packet Loss", exact: true }).click();
+  await expect(page).toHaveURL(/\/noc\/network\/latency-and-packet-loss$/);
+  await expect(page.getByRole("heading", { name: "Latency & Packet Loss", exact: true })).toBeVisible();
+  await page.reload();
+  await expect(noc.getByRole("link", { name: "Latency & Packet Loss", exact: true })).toHaveAttribute("aria-current", "page");
+  await page.goBack();
+  await expect(page.getByRole("heading", { name: "Network Topology" })).toBeVisible();
   await noc.getByText("Services", { exact: true }).click();
   const impactRequests: string[] = [];
   const trackImpact = (req: { url: () => string }) => {
