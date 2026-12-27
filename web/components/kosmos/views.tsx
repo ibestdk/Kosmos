@@ -194,8 +194,11 @@ export function AssetDetail({ query, navigate, revision, user }: ViewProps) {
     </div></div></>;
 }
 
-export function Incidents({ query, navigate, revision, title }: ViewProps) {
-  const { value, error, refresh } = useRead<Page<Incident>>("/incidents?" + searchString(query), revision);
+export function Incidents({ query, navigate, revision, title, destination = "incidents", fixedStatus }: ViewProps & {
+  destination?: string; fixedStatus?: string;
+}) {
+  const { value, error, refresh } = useRead<Page<Incident>>(
+    "/incidents?" + searchString(fixedStatus ? { ...query, status: fixedStatus } : query), revision);
   const report = title === "Incident Reports" || query.mode === "reports";
   const review = title === "Post-Incident Review";
   const analysis = title === "Root Cause Analysis" || query.mode === "rca";
@@ -217,8 +220,8 @@ export function Incidents({ query, navigate, revision, title }: ViewProps) {
   return <><Heading title={title || "Incidents"} description={description}>
       <Button variant="outline" onClick={() => navigate("operations", { tab: "Triage" })}>Open triage</Button>
     </Heading>
-    <Filters query={query} onApply={q => navigate("incidents", q)}><Field label="Search" name="q" value={query.q} />
-      <Choice label="Status" name="status" options={incidentStates} value={query.status} optional="All statuses" /></Filters>
+    <Filters query={query} onApply={q => navigate(destination, q)}><Field label="Search" name="q" value={query.q} />
+      {!fixedStatus && <Choice label="Status" name="status" options={incidentStates} value={query.status} optional="All statuses" />}</Filters>
     {summaryMode && value && <IncidentSummaryPanel items={value.items} total={value.total} mode={summaryMode} />}
     {timeline && value && (
       <Panel title="Cross-incident chronological timeline">
@@ -249,7 +252,7 @@ export function Incidents({ query, navigate, revision, title }: ViewProps) {
             {x.demo && <div className="muted">Demo</div>}</td><td><Pill>{levels[x.priority]}</Pill></td><td><Pill>{x.status}</Pill></td>
             <td>{x.owner || "Unassigned"}</td><td>{date(x.openedAt)}</td><td>{date(x.closedAt)}</td>
             {review && <td>{x.resolution?.trim() ? x.resolution : <Pill tone="medium">Needs resolution</Pill>}</td>}</tr>)}</tbody></table></div>}
-      {value && <Paging data={value} onPage={page => navigate("incidents", { ...query, page: String(page) })} />}
+      {value && <Paging data={value} onPage={page => navigate(destination, { ...query, page: String(page) })} />}
     </Panel></>;
 }
 

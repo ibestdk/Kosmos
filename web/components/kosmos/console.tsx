@@ -20,6 +20,7 @@ import { TrafficTraceView } from "./traffic-trace";
 import { FirewallView } from "./firewall-view";
 import { SidebarResize, useSidebar } from "./sidebar";
 import { ThreatIntelligence } from "./threat-intelligence";
+import { SocWorkspace } from "./soc-workspace";
 import { ServiceDependencyMap } from "./service-dependency-map";
 import { ShiftHandoverView } from "./shift-handover";
 import { LatencyPacketLossView } from "./latency-loss-view";
@@ -42,7 +43,7 @@ import { LoginCosmos } from "./login-cosmos";
 const links = [
   { title: "Overview", view: "overview", icon: LayoutDashboard },
   { title: "NOC", view: "noc", icon: Server },
-  { title: "SOC", view: "soc", icon: Shield },
+  { title: "SOC", view: "soc-dashboard", icon: Shield },
   { title: "Threat Intelligence", view: "threat-intelligence", icon: Globe2, operate: true },
   { title: "Firewall", view: "firewall", icon: ShieldCheck, operate: true },
   { title: "Traffic by country", view: "traffic-countries", icon: Globe2, operate: true },
@@ -55,7 +56,7 @@ const links = [
   { title: "Settings", view: "settings", icon: Settings, admin: true },
 ];
 
-const timeRangeViews = new Set(["overview", "alerts", "soc", "investigation", "threat-intelligence"]);
+const timeRangeViews = new Set(["overview", "alerts", "soc", "soc-dashboard", "investigation", "threat-intelligence"]);
 
 type Route = { view: string; query: Query; noc?: NocPage };
 
@@ -253,7 +254,10 @@ export function Console() {
   if (user === undefined) return <div className="splash"><Brand /><State error={failed || undefined} retry={loadUser}>Connecting to KOSMOS core…</State></div>;
   if (!user) return <Login onSignIn={loadUser} query={route.query} light={light} onToggleTheme={theme} />;
   const { view, query, noc } = route;
-  const active = ({ alert: "alerts", asset: "noc", incident: "incidents" } as Record<string, string>)[view] || view;
+  const active = ({
+    alert: "alerts", asset: "noc", incident: "incidents", soc: "soc-dashboard",
+    "soc-incident-analysis": "soc-dashboard", "soc-incident-review": "soc-dashboard", "soc-incident-reports": "soc-dashboard",
+  } as Record<string, string>)[view] || view;
   const page = noc ?? links.find(x => x.view === active);
   const props = { query, navigate, revision: realtime, user, title: noc?.title };
   let content;
@@ -269,6 +273,7 @@ export function Console() {
       </div></div>; break;
     case "noc": content = <AssetList {...props} />; break;
     case "asset": content = <AssetDetail {...props} />; break;
+    case "soc-dashboard": content = <SocWorkspace {...props} query={{ hours: scope, ...query }} />; break;
     case "soc": case "alerts": content = <AlertList key={view} {...props} source={view === "soc" ? "wazuh" : undefined} />; break;
     case "alert": content = <AlertDetail {...props} />; break;
     case "operations": content = <OperationsDesk {...props} />; break;
@@ -289,6 +294,9 @@ export function Console() {
     case "noc-reports": content = <NocReportsView {...props} />; break;
     case "noc-integrations": content = <NocIntegrationsExtraView {...props} />; break;
     case "incidents": content = <Incidents {...props} />; break;
+    case "soc-incident-analysis": content = <Incidents {...props} title="Root Cause Analysis" destination={view} />; break;
+    case "soc-incident-review": content = <Incidents {...props} title="Post-Incident Review" destination={view} fixedStatus="Closed" />; break;
+    case "soc-incident-reports": content = <Incidents {...props} title="Incident Reports" destination={view} />; break;
     case "incident": content = <IncidentDetail {...props} />; break;
     case "firewall": content = user.role === "Viewer" ? <State error="Operator access required." /> :
       <FirewallView {...props} query={{ hours: scope, ...query }} />; break;
