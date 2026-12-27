@@ -86,6 +86,7 @@ internal static class NocPlatform
         noc.MapPut("/netbird/config", UpdateNetBirdConfig).RequireAuthorization("Admin");
         noc.MapPost("/netbird/sync", SyncNetBirdPeers).RequireAuthorization("Operate");
         noc.MapGet("/netbird/peers", GetNetBirdPeers).RequireAuthorization("Operate");
+        noc.MapGet("/ingress-flow", GetIngressFlow);
     }
 
     private static bool CanOperate(HttpContext c) => c.User.IsInRole("Admin") || c.User.IsInRole("Operator");
@@ -1295,4 +1296,274 @@ internal static class NocPlatform
 
     private static async Task<IResult> GetNetBirdPeers(Store db, NetBirdLiveStore nb, CancellationToken ct, string? site)
         => Results.Ok(await nb.QueryPeersAsync(db, site, ct));
+
+    private static bool MatchesAny(string? text, params string[] needles)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return false;
+        foreach (var n in needles)
+            if (text.Contains(n, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
+    private static async Task<IResult> GetIngressFlow(
+        HttpContext c,
+        Store db,
+        CancellationToken ct,
+        int? hours,
+        string? site)
+    {
+        var windowHours = Math.Clamp(hours ?? 24, 1, 168);
+        var now = DateTimeOffset.UtcNow;
+        var since = now.AddHours(-windowHours);
+        var siteFilter = string.IsNullOrWhiteSpace(site) ? null : site.Trim();
+        var operate = CanOperate(c);
+
+        var sites = await db.Assets.AsNoTracking().Select(a => a.Site).Distinct().OrderBy(s => s).ToListAsync(ct);
+
+        var alertsQ = db.Alerts.AsNoTracking().Where(a => a.SourceStatus == "Active");
+        var assetsQ = db.Assets.AsNoTracking();
+        var servicesQ = db.MonitoredServices.AsNoTracking();
+        var nocQ = db.NocRecords.AsNoTracking();
+        if (siteFilter is not null)
+        {
+            alertsQ = alertsQ.Where(a => a.Site == siteFilter);
+            assetsQ = assetsQ.Where(a => a.Site == siteFilter);
+            servicesQ = servicesQ.Where(s => s.Site == siteFilter);
+            nocQ = nocQ.Where(n => n.Site == siteFilter || n.Site == "");
+        }
+
+        var activeAlerts = await alertsQ.CountAsync(ct);
+        var assetRows = await assetsQ.Select(a => new { a.Id, a.Name, a.Site, a.Status, a.Group }).Take(300).ToListAsync(ct);
+        var serviceRows = await servicesQ.Select(s => new { s.Id, s.Name, s.Site }).Take(200).ToListAsync(ct);
+        var nocRows = await nocQ
+            .Where(n => n.Domain == "container-item" || n.Domain == "infra-item" || n.Domain == "dns-probe" || n.Domain == "external-db")
+            .Select(n => new { n.Domain, n.Title, n.Status, n.Reference, n.MetadataJson })
+            .Take(400)
+            .ToListAsync(ct);
+
+        long fwTotal = 0;
+        long fwBlocked = 0;
+        long fwAllowed = 0;
+        long haproxyRequests = 0;
+        long haproxyErrors = 0;
+        long traefikRequests = 0;
+        long traefikErrors5xx = 0;
+        long traefikErrors4xx = 0;
+        double? traefikAvgMs = null;
+        int traefikServices = 0;
+        var firewallNodes = new List<object>();
+
+        if (operate)
+        {
+            var fwRows = await db.FirewallEvents.AsNoTracking()
+                .Where(f => f.ReceivedAt >= since)
+                .Select(f => new { f.Firewall, f.Kind, f.Action, f.Backend })
+                .Take(10_000)
+                .ToListAsync(ct);
+
+            var fwGrouped = fwRows
+                .GroupBy(f => string.IsNullOrWhiteSpace(f.Firewall) ? "OPNsense" : f.Firewall)
+                .Select(g => new
+                {
+                    name = g.Key,
+                    total = g.LongCount(),
+                    blocked = g.LongCount(x => x.Action == "Blocked"),
+                    allowed = g.LongCount(x => x.Action != "Blocked"),
+                })
+                .OrderByDescending(g => g.total)
+                .Take(4)
+                .ToList();
+
+            fwTotal = fwRows.Count;
+            fwBlocked = fwRows.LongCount(x => x.Action == "Blocked");
+            fwAllowed = fwTotal - fwBlocked;
+
+            var hpRows = fwRows.Where(x => string.Equals(x.Kind, "HAProxy", StringComparison.OrdinalIgnoreCase)).ToList();
+            haproxyRequests = hpRows.Count;
+            haproxyErrors = hpRows.LongCount(x => x.Action == "Blocked");
+
+            foreach (var fg in fwGrouped)
+            {
+                var status = fg.blocked > 0 && fg.blocked * 2 > fg.total ? "Warning" : fg.total > 0 ? "Healthy" : "Idle";
+                firewallNodes.Add(new
+                {
+                    id = "fw:" + fg.name,
+                    name = fg.name,
+                    kind = "OPNsense / Gateway",
+                    events = fg.total,
+                    blocked = fg.blocked,
+                    allowed = fg.allowed,
+                    status,
+                });
+            }
+
+            var trRows = await db.TrafficTraceEvents.AsNoTracking()
+                .Where(t => t.ReceivedAt >= since)
+                .Select(t => new { t.Service, t.Status, t.DurationMs })
+                .Take(10_000)
+                .ToListAsync(ct);
+
+            traefikRequests = trRows.Count;
+            traefikErrors5xx = trRows.LongCount(x => x.Status >= 500);
+            traefikErrors4xx = trRows.LongCount(x => x.Status is >= 400 and < 500);
+            traefikServices = trRows.Select(x => x.Service).Where(s => !string.IsNullOrWhiteSpace(s)).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+            if (trRows.Count > 0) traefikAvgMs = Math.Round(trRows.Average(x => x.DurationMs), 1);
+        }
+
+        if (firewallNodes.Count == 0)
+        {
+            var fwAssets = assetRows.Where(a => MatchesAny(a.Name, "fw", "firewall", "opnsense", "pfsense", "gateway", "router")
+                || MatchesAny(a.Group, "firewall", "gateway", "network")).Take(3).ToList();
+            foreach (var fa in fwAssets)
+            {
+                firewallNodes.Add(new
+                {
+                    id = "asset:" + fa.Id,
+                    name = fa.Name,
+                    kind = fa.Group ?? "Gateway Asset",
+                    events = 0L,
+                    blocked = 0L,
+                    allowed = 0L,
+                    status = fa.Status == "Problem" ? "Degraded" : fa.Status == "Healthy" ? "Healthy" : "Idle",
+                });
+            }
+        }
+
+        if (firewallNodes.Count == 0)
+        {
+            firewallNodes.Add(new
+            {
+                id = "fw:edge",
+                name = "Edge Firewall",
+                kind = "OPNsense / Gateway",
+                events = fwTotal,
+                blocked = fwBlocked,
+                allowed = fwAllowed,
+                status = fwTotal > 0 ? "Healthy" : "Idle",
+            });
+        }
+
+        var containerRows = nocRows.Where(n => n.Domain == "container-item").ToList();
+        var k3sAssets = assetRows.Where(a => MatchesAny(a.Name, "k3s", "k8s", "kube", "ingress") || MatchesAny(a.Group, "k3s", "k8s", "container")).ToList();
+        var k3sCount = containerRows.Count + k3sAssets.Count;
+        var k3sDegraded = containerRows.Count(c => c.Status is "Degraded" or "Failed" or "Critical" or "Down")
+            + k3sAssets.Count(a => a.Status == "Problem");
+
+        var npmMatches = nocRows.Where(n => MatchesAny(n.Title, "npm", "nginx") || MatchesAny(n.Reference, "npm", "nginx")).ToList();
+        var npmServices = serviceRows.Where(s => MatchesAny(s.Name, "npm", "nginx")).ToList();
+        var npmAssets = assetRows.Where(a => MatchesAny(a.Name, "npm", "nginx")).ToList();
+        var npmCount = npmMatches.Count + npmServices.Count + npmAssets.Count;
+        var npmDegraded = npmMatches.Count(x => x.Status is "Degraded" or "Failed" or "Offline") + npmAssets.Count(a => a.Status == "Problem");
+
+        var hpBindingsCount = operate ? await db.ServiceProxyBackends.AsNoTracking().CountAsync(ct) : 0;
+        var dnsCount = nocRows.Count(n => n.Domain == "dns-probe");
+        var dbCount = nocRows.Count(n => n.Domain == "external-db");
+        var otherCount = serviceRows.Count + dnsCount + dbCount;
+        var otherDegraded = nocRows.Count(n => (n.Domain == "dns-probe" || n.Domain == "external-db") && n.Status is "Degraded" or "Offline" or "Failed");
+
+        var sources = new object[]
+        {
+            new
+            {
+                id = "traefik",
+                label = "Traefik",
+                subtitle = traefikServices > 0 ? $"{traefikServices} routed service{(traefikServices > 1 ? "s" : "")}" : "Edge Reverse Proxy",
+                events = traefikRequests,
+                errors = traefikErrors5xx,
+                warnings = traefikErrors4xx,
+                avgLatencyMs = traefikAvgMs,
+                objects = traefikServices,
+                status = traefikErrors5xx > 0 ? "Degraded" : traefikErrors4xx > 0 ? "Warning" : traefikRequests > 0 ? "Healthy" : "Idle",
+                targetView = operate ? "traffic-trace" : "noc-containers",
+                targetSection = operate ? "" : "ingress",
+            },
+            new
+            {
+                id = "npm",
+                label = "NPM",
+                subtitle = "Nginx Proxy Manager",
+                events = (long)npmCount,
+                errors = (long)npmDegraded,
+                warnings = 0L,
+                avgLatencyMs = (double?)null,
+                objects = npmCount,
+                status = npmDegraded > 0 ? "Degraded" : npmCount > 0 ? "Healthy" : "Idle",
+                targetView = "operations",
+                targetSection = "Service health",
+            },
+            new
+            {
+                id = "k3s",
+                label = "K3s Ingress Cluster",
+                subtitle = k3sCount > 0 ? $"{k3sCount} cluster object{(k3sCount > 1 ? "s" : "")}" : "Kubernetes Ingress",
+                events = (long)k3sCount,
+                errors = (long)k3sDegraded,
+                warnings = 0L,
+                avgLatencyMs = (double?)null,
+                objects = k3sCount,
+                status = k3sDegraded > 0 ? "Degraded" : k3sCount > 0 ? "Healthy" : "Idle",
+                targetView = "noc-containers",
+                targetSection = "ingress",
+            },
+            new
+            {
+                id = "haproxy",
+                label = "HAProxy / LB",
+                subtitle = hpBindingsCount > 0 ? $"{hpBindingsCount} backend binding{(hpBindingsCount > 1 ? "s" : "")}" : "Load Balancers",
+                events = haproxyRequests,
+                errors = haproxyErrors,
+                warnings = 0L,
+                avgLatencyMs = (double?)null,
+                objects = hpBindingsCount,
+                status = haproxyErrors > 0 ? "Warning" : (haproxyRequests > 0 || hpBindingsCount > 0) ? "Healthy" : "Idle",
+                targetView = operate ? "firewall" : "service-dependency-map",
+                targetSection = operate ? "HAProxy" : "",
+            },
+            new
+            {
+                id = "other",
+                label = "Other Sources",
+                subtitle = $"{serviceRows.Count} services · {dnsCount} DNS · {dbCount} DB",
+                events = (long)otherCount,
+                errors = (long)otherDegraded,
+                warnings = 0L,
+                avgLatencyMs = (double?)null,
+                objects = otherCount,
+                status = otherDegraded > 0 ? "Degraded" : otherCount > 0 ? "Healthy" : "Idle",
+                targetView = "service-dependency-map",
+                targetSection = "",
+            },
+        };
+
+        var totalIngress = fwTotal + traefikRequests;
+        var internetStatus = traefikErrors5xx > 0 || k3sDegraded > 0 ? "Degraded"
+            : activeAlerts > 0 || fwBlocked > 0 ? "Warning"
+            : totalIngress > 0 || assetRows.Count > 0 ? "Healthy"
+            : "Idle";
+
+        return Results.Ok(new
+        {
+            hours = windowHours,
+            site = siteFilter,
+            sites,
+            generatedAt = now,
+            internet = new
+            {
+                totalEvents = totalIngress,
+                allowedEvents = fwAllowed + traefikRequests,
+                blockedEvents = fwBlocked,
+                activeAlerts,
+                status = internetStatus,
+            },
+            firewalls = firewallNodes,
+            sources,
+            totals = new
+            {
+                assets = assetRows.Count,
+                healthyAssets = assetRows.Count(a => a.Status == "Healthy"),
+                problemAssets = assetRows.Count(a => a.Status == "Problem"),
+                services = serviceRows.Count,
+            },
+        });
+    }
 }
