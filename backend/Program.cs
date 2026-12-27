@@ -188,6 +188,7 @@ Ingestion.Map(app);
 Operations.Map(app);
 InfraLivePollers.Map(app);
 ExecutiveReport.Map(app);
+WanHeatmap.Map(app);
 UptimeAgents.Map(app);
 AiApi.Map(app);
 await app.RunAsync();

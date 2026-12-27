@@ -724,6 +724,10 @@ const execOp = await operator.request("/noc/reports/executive?days=30");
 assert.equal(execOp.days, 30);
 assert(execOp.traffic !== null && typeof execOp.traffic.firewallObservations === "number");
 assert(Array.isArray(execOp.topCountries));
+const wanHm = await viewer.request("/noc/wan/heatmap?hours=24");
+assert.equal(wanHm.hours, 24);
+assert(Array.isArray(wanHm.buckets) && wanHm.buckets.length === 24);
+assert(Array.isArray(wanHm.links));
 console.log("PASS NOC Platform APIs (records RBAC/CRUD, topology, unified logs, database health, capacity, AI insights)");
 
 await client.request("/integrations/" + integrations.zabbix.id + "/credential/revoke", { method: "POST", expected: 204 });

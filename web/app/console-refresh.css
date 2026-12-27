@@ -415,3 +415,15 @@ html:has(.console) { scroll-padding-top: 66px; }
   }
   .noc-exec-report { break-inside: avoid; page-break-inside: avoid; }
 }
+
+/* 24-Hour WAN Latency & Packet-Loss Heatmap */
+.noc-heatmap-table { width: 100%; border-collapse: separate; border-spacing: 2px; font-size: .78rem; }
+.noc-heatmap-hr { text-align: center; font-size: .64rem; color: var(--muted-foreground); padding: 2px; min-width: 18px; }
+.noc-heatmap-cell-wrap { padding: 1px; text-align: center; }
+.noc-heatmap-cell {
+  display: block; width: 100%; min-width: 14px; height: 20px; border-radius: 3px;
+  background: color-mix(in srgb, var(--border) 55%, transparent);
+}
+.noc-heatmap-cell[data-tone="ok"] { background: #10b981; }
+.noc-heatmap-cell[data-tone="warn"] { background: #f59e0b; }
+.noc-heatmap-cell[data-tone="crit"] { background: #f43f5e; }
