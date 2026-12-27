@@ -26,6 +26,9 @@ import {
   pointOnQuadratic,
   quadraticControlPoint,
 } from "./map-arcs";
+import { MAP_SOURCES, type MapSource } from "./map-sources";
+
+export type { MapSource };
 
 const topology = atlas as unknown as Topology<{ countries: GeometryCollection<{ name: string }> }>;
 const world = feature(topology, topology.objects.countries);
@@ -38,28 +41,46 @@ type Insight = { unique: number; geoRulesConfigured: boolean; mappedAddressLimit
   comparison?: { beforeFrom: string; beforeUntil: string; afterFrom: string; afterUntil: string;
     before: { action: string; count: number }[]; after: { action: string; count: number }[] } };
 type Origins = Partial<Insight> & { countries: CountryRow[]; total: number; unknown: number; geoIpConfigured: boolean; maxMindAttribution: boolean; dbIpAttribution: boolean };
-type Source = "wazuh" | "sign-ins" | "opnsense";
 type HoveredCountry = { id: string; code?: string; name: string; count: number; x: number; y: number };
 
-export function ConnectionsMap({ hours, revision, admin, operate }: { hours: string; revision: number; admin: boolean; operate: boolean }) {
-  const [source, setSource] = useState<Source>("wazuh");
+export function ConnectionsMap({
+  hours,
+  revision,
+  admin,
+  operate,
+  lockedSource,
+  title,
+}: {
+  hours: string;
+  revision: number;
+  admin: boolean;
+  operate: boolean;
+  lockedSource?: MapSource;
+  title?: string;
+}) {
+  const [source, setSource] = useState<MapSource>(lockedSource ?? "wazuh");
   const [action, setAction] = useState("all");
   const [category, setCategory] = useState("all");
   const [policyInput, setPolicyInput] = useState("");
   const [policyAt, setPolicyAt] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
-  const tabs: { id: Source; label: string; noun: string }[] = [
-    { id: "wazuh", label: "Wazuh", noun: "Wazuh alert groups" },
-  ];
-  if (operate) tabs.push({ id: "opnsense", label: "OPNsense", noun: "inbound firewall records" });
-  if (admin) tabs.push({ id: "sign-ins", label: "Sign-ins", noun: "sign-in attempts" });
-  const active = tabs.find(tab => tab.id === source) ?? tabs[0];
+  const tabs = [MAP_SOURCES.wazuh];
+  if (operate) {
+    tabs.push(MAP_SOURCES.opnsense, MAP_SOURCES.haproxy, MAP_SOURCES.suricata);
+  }
+  if (admin) tabs.push(MAP_SOURCES["sign-ins"]);
+  tabs.push(MAP_SOURCES.other);
+
+  const effectiveSource = lockedSource ?? source;
+  const active = tabs.find(tab => tab.id === effectiveSource) ?? MAP_SOURCES[effectiveSource];
   const { value, error, refresh } = useRead<Origins>(
     (active.id === "opnsense" ? "/overview/connections/opnsense?" + new URLSearchParams({
       hours, action, category, ...(policyAt ? { policyAt } : {}),
     }) : "/overview/connections?" + new URLSearchParams({ source: active.id, hours })), active.id === "opnsense" ? 0 : revision,
   );
-  const countries = value?.countries;
+  const countries = Array.isArray(value?.countries) ? value.countries : undefined;
+  const totalCount = typeof value?.total === "number" ? value.total : null;
+  const unknownCount = typeof value?.unknown === "number" ? value.unknown : 0;
   const mapped = useMemo(() => new Map((countries ?? []).flatMap(country => {
     const id = alpha2ToNumeric(country.country);
     return id ? [[id, country] as const] : [];
@@ -67,23 +88,43 @@ export function ConnectionsMap({ hours, revision, admin, operate }: { hours: str
   const current = countries?.find(row => row.country === selected);
   const largest = countries?.[0]?.count || 1;
 
-  function changeSource(next: Source) {
+  function changeSource(next: MapSource) {
     setSource(next);
     setSelected(null);
   }
 
-  return <Panel title="Connection origins" action={<span className="muted">Last {hours}h</span>}>
-    <div className="connections-map">
+  const panelTitle = title ?? "Connection origins";
+  const mapAriaLabel = lockedSource
+    ? `World map of ${active.label} connection origins by country`
+    : "World map of connection origins by country";
+
+  const opnsensePolicyForm = (
+    <>
+      <form className="actions" onSubmit={event => { event.preventDefault(); const parsed = new Date(policyInput);
+        if (!Number.isNaN(parsed.valueOf())) setPolicyAt(parsed.toISOString()); }}>
+        <label>Policy enabled at (browser local time) <input type="datetime-local" value={policyInput} onChange={event => setPolicyInput(event.target.value)} required /></label>
+        <Button size="sm" type="submit">Compare before / after</Button>
+        {policyAt && <Button size="sm" variant="ghost" type="button" onClick={() => setPolicyAt("")}>Clear</Button>}
+      </form>
+      {value?.comparison && <p className="muted">All inbound events; the policy time is supplied by you and is not independently verified. Results depend on retained logs.<br />Before {new Date(value.comparison.beforeFrom).toLocaleString()} – {new Date(value.comparison.beforeUntil).toLocaleString()} · {value.comparison.before.map(x => x.action + " " + x.count.toLocaleString()).join(", ") || "No events"}<br />
+        After {new Date(value.comparison.afterFrom).toLocaleString()} – {new Date(value.comparison.afterUntil).toLocaleString()} · {value.comparison.after.map(x => x.action + " " + x.count.toLocaleString()).join(", ") || "No events"}</p>}
+    </>
+  );
+
+  return <Panel title={panelTitle} action={<span className="muted">Last {hours}h</span>}>
+    <div className="connections-map" data-map-source={active.id}>
       <div className="connection-map-toolbar">
-        <div className="connection-map-filters" aria-label="Connection data sources">
-          {tabs.length > 1 ? tabs.map(tab =>
+        <div className="connection-map-filters" aria-label={lockedSource ? `${active.label} data source` : "Connection data sources"}>
+          {lockedSource ? (
+            <span className="connection-source-badge" data-tone={active.tone}>{active.badge}</span>
+          ) : tabs.length > 1 ? tabs.map(tab =>
             <Button key={tab.id} size="sm" variant={active.id === tab.id ? "secondary" : "ghost"}
               aria-pressed={active.id === tab.id} onClick={() => changeSource(tab.id)}>{tab.label}</Button>
           ) : <span className="muted">Wazuh source IPs</span>}
         </div>
         <div className="connection-map-meta">
           {active.id === "opnsense" && <Button size="sm" variant="outline" onClick={refresh}>Refresh</Button>}
-          {value && <span className="connection-map-total"><strong>{value.total.toLocaleString()}</strong> {active.noun}</span>}
+          {totalCount !== null && <span className="connection-map-total"><strong>{totalCount.toLocaleString()}</strong> {active.noun}</span>}
         </div>
       </div>
       {active.id === "opnsense" && <div className="stack">
@@ -97,21 +138,19 @@ export function ConnectionsMap({ hours, revision, admin, operate }: { hours: str
         </div>
         {category === "geoip" && !value?.geoRulesConfigured && <p className="muted">Configure OPNsense GeoIP blocking rule IDs to use this filter.</p>}
         {category === "ioc" && <p className="muted">Blocked source IPs matched against the current KOSMOS indicator list. A match does not identify the blocking rule.</p>}
-        {value && <div className="health-grid"><div><span>Unique source IPs</span><strong>{value.unique?.toLocaleString()}</strong></div>
+        {value && typeof value.unique === "number" && <div className="health-grid"><div><span>Unique source IPs</span><strong>{value.unique.toLocaleString()}</strong></div>
           <div><span>Top destination ports</span><strong>{value.ports?.map(row => row.port + " · " + row.count.toLocaleString()).join(", ") || "—"}</strong></div>
           <div><span>Top destination hosts (IP)</span><strong>{value.hosts?.length ? value.hosts.map((row, index) => <span key={row.key}>{index > 0 && ", "}<Country code={row.country} flagOnly unknown="" /> {row.key} · {row.count.toLocaleString()}</span>) : "—"}</strong></div></div>}
-        <form className="actions" onSubmit={event => { event.preventDefault(); const parsed = new Date(policyInput);
-          if (!Number.isNaN(parsed.valueOf())) setPolicyAt(parsed.toISOString()); }}>
-          <label>Policy enabled at (browser local time) <input type="datetime-local" value={policyInput} onChange={event => setPolicyInput(event.target.value)} required /></label>
-          <Button size="sm" type="submit">Compare before / after</Button>
-          {policyAt && <Button size="sm" variant="ghost" type="button" onClick={() => setPolicyAt("")}>Clear</Button>}
-        </form>
-        {value?.comparison && <p className="muted">All inbound events; the policy time is supplied by you and is not independently verified. Results depend on retained logs.<br />Before {new Date(value.comparison.beforeFrom).toLocaleString()} – {new Date(value.comparison.beforeUntil).toLocaleString()} · {value.comparison.before.map(x => x.action + " " + x.count.toLocaleString()).join(", ") || "No events"}<br />
-          After {new Date(value.comparison.afterFrom).toLocaleString()} – {new Date(value.comparison.afterUntil).toLocaleString()} · {value.comparison.after.map(x => x.action + " " + x.count.toLocaleString()).join(", ") || "No events"}</p>}
+        {lockedSource ? (
+          <details className="connection-policy-details">
+            <summary>Policy before / after comparison</summary>
+            {opnsensePolicyForm}
+          </details>
+        ) : opnsensePolicyForm}
       </div>}
       {error ? <State error={error} retry={refresh} /> : <div className="connection-map-grid">
         <div className="connection-map-visual">
-          <WorldMap mapped={mapped} selected={selected} onSelect={setSelected} />
+          <WorldMap mapped={mapped} selected={selected} onSelect={setSelected} label={mapAriaLabel} />
           <div className="connection-map-caption">
             <span className="connection-map-selection">{current ? <><Country code={current.country} /> · <strong>{current.count.toLocaleString()}</strong></> : "Drag to pan · scroll or use controls to zoom"}</span>
             <span className="connection-map-legend-wrap">
@@ -132,10 +171,10 @@ export function ConnectionsMap({ hours, revision, admin, operate }: { hours: str
                   <span className="connection-country-bar" style={{ width: (row.count / largest * 100) + "%" }} />
                 </span>
               </button>
-            </li>)}</ul> : <p className="muted">{value.total ? "No country information available." : "No events in this time range."}</p>}
-          {value && <div className="connection-map-unknown">
-            <div><span>{active.id === "sign-ins" ? "Unknown origin" : "Unknown or beyond top 1,000 IPs"}</span><strong>{value.unknown.toLocaleString()}</strong></div>
-            {!value.geoIpConfigured && <p>Configure GeoIP to locate source IPs.</p>}
+            </li>)}</ul> : <p className="muted">{totalCount ? "No country information available." : "No events in this time range."}</p>}
+          {totalCount !== null && <div className="connection-map-unknown">
+            <div><span>{active.id === "sign-ins" ? "Unknown origin" : "Unknown or beyond top 1,000 IPs"}</span><strong>{unknownCount.toLocaleString()}</strong></div>
+            {value?.geoIpConfigured === false && <p>Configure GeoIP to locate source IPs.</p>}
           </div>}
         </div>
       </div>}
