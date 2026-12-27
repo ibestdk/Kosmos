@@ -59,6 +59,9 @@ test("IOC import previews invalid addresses and duplicate IPv6 literals before s
     return route.fulfill({ json: {} });
   });
   await page.goto("/?view=threat-intelligence");
+  await page.getByLabel("Origin country").selectOption("TH");
+  await expect(page).toHaveURL(/country=TH/);
+  await page.getByLabel("Origin country").selectOption("");
   await page.getByRole("button", { name: "Import indicators" }).click();
   await page.getByLabel("Label", { exact: true }).fill("Fixture");
   await page.getByLabel("Intelligence source").fill("Fixture source");

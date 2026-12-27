@@ -130,13 +130,13 @@ export function ThreatIntelligence({ query, navigate, user }: { query: Query; na
         <form key={searchString(filters)} className="filters" onSubmit={event => {
           event.preventDefault();
           const form = new FormData(event.currentTarget);
-          updateFilters({ q: field(form, "q"), country: field(form, "country"), matches: form.has("matches") ? "1" : "",
+          updateFilters({ q: field(form, "q"), matches: form.has("matches") ? "1" : "",
             source: field(form, "source"), sort: field(form, "sort") });
         }}>
           <label className="field"><span>Search indicators</span>
             <input name="q" type="search" maxLength={160} defaultValue={filters.q} placeholder="IP, label or source" /></label>
           <label className="field"><span>Origin country</span>
-            <select name="country" defaultValue={country}>
+            <select value={country} onChange={event => selectCountry(event.target.value)}>
               <option value="">All countries</option>
               {[...new Set(["TH", ...countries.map(row => row.country), ...(country ? [country] : [])])].filter(code => code !== "unknown")
                 .map(code => <option key={code} value={code}>{countryName(code)}</option>)}
