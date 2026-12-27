@@ -655,6 +655,20 @@ assert.equal(ifaces.filter(x => x.reference === "core-sw-01::eth0").length, 1);
 assert.equal(ifaces.find(x => x.reference === "core-sw-01::eth0").status, "Degraded");
 const colSummary = await viewer.request("/noc/collectors/summary");
 assert(Array.isArray(colSummary.collectors) && colSummary.collectors.some(c => c.domain === "net-interface" && c.total >= 1));
+const wfRec = await operator.request("/noc/records/workflow", { method: "POST", expected: 201,
+  body: { title: "Shift Diagnostic Snapshot", site: k2SiteA, status: "Active", reference: "kosmos-builtin", metadata: { category: "workflow", actionType: "diagnostic-snapshot" } } });
+const wfRun = await operator.request("/noc/workflows/" + wfRec.id + "/run", { method: "POST", expected: 200 });
+assert(wfRun.outputSummary.includes("Diagnostic snapshot:"));
+const repRec = await operator.request("/noc/records/scheduled-report", { method: "POST", expected: 201,
+  body: { title: "Daily Executive Digest", site: k2SiteA, status: "Active", reference: "Daily 08:00" } });
+const repRun = await operator.request("/noc/reports/scheduled/" + repRec.id + "/run", { method: "POST", expected: 200 });
+assert(repRun.metrics.totalAssets >= 0);
+const hookRec = await client.request("/noc/records/webhook-endpoint", { method: "POST", expected: 201,
+  body: { title: "Loopback SSRF test", site: "", status: "Testing", reference: "http://127.0.0.1:8080/hook", metadata: { url: "http://127.0.0.1:8080/hook" } } });
+await client.request("/noc/webhooks/" + hookRec.id + "/test", { method: "POST", expected: 400 });
+await client.request("/noc/records/webhook-endpoint/" + hookRec.id, { method: "DELETE", expected: 204 });
+await client.request("/noc/records/workflow/" + wfRec.id, { method: "DELETE", expected: 204 });
+await client.request("/noc/records/scheduled-report/" + repRec.id, { method: "DELETE", expected: 204 });
 console.log("PASS NOC Platform APIs (records RBAC/CRUD, topology, unified logs, database health, capacity, AI insights)");
 
 await client.request("/integrations/" + integrations.zabbix.id + "/credential/revoke", { method: "POST", expected: 204 });

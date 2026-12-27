@@ -1,4 +1,8 @@
 using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 
@@ -29,6 +33,8 @@ internal static class NocPlatform
         "dns-probe",
         "net-interface",
         "external-db",
+        "webhook-endpoint",
+        "workflow-run",
     };
 
     private static readonly HashSet<string> OperateReadDomains = new(StringComparer.Ordinal)
@@ -41,6 +47,8 @@ internal static class NocPlatform
         "workflow",
         "approval",
         "scheduled-report",
+        "webhook-endpoint",
+        "workflow-run",
     };
 
     public sealed record RecordInput(
@@ -70,6 +78,9 @@ internal static class NocPlatform
         noc.MapGet("/maintenance/active", GetActiveMaintenance);
         noc.MapPost("/dns/{id:guid}/check", CheckDnsProbe).RequireAuthorization("Operate");
         noc.MapGet("/collectors/summary", GetCollectorSummary);
+        noc.MapPost("/workflows/{id:guid}/run", RunWorkflow).RequireAuthorization("Operate");
+        noc.MapPost("/reports/scheduled/{id:guid}/run", RunScheduledReport).RequireAuthorization("Operate");
+        noc.MapPost("/webhooks/{id:guid}/test", TestWebhookEndpoint).RequireAuthorization("Admin");
     }
 
     private static bool CanOperate(HttpContext c) => c.User.IsInRole("Admin") || c.User.IsInRole("Operator");
@@ -838,7 +849,7 @@ internal static class NocPlatform
         if (observedAt > now.AddMinutes(5))
             return Results.BadRequest(new { error = "observedAt cannot be more than 5 minutes in the future." });
 
-        var collectorName = input.Collector.Trim().ToLowerInvariant();
+        var collectorName = (input.Collector ?? "").Trim().ToLowerInvariant();
 
         var category = string.IsNullOrWhiteSpace(input.Category) ? null : input.Category.Trim().ToLowerInvariant();
         var site = integration.Site;
@@ -950,5 +961,249 @@ internal static class NocPlatform
         }).ToArray();
 
         return Results.Ok(new { checkedAt = now, collectors = summary });
+    }
+
+    private static string? ReadMetaString(string? metadataJson, string key)
+    {
+        if (string.IsNullOrEmpty(metadataJson)) return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(metadataJson);
+            if (doc.RootElement.TryGetProperty(key, out var val) && val.ValueKind == JsonValueKind.String)
+                return val.GetString()?.Trim();
+        }
+        catch { /* ignore */ }
+        return null;
+    }
+
+    private static async Task<IResult> RunWorkflow(Guid id, HttpContext c, Store db, CancellationToken ct)
+    {
+        var wf = await db.NocRecords.SingleOrDefaultAsync(x => x.Id == id && x.Domain == "workflow", ct);
+        if (wf is null) return Results.NotFound();
+
+        var sw = Stopwatch.StartNew();
+        var actionType = (ReadMetaString(wf.MetadataJson, "actionType") ?? "diagnostic-snapshot").ToLowerInvariant();
+        string status = "Completed";
+        string outputSummary;
+
+        if (actionType == "check-all-dns")
+        {
+            var probes = await db.NocRecords.Where(x => x.Domain == "dns-probe").Take(10).ToListAsync(ct);
+            var ok = 0;
+            var deg = 0;
+            foreach (var p in probes)
+            {
+                var host = ExtractHostname(p);
+                if (string.IsNullOrEmpty(host) || !IsValidHostname(host)) { deg++; continue; }
+                try
+                {
+                    using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    cts.CancelAfter(TimeSpan.FromSeconds(3));
+                    var addrs = await Dns.GetHostAddressesAsync(host, cts.Token);
+                    if (addrs.Length > 0) { ok++; p.Status = "Healthy"; } else { deg++; p.Status = "Degraded"; }
+                }
+                catch { deg++; p.Status = "Degraded"; }
+                p.UpdatedAt = DateTimeOffset.UtcNow;
+            }
+            outputSummary = $"Checked {probes.Count} DNS probes: {ok} healthy, {deg} degraded.";
+        }
+        else if (actionType == "generate-digest")
+        {
+            var activeAlerts = await db.Alerts.AsNoTracking().CountAsync(a => a.SourceStatus == "Active", ct);
+            var openInc = await db.Incidents.AsNoTracking().CountAsync(i => i.Status != "Closed", ct);
+            var svcCount = await db.MonitoredServices.AsNoTracking().CountAsync(ct);
+            outputSummary = $"NOC Digest: {svcCount} services, {activeAlerts} active alerts, {openInc} open incidents.";
+        }
+        else
+        {
+            var assets = await db.Assets.AsNoTracking().CountAsync(ct);
+            var activeAlerts = await db.Alerts.AsNoTracking().CountAsync(a => a.SourceStatus == "Active", ct);
+            var openInc = await db.Incidents.AsNoTracking().CountAsync(i => i.Status != "Closed", ct);
+            var activeMw = await db.NocRecords.AsNoTracking().CountAsync(x => x.Domain == "maintenance" && x.Status == "In Progress", ct);
+            outputSummary = $"Diagnostic snapshot: {assets} assets, {activeAlerts} active alerts, {openInc} open incidents, {activeMw} active maintenance.";
+        }
+
+        sw.Stop();
+        var now = DateTimeOffset.UtcNow;
+        var run = new NocRecord
+        {
+            Id = Guid.NewGuid(),
+            Domain = "workflow-run",
+            Site = wf.Site,
+            Title = $"Run: {wf.Title}",
+            Status = status,
+            Owner = c.User.Identity?.Name ?? "operator",
+            Reference = wf.Id.ToString(),
+            Summary = outputSummary,
+            MetadataJson = JsonSerializer.Serialize(new { actionType, durationMs = Math.Round(sw.Elapsed.TotalMilliseconds, 1), workflowTitle = wf.Title }),
+            CreatedBy = c.User.Identity?.Name ?? "operator",
+            CreatedAt = now,
+            UpdatedAt = now,
+        };
+        db.NocRecords.Add(run);
+        Operations.Record(db, c, "NocRecord", run.Id, "Executed workflow", $"{wf.Title}: {outputSummary}");
+        await db.SaveChangesAsync(ct);
+        return Results.Ok(new { run = ProjectRecord(run), actionType, durationMs = Math.Round(sw.Elapsed.TotalMilliseconds, 1), outputSummary });
+    }
+
+    private static async Task<IResult> RunScheduledReport(Guid id, HttpContext c, Store db, CancellationToken ct)
+    {
+        var report = await db.NocRecords.SingleOrDefaultAsync(x => x.Id == id && x.Domain == "scheduled-report", ct);
+        if (report is null) return Results.NotFound();
+
+        var sw = Stopwatch.StartNew();
+        var now = DateTimeOffset.UtcNow;
+        var siteFilter = string.IsNullOrWhiteSpace(report.Site) ? null : report.Site;
+        var assetsQ = db.Assets.AsNoTracking();
+        var alertsQ = db.Alerts.AsNoTracking().Where(a => a.SourceStatus == "Active");
+        var servicesQ = db.MonitoredServices.AsNoTracking();
+        if (siteFilter is not null)
+        {
+            assetsQ = assetsQ.Where(a => a.Site == siteFilter);
+            alertsQ = alertsQ.Where(a => a.Site == siteFilter);
+            servicesQ = servicesQ.Where(s => s.Site == siteFilter);
+        }
+
+        var totalAssets = await assetsQ.CountAsync(ct);
+        var problemAssets = await assetsQ.CountAsync(a => a.Status == "Problem", ct);
+        var activeAlerts = await alertsQ.CountAsync(ct);
+        var openIncidents = await db.Incidents.AsNoTracking().CountAsync(i => i.Status != "Closed", ct);
+        var services = await servicesQ.CountAsync(ct);
+        sw.Stop();
+
+        var summaryText = $"{(siteFilter ?? "All sites")}: {totalAssets} assets ({problemAssets} problem), {services} services, {activeAlerts} active alerts, {openIncidents} open incidents.";
+        var run = new NocRecord
+        {
+            Id = Guid.NewGuid(),
+            Domain = "workflow-run",
+            Site = report.Site,
+            Title = $"Report: {report.Title}",
+            Status = "Completed",
+            Owner = c.User.Identity?.Name ?? "operator",
+            Reference = report.Id.ToString(),
+            Summary = summaryText,
+            MetadataJson = JsonSerializer.Serialize(new { actionType = "scheduled-report", durationMs = Math.Round(sw.Elapsed.TotalMilliseconds, 1), totalAssets, problemAssets, services, activeAlerts, openIncidents }),
+            CreatedBy = c.User.Identity?.Name ?? "operator",
+            CreatedAt = now,
+            UpdatedAt = now,
+        };
+        report.UpdatedAt = now;
+        db.NocRecords.Add(run);
+        Operations.Record(db, c, "NocRecord", run.Id, "Generated scheduled-report", $"{report.Title}: {summaryText}");
+        await db.SaveChangesAsync(ct);
+
+        return Results.Ok(new
+        {
+            generatedAt = now,
+            reportTitle = report.Title,
+            site = siteFilter ?? "All sites",
+            metrics = new { totalAssets, problemAssets, services, activeAlerts, openIncidents },
+            summary = summaryText,
+            run = ProjectRecord(run),
+        });
+    }
+
+    private static bool IsPrivateOrLoopback(IPAddress ip)
+    {
+        if (IPAddress.IsLoopback(ip)) return true;
+        if (ip.AddressFamily == AddressFamily.InterNetwork)
+        {
+            var b = ip.GetAddressBytes();
+            if (b[0] == 10 || b[0] == 127 || b[0] == 0) return true;
+            if (b[0] == 169 && b[1] == 254) return true;
+            if (b[0] == 172 && b[1] is >= 16 and <= 31) return true;
+            if (b[0] == 192 && b[1] == 168) return true;
+            if (b[0] == 100 && b[1] is >= 64 and <= 127) return true;
+        }
+        else if (ip.AddressFamily == AddressFamily.InterNetworkV6)
+        {
+            if (ip.IsIPv6LinkLocal || ip.IsIPv6SiteLocal || ip.IsIPv6Multicast) return true;
+            var b = ip.GetAddressBytes();
+            if ((b[0] & 0xfe) == 0xfc) return true;
+        }
+        return false;
+    }
+
+    private static async Task<IResult> TestWebhookEndpoint(Guid id, HttpContext c, Store db, IHttpClientFactory httpFactory, CancellationToken ct)
+    {
+        var hook = await db.NocRecords.SingleOrDefaultAsync(x => x.Id == id && x.Domain == "webhook-endpoint", ct);
+        if (hook is null) return Results.NotFound();
+
+        var urlText = ReadMetaString(hook.MetadataJson, "url") ?? hook.Reference?.Trim();
+        if (string.IsNullOrWhiteSpace(urlText) || !Uri.TryCreate(urlText, UriKind.Absolute, out var uri) ||
+            (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
+            return Results.BadRequest(new { error = "Webhook endpoint requires a valid http(s) URL." });
+
+        IPAddress[] resolved;
+        try
+        {
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            cts.CancelAfter(TimeSpan.FromSeconds(4));
+            resolved = await Dns.GetHostAddressesAsync(uri.DnsSafeHost, cts.Token);
+        }
+        catch
+        {
+            return Results.BadRequest(new { error = "Could not resolve webhook target host." });
+        }
+
+        if (resolved.Length == 0 || resolved.Any(IsPrivateOrLoopback))
+            return Results.BadRequest(new { error = "Webhook target host resolves to a blocked loopback, link-local, or private address." });
+
+        var now = DateTimeOffset.UtcNow;
+        var payloadJson = JsonSerializer.Serialize(new
+        {
+            @event = "kosmos.webhook.test",
+            webhookId = hook.Id,
+            title = hook.Title,
+            site = hook.Site,
+            sentAt = now,
+        });
+        var signingKey = SHA256.HashData(Encoding.UTF8.GetBytes($"kosmos-webhook:{hook.Id}:{hook.CreatedAt:O}"));
+        var signature = Convert.ToHexString(HMACSHA256.HashData(signingKey, Encoding.UTF8.GetBytes(payloadJson))).ToLowerInvariant();
+
+        var sw = Stopwatch.StartNew();
+        int? statusCode = null;
+        string outcome = "Failed";
+        string detail;
+        try
+        {
+            var client = httpFactory.CreateClient("Notifications");
+            using var req = new HttpRequestMessage(HttpMethod.Post, uri)
+            {
+                Content = new StringContent(payloadJson, Encoding.UTF8, "application/json"),
+            };
+            req.Headers.TryAddWithoutValidation("X-Kosmos-Event", "kosmos.webhook.test");
+            req.Headers.TryAddWithoutValidation("X-Kosmos-Signature-256", "sha256=" + signature);
+            using var resp = await client.SendAsync(req, ct);
+            statusCode = (int)resp.StatusCode;
+            outcome = resp.IsSuccessStatusCode ? "Completed" : "Failed";
+            detail = $"HTTP {statusCode} from {uri.DnsSafeHost} ({Math.Round(sw.Elapsed.TotalMilliseconds, 1)}ms)";
+        }
+        catch (Exception ex)
+        {
+            detail = SafeData.Text(ex.Message) ?? "Webhook request failed";
+        }
+        sw.Stop();
+
+        var run = new NocRecord
+        {
+            Id = Guid.NewGuid(),
+            Domain = "workflow-run",
+            Site = hook.Site,
+            Title = $"Webhook test: {hook.Title}",
+            Status = outcome,
+            Owner = c.User.Identity?.Name ?? "admin",
+            Reference = hook.Id.ToString(),
+            Summary = detail,
+            MetadataJson = JsonSerializer.Serialize(new { actionType = "webhook-test", statusCode, durationMs = Math.Round(sw.Elapsed.TotalMilliseconds, 1) }),
+            CreatedBy = c.User.Identity?.Name ?? "admin",
+            CreatedAt = now,
+            UpdatedAt = now,
+        };
+        db.NocRecords.Add(run);
+        Operations.Record(db, c, "NocRecord", run.Id, "Tested webhook-endpoint", $"{hook.Title}: {detail}");
+        await db.SaveChangesAsync(ct);
+
+        return Results.Ok(new { outcome, statusCode, durationMs = Math.Round(sw.Elapsed.TotalMilliseconds, 1), detail, signaturePrefix = "sha256=" + signature[..12] + "…" });
     }
 }

@@ -565,7 +565,11 @@ export function NocAutomationView({ query, navigate, revision, user, title }: Vi
   const section = query.section || "workflows";
   const canOperate = user.role !== "Viewer";
   const isAdmin = user.role === "Admin";
-  const jobs = useRead<Job[]>(section === "history" && isAdmin ? "/jobs" : null, revision);
+  const [runningId, setRunningId] = useState<string | null>(null);
+  const [runNotice, setRunNotice] = useState("");
+  const [runRev, setRunRev] = useState(0);
+  const jobs = useRead<Job[]>(section === "history" && isAdmin ? "/jobs" : null, revision + runRev);
+  const wfRuns = useRead<NocRecordItem[]>(section === "history" && canOperate ? "/noc/records/workflow-run" : null, revision + runRev);
   const rules = useRead<NetworkRule[]>(section === "remediation" && isAdmin ? "/operations/network-rules" : null, revision);
 
   if (!canOperate) return <State error="Operator access required for Automation workflows." />;
@@ -574,18 +578,37 @@ export function NocAutomationView({ query, navigate, revision, user, title }: Vi
     return (
       <div className="stack">
         <div className="page-heading">
-          <div><h1>{title || "Execution History"}</h1><p>Live ingestion delivery job executions, retry attempts, and failure diagnostics.</p></div>
-          {isAdmin && (
-            <div className="actions">
-              <Button type="button" size="sm" variant="ghost" onClick={jobs.refresh}><RefreshCw size={14} aria-hidden="true" /> Refresh</Button>
+          <div><h1>{title || "Execution History"}</h1><p>Live NOC workflow, scheduled report, webhook test, and ingestion delivery execution logs.</p></div>
+          <div className="actions">
+            <Button type="button" size="sm" variant="ghost" onClick={() => { wfRuns.refresh(); jobs.refresh(); }}><RefreshCw size={14} aria-hidden="true" /> Refresh</Button>
+          </div>
+        </div>
+        <Panel title={`NOC workflow, report & webhook executions (${wfRuns.value?.length ?? 0})`}>
+          {!wfRuns.value ? <State error={wfRuns.error} retry={wfRuns.refresh}>Loading workflow runs…</State> : !wfRuns.value.length ? (
+            <State>No workflow, scheduled report, or webhook executions recorded yet.</State>
+          ) : (
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th scope="col">Execution</th><th scope="col">Action</th><th scope="col">Status</th><th scope="col">Duration</th><th scope="col">Output</th><th scope="col">Ran at</th></tr></thead>
+                <tbody>
+                  {wfRuns.value.slice(0, 50).map(r => (
+                    <tr key={r.id}>
+                      <td><strong>{r.title}</strong><div className="muted">{r.owner || r.createdBy}</div></td>
+                      <td>{String(r.metadata?.actionType || "workflow")}</td>
+                      <td><Pill tone={statusTone(r.status)}>{r.status}</Pill></td>
+                      <td>{r.metadata?.durationMs != null ? `${String(r.metadata.durationMs)} ms` : "—"}</td>
+                      <td>{r.summary || "—"}</td>
+                      <td>{date(r.createdAt)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           )}
-        </div>
-        {!isAdmin ? (
-          <Panel title="Ingestion delivery executions"><State>Admin access is required to inspect and retry queued/failed ingestion delivery jobs.</State></Panel>
-        ) : (
-          <Panel title="Recent delivery & workflow executions">
-            {!jobs.value ? <State error={jobs.error} retry={jobs.refresh}>Loading execution history…</State> : !jobs.value.length ? (
+        </Panel>
+        {isAdmin && (
+          <Panel title="Ingestion delivery jobs">
+            {!jobs.value ? <State error={jobs.error} retry={jobs.refresh}>Loading delivery jobs…</State> : !jobs.value.length ? (
               <State>No delivery job executions recorded yet.</State>
             ) : (
               <div className="table-wrap">
@@ -661,8 +684,52 @@ export function NocAutomationView({ query, navigate, revision, user, title }: Vi
 
   return (
     <div className="stack">
-      <div className="page-heading"><div><h1>{title || "Workflows"}</h1><p>Catalog n8n normalization workflows, notification automations, and operational pipelines.</p></div></div>
-      <NocRecordsPanel domain="workflow" categoryTag="workflow" title="Automation workflow catalog" description="Register active n8n workflows (Zabbix 7.0, Wazuh 4.12, enrichment, escalations) and ownership." user={user} revision={revision} statusOptions={["Active", "Testing", "Paused"]} referenceLabel="Engine / Endpoint" referencePlaceholder="e.g. n8n · /webhook/kosmos-zabbix-7-0" emptyMessage="No automation workflows registered yet." />
+      <div className="page-heading">
+        <div><h1>{title || "Workflows"}</h1><p>Catalog and run safe bounded NOC automation workflows (diagnostic snapshots, DNS verification sweeps, executive digests).</p></div>
+        <div className="actions">
+          <Button type="button" size="sm" variant="outline" onClick={() => navigate("noc-automation", { section: "history" })}>Execution History</Button>
+        </div>
+      </div>
+      {runNotice && <p className="muted" role="status">{runNotice}</p>}
+      <NocRecordsPanel
+        domain="workflow"
+        categoryTag="workflow"
+        title="Automation workflow catalog"
+        description="Register safe workflows (actionType: diagnostic-snapshot | check-all-dns | generate-digest) and trigger runs with immutable execution logs."
+        user={user}
+        revision={revision + runRev}
+        statusOptions={["Active", "Testing", "Paused"]}
+        referenceLabel="Engine / Endpoint"
+        referencePlaceholder="e.g. kosmos-builtin · diagnostic-snapshot"
+        extraFields={[
+          { key: "actionType", label: "Action Type", placeholder: "diagnostic-snapshot | check-all-dns | generate-digest" },
+          { key: "trigger", label: "Trigger", placeholder: "Manual / Schedule / Alert" },
+        ]}
+        extraAction={item => (
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            disabled={runningId === item.id}
+            onClick={async () => {
+              setRunningId(item.id);
+              setRunNotice("");
+              try {
+                const res = await request<{ outputSummary: string; durationMs: number }>(`/noc/workflows/${item.id}/run`, "POST");
+                setRunNotice(`${item.title} completed (${res.durationMs}ms): ${res.outputSummary}`);
+                setRunRev(x => x + 1);
+              } catch (e) {
+                setRunNotice(e instanceof Error ? e.message : "Workflow run failed.");
+              } finally {
+                setRunningId(null);
+              }
+            }}
+          >
+            {runningId === item.id ? "Running…" : "Run now"}
+          </Button>
+        )}
+        emptyMessage="No automation workflows registered yet."
+      />
     </div>
   );
 }
