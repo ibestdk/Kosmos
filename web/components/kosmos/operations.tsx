@@ -9,6 +9,7 @@ import { openNetworkEvidence } from "./network-rules";
 import { ServiceImpactView } from "./service-impact";
 import { ServiceDependencyMap } from "./service-dependency-map";
 import { SslUptimeOverview } from "./ssl-uptime-overview";
+import { TransportDiagnostics } from "./transport-diagnostics";
 
 type Correlation = {
   id: string; zabbixTitle: string; zabbixAt: string; wazuhId: string; wazuhTitle: string;
@@ -38,7 +39,7 @@ export function OperationsDesk(props: ViewProps) {
     {tab === "Triage" && <Triage {...props} />}
     {tab === "Service health" && <Services {...props} />}
     {tab === "On call" && <DutySchedule admin={user.role === "Admin"} revision={revision} />}
-    {tab === "Pipeline health" && <Pipeline admin={user.role === "Admin"} revision={revision} />}
+    {tab === "Pipeline health" && <Pipeline admin={user.role === "Admin"} revision={revision} navigate={navigate} />}
   </>;
 }
 
@@ -192,9 +193,9 @@ function ServiceEditor({ data, onSaved, onClose }: { data?: Service; onSaved: ()
   </Panel>;
 }
 
-function Pipeline({ admin, revision }: { admin: boolean; revision: number }) {
+function Pipeline({ admin, revision, navigate }: { admin: boolean; revision: number; navigate: Navigate }) {
   const health = useRead<Health>("/operations/health", revision);
-  return <div className="detail-grid"><Panel title="Monitoring pipeline">
+  return <div className="stack"><div className="detail-grid"><Panel title="Monitoring pipeline">
     {!health.value ? <State error={health.error} retry={health.refresh} /> : <>
       <Fields entries={[["Audit collector", health.value.auditForwarding ? "Configured" : "Off"],
         ["Notification webhook", health.value.notificationForwarding ? "Configured" : "Off"],
@@ -210,7 +211,8 @@ function Pipeline({ admin, revision }: { admin: boolean; revision: number }) {
       request("/operations/restore-drills", "POST", { reference: field(f, "reference") })}>
       <Field label="Verification evidence reference" name="reference" required />
     </ActionForm>
-  </Panel>}</div>;
+  </Panel>}</div>
+  {admin && <TransportDiagnostics revision={revision} navigate={navigate} />}</div>;
 }
 
 export function IncidentWorkflow({ incident, steps, canEdit, refresh }: {
