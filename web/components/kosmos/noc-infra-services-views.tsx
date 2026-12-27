@@ -6,7 +6,8 @@ import { Button } from "@/components/ui/button";
 import { date, request, useRead, type Asset, type Page } from "./api";
 import { Fields, Panel, Pill, State } from "./shared";
 import type { ViewProps } from "./views";
-import { NocRecordsPanel, statusTone } from "./noc-records-panel";
+import { NocRecordsPanel, statusTone, type NocRecordItem } from "./noc-records-panel";
+import { NocMarkdown } from "./noc-markdown";
 
 type DbHealthResponse = {
   status: string;
@@ -64,6 +65,7 @@ export function NocServicesExtraView({ query, navigate, revision, user, title }:
   const [dnsNotice, setDnsNotice] = useState("");
   const [dnsRev, setDnsRev] = useState(0);
   const dbHealth = useRead<DbHealthResponse>(section === "database" && canOperate ? "/noc/database-health" : null, revision);
+  const externalDbs = useRead<NocRecordItem[]>(section === "database" && canOperate ? "/noc/records/external-db" : null, revision);
 
   if (section === "database") {
     return (
@@ -113,6 +115,70 @@ export function NocServicesExtraView({ query, navigate, revision, user, title }:
                 ]}
               />
             </Panel>
+            {externalDbs.value && externalDbs.value.length > 0 && (
+              <Panel title={`External database health snapshots (${externalDbs.value.length})`}>
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th scope="col">Database</th>
+                        <th scope="col">Engine</th>
+                        <th scope="col">Status</th>
+                        <th scope="col">Latency</th>
+                        <th scope="col">Connections</th>
+                        <th scope="col">Replication Lag</th>
+                        <th scope="col">Disk Used</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {externalDbs.value.map(db => {
+                        const m = db.metadata ?? {};
+                        const active = Number(m.activeConnections ?? 0);
+                        const max = Number(m.maxConnections ?? 0);
+                        const connPct = max > 0 ? Math.min(100, (active / max) * 100) : null;
+                        return (
+                          <tr key={db.id}>
+                            <td><strong>{db.title}</strong><div className="muted">{db.site || "Global"}</div></td>
+                            <td>{String(m.engine || "—")}</td>
+                            <td><Pill tone={statusTone(db.status)}>{db.status}</Pill></td>
+                            <td>{m.latencyMs != null ? `${String(m.latencyMs)} ms` : "—"}</td>
+                            <td>
+                              {max > 0 ? (
+                                <div className="noc-meter-wrap">
+                                  <span>{active}/{max}</span>
+                                  <div className="noc-meter"><span style={{ width: `${connPct}%` }} data-tone={connPct != null && connPct >= 85 ? "high" : "healthy"} /></div>
+                                </div>
+                              ) : "—"}
+                            </td>
+                            <td>{m.replicationLagSec != null ? `${String(m.replicationLagSec)} s` : "—"}</td>
+                            <td>{m.diskUsedPct != null ? `${String(m.diskUsedPct)}%` : "—"}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </Panel>
+            )}
+            <NocRecordsPanel
+              domain="external-db"
+              title="Managed external databases"
+              description="Register external PostgreSQL, MySQL, Redis, or MongoDB instances or push live collector snapshots via POST /api/v1/ingest/noc-snapshot (collector: databases)."
+              user={user}
+              revision={revision}
+              statusOptions={["Healthy", "Watch", "Degraded", "Offline"]}
+              referenceLabel="Host / Instance Key"
+              referencePlaceholder="e.g. pg-orders-01:5432"
+              extraFields={[
+                { key: "engine", label: "Engine", placeholder: "PostgreSQL / MySQL / Redis" },
+                { key: "latencyMs", label: "Latency (ms)", placeholder: "e.g. 3.2", type: "number" },
+                { key: "activeConnections", label: "Active Conns", placeholder: "e.g. 42", type: "number" },
+                { key: "maxConnections", label: "Max Conns", placeholder: "e.g. 200", type: "number" },
+                { key: "replicationLagSec", label: "Repl Lag (s)", placeholder: "e.g. 0.4", type: "number" },
+                { key: "diskUsedPct", label: "Disk Used %", placeholder: "e.g. 64", type: "number" },
+              ]}
+              emptyMessage="No external databases registered yet."
+            />
           </>
         )}
       </div>
@@ -251,14 +317,31 @@ export function NocInfrastructureView({ query, navigate, revision, user, title }
         domain="infra-item"
         categoryTag={section}
         title={`${meta.label} registry`}
-        description="Structured infrastructure inventory persisted in PostgreSQL alongside live Zabbix host metrics."
+        description="Structured infrastructure inventory persisted in PostgreSQL alongside live Zabbix host metrics and POST /api/v1/ingest/noc-snapshot (collector: infrastructure)."
         user={user}
         revision={revision}
         statusOptions={["Online", "Watch", "Degraded", "Maintenance", "Decommissioned"]}
         referenceLabel={meta.refLabel}
         referencePlaceholder={meta.refPlaceholder}
+        extraFields={section === "storage" ? [
+          { key: "poolHealth", label: "Pool Health", placeholder: "HEALTH_OK / HEALTH_WARN" },
+          { key: "usedPct", label: "Used %", placeholder: "0-100", type: "number" },
+          { key: "iops", label: "IOPS", placeholder: "e.g. 4200", type: "number" },
+        ] : section === "power" ? [
+          { key: "tempC", label: "Temp (°C)", placeholder: "e.g. 26", type: "number" },
+          { key: "powerWatts", label: "Load (W)", placeholder: "e.g. 1450", type: "number" },
+          { key: "batteryPct", label: "UPS Battery %", placeholder: "0-100", type: "number" },
+        ] : [
+          { key: "host", label: "Hypervisor / Host", placeholder: "e.g. pve-node-01" },
+          { key: "cpuCores", label: "vCPU / Cores", placeholder: "e.g. 16", type: "number" },
+          { key: "ramGb", label: "RAM (GB)", placeholder: "e.g. 64", type: "number" },
+        ]}
         emptyMessage={`No ${meta.label.toLowerCase()} records registered yet.`}
       />
+      <details>
+        <summary>Collector push example (Proxmox / Ceph / IPMI → Kosmos)</summary>
+        <NocMarkdown text={`\`\`\`bash\ncurl -X POST https://<kosmos>/api/v1/ingest/noc-snapshot \\\n  -H "X-Ingestion-Key: <64-hex-key>" -H "Content-Type: application/json" \\\n  -d '{"schemaVersion":1,"collector":"infrastructure","category":"${section}","items":[{"externalKey":"pve-node-01","title":"pve-node-01","status":"Online","metadata":{"host":"pve-cluster-01","cpuCores":32,"ramGb":128}}]}'\n\`\`\``} />
+      </details>
     </div>
   );
 }
@@ -278,6 +361,11 @@ export function NocContainersView({ query, navigate, revision, user, title }: Vi
   const canOperate = user.role !== "Viewer";
   const traces = useRead<TrafficTraceList>(section === "ingress" && canOperate ? "/traffic-trace" : null, revision);
   const assets = useRead<Page<Asset>>(section === "nodes" ? "/assets" : null, revision);
+  const containerRecords = useRead<NocRecordItem[]>(section === "workloads" || section === "volumes" ? "/noc/records/container-item" : null, revision);
+  const crashWorkloads = (containerRecords.value ?? []).filter(r =>
+    (r.metadata?.category === "workloads" || !r.metadata?.category)
+    && (r.status === "Degraded" || Number(r.metadata?.restarts ?? 0) >= 3));
+  const pvcItems = (containerRecords.value ?? []).filter(r => r.metadata?.category === "volumes" && r.metadata?.usedPct != null);
 
   return (
     <div className="stack">
@@ -340,18 +428,69 @@ export function NocContainersView({ query, navigate, revision, user, title }: Vi
         </Panel>
       )}
 
+      {section === "workloads" && crashWorkloads.length > 0 && (
+        <Panel title={`Degraded / high-restart workloads (${crashWorkloads.length})`}>
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th scope="col">Workload</th><th scope="col">Site</th><th scope="col">Status</th><th scope="col">Restarts</th><th scope="col">Replicas</th></tr></thead>
+              <tbody>
+                {crashWorkloads.map(w => (
+                  <tr key={w.id}>
+                    <td><strong>{w.title}</strong><div className="muted">{w.reference}</div></td>
+                    <td>{w.site || "Global"}</td>
+                    <td><Pill tone="high">{w.status}</Pill></td>
+                    <td><Pill tone="high">{String(w.metadata?.restarts ?? 0)}</Pill></td>
+                    <td>{String(w.metadata?.replicas ?? "—")}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Panel>
+      )}
+
+      {section === "volumes" && pvcItems.length > 0 && (
+        <Panel title="Persistent volume utilization">
+          <div className="stack">
+            {pvcItems.map(v => {
+              const u = Math.max(0, Math.min(100, Number(v.metadata?.usedPct ?? 0)));
+              return (
+                <div key={v.id} className="noc-meter-wrap">
+                  <span><strong>{v.title}</strong> ({v.reference || v.site}) — {u}%</span>
+                  <div className="noc-meter"><span style={{ width: `${u}%` }} data-tone={u >= 85 ? "high" : u >= 70 ? "medium" : "healthy"} /></div>
+                </div>
+              );
+            })}
+          </div>
+        </Panel>
+      )}
+
       <NocRecordsPanel
         domain="container-item"
         categoryTag={section}
         title={`${meta.label} inventory`}
-        description="Track real cluster objects without synthetic placeholders; connect cluster sync or register resources here."
+        description="Track real cluster objects via POST /api/v1/ingest/noc-snapshot (collector: containers) or register resources manually."
         user={user}
         revision={revision}
         statusOptions={["Healthy", "Degraded", "Pending", "Paused"]}
         referenceLabel={meta.refLabel}
         referencePlaceholder={meta.refPlaceholder}
+        extraFields={section === "workloads" ? [
+          { key: "cluster", label: "Cluster", placeholder: "k8s-prod-bkk" },
+          { key: "replicas", label: "Replicas", placeholder: "e.g. 3/3" },
+          { key: "restarts", label: "Restarts", placeholder: "e.g. 0", type: "number" },
+        ] : section === "volumes" ? [
+          { key: "storageClass", label: "StorageClass", placeholder: "ceph-block" },
+          { key: "usedPct", label: "Used %", placeholder: "0-100", type: "number" },
+        ] : [
+          { key: "cluster", label: "Cluster", placeholder: "k8s-prod-bkk" },
+        ]}
         emptyMessage={`No ${meta.label.toLowerCase()} records registered yet.`}
       />
+      <details>
+        <summary>Collector push example (Kubernetes / Docker → Kosmos)</summary>
+        <NocMarkdown text={`\`\`\`bash\ncurl -X POST https://<kosmos>/api/v1/ingest/noc-snapshot \\\n  -H "X-Ingestion-Key: <64-hex-key>" -H "Content-Type: application/json" \\\n  -d '{"schemaVersion":1,"collector":"containers","category":"${section}","items":[{"externalKey":"k8s-prod::default/api","title":"checkout-api","status":"Healthy","metadata":{"cluster":"k8s-prod","replicas":"3/3","restarts":0}}]}'\n\`\`\``} />
+      </details>
     </div>
   );
 }

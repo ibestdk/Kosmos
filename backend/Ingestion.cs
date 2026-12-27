@@ -29,6 +29,7 @@ public static class Ingestion
 
     public static void Map(WebApplication app)
     {
+        app.MapPost("/api/v1/ingest/noc-snapshot", NocPlatform.IngestSnapshot).RequireRateLimiting("ingress");
         app.MapPost("/api/v1/ingest/{route}", Accept).RequireRateLimiting("ingress");
     }
 

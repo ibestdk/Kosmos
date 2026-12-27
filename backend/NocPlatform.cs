@@ -27,6 +27,8 @@ internal static class NocPlatform
         "approval",
         "scheduled-report",
         "dns-probe",
+        "net-interface",
+        "external-db",
     };
 
     private static readonly HashSet<string> OperateReadDomains = new(StringComparer.Ordinal)
@@ -67,6 +69,7 @@ internal static class NocPlatform
         noc.MapGet("/nav-counts", GetNavCounts);
         noc.MapGet("/maintenance/active", GetActiveMaintenance);
         noc.MapPost("/dns/{id:guid}/check", CheckDnsProbe).RequireAuthorization("Operate");
+        noc.MapGet("/collectors/summary", GetCollectorSummary);
     }
 
     private static bool CanOperate(HttpContext c) => c.User.IsInRole("Admin") || c.User.IsInRole("Operator");
@@ -787,5 +790,165 @@ internal static class NocPlatform
             error = existingMeta["lastError"],
             checkedAt = now,
         });
+    }
+
+    public sealed record CollectorSnapshotItem(
+        string ExternalKey,
+        string Title,
+        string? Status,
+        string? Reference,
+        string? Summary,
+        JsonElement? Metadata);
+
+    public sealed record CollectorSnapshotInput(
+        int SchemaVersion,
+        string Collector,
+        string? Category,
+        DateTimeOffset? ObservedAt,
+        CollectorSnapshotItem[] Items);
+
+    private static string? CollectorToDomain(string collector) => collector.Trim().ToLowerInvariant() switch
+    {
+        "interfaces" => "net-interface",
+        "infrastructure" => "infra-item",
+        "containers" => "container-item",
+        "databases" => "external-db",
+        _ => null,
+    };
+
+    internal static async Task<IResult> IngestSnapshot(
+        CollectorSnapshotInput input,
+        HttpContext c,
+        Store db,
+        IngressQuota quota,
+        CancellationToken ct)
+    {
+        var key = c.Request.Headers["X-Ingestion-Key"].ToString();
+        if (key.Length != 64 || key.Any(x => !char.IsAsciiHexDigit(x))) return Results.Unauthorized();
+        var integration = await db.Integrations.AsNoTracking().SingleOrDefaultAsync(x => x.KeyHash == Ingestion.Hash(key), ct);
+        if (integration is null) return Results.Unauthorized();
+        if (!quota.Allow(integration.Id)) return Results.StatusCode(429);
+
+        var domain = input is null ? null : CollectorToDomain(input.Collector ?? "");
+        if (input is null || input.SchemaVersion != 1 || domain is null || input.Items is null || input.Items.Length is 0 or > 100)
+            return Results.BadRequest(new { error = "Invalid noc-snapshot payload (schemaVersion=1, collector in interfaces|infrastructure|containers|databases, 1..100 items)." });
+
+        var now = DateTimeOffset.UtcNow;
+        var observedAt = (input.ObservedAt ?? now).ToUniversalTime();
+        if (observedAt > now.AddMinutes(5))
+            return Results.BadRequest(new { error = "observedAt cannot be more than 5 minutes in the future." });
+
+        var collectorName = input.Collector.Trim().ToLowerInvariant();
+
+        var category = string.IsNullOrWhiteSpace(input.Category) ? null : input.Category.Trim().ToLowerInvariant();
+        var site = integration.Site;
+        var existingRows = await db.NocRecords
+            .Where(x => x.Domain == domain && x.Site == site)
+            .ToListAsync(ct);
+
+        var byRef = new Dictionary<string, NocRecord>(StringComparer.OrdinalIgnoreCase);
+        foreach (var r in existingRows)
+        {
+            if (!string.IsNullOrWhiteSpace(r.Reference) && !byRef.ContainsKey(r.Reference))
+                byRef[r.Reference] = r;
+        }
+
+        var upserted = 0;
+        var rejected = 0;
+        foreach (var item in input.Items)
+        {
+            var extKey = item.ExternalKey?.Trim();
+            var title = item.Title?.Trim();
+            if (string.IsNullOrEmpty(extKey) || extKey.Length > 200 || string.IsNullOrEmpty(title) || title.Length > 200)
+            {
+                rejected++;
+                continue;
+            }
+
+            var metaDict = new Dictionary<string, object?>(StringComparer.Ordinal);
+            if (item.Metadata.HasValue && item.Metadata.Value.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var prop in item.Metadata.Value.EnumerateObject())
+                    metaDict[prop.Name] = prop.Value;
+            }
+            if (category is not null && !metaDict.ContainsKey("category")) metaDict["category"] = category;
+            metaDict["collector"] = collectorName;
+            metaDict["externalKey"] = extKey;
+            metaDict["sourceInstance"] = integration.Instance;
+            metaDict["observedAt"] = observedAt.ToString("O");
+            var cleanMeta = SafeData.Redact(JsonSerializer.SerializeToElement(metaDict))?.GetRawText();
+            if (cleanMeta is { Length: > 4000 })
+            {
+                rejected++;
+                continue;
+            }
+
+            var status = string.IsNullOrWhiteSpace(item.Status) ? "Healthy" : item.Status.Trim();
+            if (status.Length > 48) status = status[..48];
+            var summary = string.IsNullOrWhiteSpace(item.Summary) ? null : SafeData.Text(item.Summary.Trim());
+            if (summary is { Length: > 2000 }) summary = summary[..2000];
+
+            if (byRef.TryGetValue(extKey, out var existing))
+            {
+                existing.Title = SafeData.Text(title) ?? title;
+                existing.Status = status;
+                existing.Summary = summary;
+                existing.MetadataJson = cleanMeta;
+                existing.UpdatedAt = now;
+            }
+            else
+            {
+                var created = new NocRecord
+                {
+                    Id = Guid.NewGuid(),
+                    Domain = domain,
+                    Site = site,
+                    Title = SafeData.Text(title) ?? title,
+                    Status = status,
+                    Owner = integration.Name,
+                    Reference = extKey,
+                    Summary = summary,
+                    MetadataJson = cleanMeta,
+                    CreatedBy = $"collector:{integration.Instance}",
+                    CreatedAt = now,
+                    UpdatedAt = now,
+                };
+                db.NocRecords.Add(created);
+                byRef[extKey] = created;
+            }
+            upserted++;
+        }
+
+        await db.Integrations.Where(x => x.Id == integration.Id && x.KeyHash == integration.KeyHash)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.LastReceived, x => x.LastReceived > now ? x.LastReceived : now), ct);
+        await db.SaveChangesAsync(ct);
+
+        return Results.Ok(new { domain, site, observedAt, upserted, rejected });
+    }
+
+    private static async Task<IResult> GetCollectorSummary(Store db, CancellationToken ct)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var staleCutoff = now.AddMinutes(-30);
+        var domains = new[] { "net-interface", "infra-item", "container-item", "external-db" };
+        var rows = await db.NocRecords.AsNoTracking()
+            .Where(x => domains.Contains(x.Domain))
+            .Select(x => new { x.Domain, x.Status, x.UpdatedAt })
+            .ToListAsync(ct);
+
+        var summary = domains.Select(d =>
+        {
+            var group = rows.Where(r => r.Domain == d).ToList();
+            return new
+            {
+                domain = d,
+                total = group.Count,
+                fresh = group.Count(r => r.UpdatedAt >= staleCutoff),
+                degraded = group.Count(r => r.Status is "Degraded" or "Down" or "Critical" or "Failed" or "Offline"),
+                lastUpdatedAt = group.Count > 0 ? group.Max(r => r.UpdatedAt) : (DateTimeOffset?)null,
+            };
+        }).ToArray();
+
+        return Results.Ok(new { checkedAt = now, collectors = summary });
     }
 }

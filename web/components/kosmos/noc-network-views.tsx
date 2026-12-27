@@ -7,7 +7,8 @@ import { date, searchString, useRead, type Activity, type Asset, type Page } fro
 import { Fields, Panel, Pill, State } from "./shared";
 import type { ViewProps } from "./views";
 import { formatLatencyMs, formatPacketLossPct } from "./latency-loss-model";
-import { NocRecordsPanel } from "./noc-records-panel";
+import { NocRecordsPanel, statusTone, type NocRecordItem } from "./noc-records-panel";
+import { NocMarkdown } from "./noc-markdown";
 
 type TopologyResponse = {
   site: string | null;
@@ -236,6 +237,7 @@ export function NocNetworkSectionView(props: ViewProps) {
     section === "interfaces" && canOperate ? "/overview/source-widgets/firewall-ports" : null,
     revision,
   );
+  const netInterfaces = useRead<NocRecordItem[]>(section === "interfaces" ? "/noc/records/net-interface" : null, revision);
   const probes = useRead<UptimeProbe[]>(section === "wan" && canOperate ? "/uptime-probes" : null, revision);
   const vpnStatus = useRead<OpenVpnStatus>(section === "vpn" && isAdmin ? "/integrations/openvpn-status" : null, revision);
   const vpnAudit = useRead<Page<Activity>>(section === "vpn" && isAdmin ? "/auth-audit?outcome=Success" : null, revision);
@@ -409,6 +411,54 @@ export function NocNetworkSectionView(props: ViewProps) {
             </Panel>
           )}
         </div>
+        <Panel title={`SNMP & collector per-interface telemetry (${netInterfaces.value?.length ?? 0})`}>
+          {!netInterfaces.value ? (
+            <State error={netInterfaces.error} retry={netInterfaces.refresh}>Loading interface snapshots…</State>
+          ) : !netInterfaces.value.length ? (
+            <div className="stack">
+              <State>No per-interface SNMP snapshots ingested yet. Push live switch/router port snapshots via POST /api/v1/ingest/noc-snapshot.</State>
+              <details>
+                <summary>Collector push example (SNMP / router interfaces)</summary>
+                <NocMarkdown text={'```bash\ncurl -X POST https://<kosmos>/api/v1/ingest/noc-snapshot \\\n  -H "X-Ingestion-Key: <64-hex-key>" -H "Content-Type: application/json" \\\n  -d \'{"schemaVersion":1,"collector":"interfaces","items":[{"externalKey":"core-sw-01::eth0","title":"core-sw-01 eth0","status":"Online","metadata":{"device":"core-sw-01","ifName":"eth0","speedMbps":10000,"inMbps":420.5,"outMbps":310.2,"errors":0,"vlan":"100"}}]}\'\n```'} />
+              </details>
+            </div>
+          ) : (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Device / Interface</th>
+                    <th scope="col">Site</th>
+                    <th scope="col">Oper Status</th>
+                    <th scope="col">Speed</th>
+                    <th scope="col">In / Out</th>
+                    <th scope="col">Errors</th>
+                    <th scope="col">VLAN</th>
+                    <th scope="col">Observed</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {netInterfaces.value.map(item => {
+                    const m = item.metadata ?? {};
+                    const errs = Number(m.errors ?? 0);
+                    return (
+                      <tr key={item.id}>
+                        <td><strong>{item.title}</strong><div className="muted">{item.reference}</div></td>
+                        <td>{item.site || "Global"}</td>
+                        <td><Pill tone={statusTone(item.status)}>{item.status}</Pill></td>
+                        <td>{m.speedMbps != null ? `${String(m.speedMbps)} Mbps` : "—"}</td>
+                        <td>{m.inMbps != null || m.outMbps != null ? `${String(m.inMbps ?? 0)} / ${String(m.outMbps ?? 0)} Mb/s` : "—"}</td>
+                        <td>{errs > 0 ? <Pill tone="high">{errs}</Pill> : "0"}</td>
+                        <td>{m.vlan != null ? String(m.vlan) : "—"}</td>
+                        <td>{date(item.updatedAt)}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Panel>
       </div>
     );
   }
