@@ -51,7 +51,7 @@ test("Admin can open the SOC workspace, scoped Wazuh alerts and existing review/
   await page.goBack();
   await expect(page.getByRole("heading", { name: "SOC Dashboard" })).toBeVisible();
   await workflows.getByRole("button", { name: "Post-Incident Review" }).click();
-  await expect(page.getByRole("heading", { name: "Post-Incident Review" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Post-Incident Review", exact: true })).toBeVisible();
   await expect.poll(() => requests.findLast(url => url.pathname === "/api/v1/incidents")?.searchParams.get("status")).toBe("Closed");
   await page.getByRole("button", { name: "SOC", exact: true }).click();
   await workflows.getByRole("button", { name: "Incident Reports" }).click();
