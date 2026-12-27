@@ -8,6 +8,8 @@ import { IncidentServices, IncidentWorkflow, type AffectedService } from "./oper
 import { IncidentEvidence } from "./investigation";
 import { AssetMetricsPanel } from "./asset-metrics";
 import { IncidentSummaryPanel } from "./incident-summary-panel";
+import { NocMarkdown } from "./noc-markdown";
+import type { NocRecordItem } from "./noc-records-panel";
 
 export type ViewProps = { query: Query; navigate: Navigate; revision: number; user: User; title?: string };
 type AlertResponse = { alert: Alert; asset?: Asset; activity: Activity[]; incidents: Incident[];
@@ -58,6 +60,11 @@ export function AlertList({ query, navigate, user, revision, source, title }: Vi
     <Panel title={source ? "Security alerts" : "Alert queue"} action={canEdit && ids.length > 0 ? <span>{ids.length} selected</span> : undefined}>
       {canEdit && ids.length > 0 && <div className="actions">
         <ActionForm submit="Acknowledge selected" onSubmit={() => request("/alerts/edit", "POST", { ids, status: "Acknowledged" })} onSaved={refresh} />
+        {query.team === "Suppressed" ? (
+          <ActionForm submit="Unsuppress selected" onSubmit={() => request("/alerts/edit", "POST", { ids, status: "New" })} onSaved={refresh} />
+        ) : (
+          <ActionForm submit="Suppress selected" onSubmit={() => request("/alerts/edit", "POST", { ids, status: "Suppressed" })} onSaved={refresh} />
+        )}
         <Button size="sm" variant="outline" onClick={() => setAction(action === "assign" ? null : "assign")}>Assign owner</Button>
         <Button size="sm" variant="outline" onClick={() => setAction(action === "incident" ? null : "incident")}>Create incident</Button>
       </div>}
@@ -192,21 +199,52 @@ export function Incidents({ query, navigate, revision, title, destination = "inc
 }) {
   const { value, error, refresh } = useRead<Page<Incident>>(
     "/incidents?" + searchString(fixedStatus ? { ...query, status: fixedStatus } : query), revision);
-  const report = title === "Incident Reports";
+  const report = title === "Incident Reports" || query.mode === "reports";
   const review = title === "Post-Incident Review";
-  const analysis = title === "Root Cause Analysis";
+  const analysis = title === "Root Cause Analysis" || query.mode === "rca";
+  const timeline = title === "Incident Timeline" || query.mode === "timeline";
   const summaryMode = report ? "report" : review ? "review" : analysis ? "analysis" : null;
   const description = analysis ? "Open an incident to inspect linked evidence, affected services and AI analysis." :
     review ? "Review closed incidents and their recorded resolutions." :
     report ? "Review incident counts and time to resolution for the current selection." :
-    title === "Incident Timeline" ? "Select an incident to view its activity and evidence." :
+    timeline ? "Chronological timeline of opened, acknowledged, and closed incidents across sites." :
     query.minPriority === "3" ? "High and critical incidents" : "Track investigation, ownership, and resolution";
+  const timelineEvents = timeline && value ? value.items
+    .flatMap(inc => [
+      { key: inc.id + ":open", at: inc.openedAt, label: "Opened", incident: inc },
+      ...(inc.acknowledgedAt ? [{ key: inc.id + ":ack", at: inc.acknowledgedAt, label: "Acknowledged", incident: inc }] : []),
+      ...(inc.closedAt ? [{ key: inc.id + ":close", at: inc.closedAt, label: "Closed", incident: inc }] : []),
+    ])
+    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+    .slice(0, 40) : [];
   return <><Heading title={title || "Incidents"} description={description}>
       <Button variant="outline" onClick={() => navigate("operations", { tab: "Triage" })}>Open triage</Button>
     </Heading>
     <Filters query={query} onApply={q => navigate(destination, q)}><Field label="Search" name="q" value={query.q} />
       {!fixedStatus && <Choice label="Status" name="status" options={incidentStates} value={query.status} optional="All statuses" />}</Filters>
     {summaryMode && value && <IncidentSummaryPanel items={value.items} total={value.total} mode={summaryMode} />}
+    {timeline && value && (
+      <Panel title="Cross-incident chronological timeline">
+        {!timelineEvents.length ? <State>No incident timeline events recorded yet.</State> : (
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th scope="col">Time</th><th scope="col">Milestone</th><th scope="col">Incident</th><th scope="col">Priority</th><th scope="col">Owner</th></tr></thead>
+              <tbody>
+                {timelineEvents.map(ev => (
+                  <tr key={ev.key}>
+                    <td>{date(ev.at)}</td>
+                    <td><Pill tone={ev.label === "Closed" ? "healthy" : ev.label === "Opened" ? "high" : "medium"}>{ev.label}</Pill></td>
+                    <td><button className="link-button" onClick={() => navigate("incident", { id: ev.incident.id })}>{ev.incident.title}</button></td>
+                    <td><Pill>{levels[ev.incident.priority]}</Pill></td>
+                    <td>{ev.incident.owner || "Unassigned"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Panel>
+    )}
     <Panel title={review ? "Incident reviews" : analysis ? "Incidents to investigate" : "Incident queue"}>
       {!value ? <State error={error} retry={refresh} /> : !value.items.length ? <State>No incidents match this view. Select alerts to create an incident.</State> :
         <div className="table-wrap"><table><thead><tr><th>Incident</th><th>Priority</th><th>Status</th><th>Owner</th><th>Opened</th><th>Closed</th>{review && <th>Resolution</th>}</tr></thead>
@@ -277,7 +315,32 @@ export function IncidentDetail({ query, navigate, revision, user }: ViewProps) {
         </ActionForm>
       </Panel>}
       <Panel title="Activity"><Timeline items={activity} /></Panel>
+      <RelatedKnowledgePanel revision={revision} keywords={[incident.title, ...assets.map(a => a.name)]} navigate={navigate} />
     </div></div></>;
+}
+
+function RelatedKnowledgePanel({ revision, keywords, navigate }: { revision: number; keywords: string[]; navigate: Navigate }) {
+  const articles = useRead<NocRecordItem[]>("/noc/records/knowledge", revision);
+  const terms = keywords.join(" ").toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length >= 4);
+  const matched = (articles.value ?? []).filter(a => {
+    if (a.status === "Archived") return false;
+    if (!terms.length) return true;
+    const hay = `${a.title} ${a.reference || ""} ${a.summary || ""}`.toLowerCase();
+    return terms.some(t => hay.includes(t));
+  }).slice(0, 5);
+  if (!matched.length) return null;
+  return (
+    <Panel title="Related SOPs & Known Issues" action={<Button type="button" size="xs" variant="ghost" onClick={() => navigate("noc-knowledge", { section: "sop" })}>All KB</Button>}>
+      <div className="stack">
+        {matched.map(article => (
+          <details key={article.id}>
+            <summary><strong>{article.title}</strong> {article.reference && <span className="muted">· {article.reference}</span>}</summary>
+            {article.summary && <NocMarkdown text={article.summary} />}
+          </details>
+        ))}
+      </div>
+    </Panel>
+  );
 }
 
 type ParsedAnalysis = {

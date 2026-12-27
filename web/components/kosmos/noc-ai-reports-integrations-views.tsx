@@ -1,8 +1,9 @@
 "use client";
 
-import { Download, RefreshCw } from "lucide-react";
+import { useState } from "react";
+import { Download, Play, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { date, levels, useRead, type Integration } from "./api";
+import { date, levels, request, useRead, type Integration } from "./api";
 import { Fields, Panel, Pill, State } from "./shared";
 import type { ViewProps } from "./views";
 import { downloadCsv, NocRecordsPanel, statusTone } from "./noc-records-panel";
@@ -121,7 +122,7 @@ export function NocAiAssistantView({ query, navigate, revision, user, title }: V
         </div>
       )}
 
-      {(section === "alerts" || section === "anomaly") && (
+      {(section === "overview" || section === "alerts" || section === "anomaly") && (
         <Panel title="Active alert patterns & recurring anomalies">
           {!insights.value ? (
             <State error={insights.error} retry={insights.refresh}>Loading alert patterns…</State>
@@ -149,7 +150,7 @@ export function NocAiAssistantView({ query, navigate, revision, user, title }: V
         </Panel>
       )}
 
-      {(section === "summary" || section === "rca") && (
+      {(section === "overview" || section === "summary" || section === "rca") && (
         <Panel title={section === "rca" ? "Incident root cause suggestions" : "Incident AI summaries"}>
           {!insights.value ? (
             <State error={insights.error} retry={insights.refresh}>Loading incident analyses…</State>
@@ -213,14 +214,171 @@ export function NocAiAssistantView({ query, navigate, revision, user, title }: V
 
 export function NocReportsView({ query, navigate, revision, user, title }: ViewProps) {
   const section = query.section || "performance";
-  const services = useRead<ServiceSummaryRow[]>(section === "performance" ? "/operations/services" : null, revision);
+  const [runningReportId, setRunningReportId] = useState<string | null>(null);
+  const [reportDigest, setReportDigest] = useState<{ generatedAt: string; reportTitle: string; site: string; summary: string; metrics: { totalAssets: number; problemAssets: number; services: number; activeAlerts: number; openIncidents: number } } | null>(null);
+  const [reportError, setReportError] = useState("");
+  const services = useRead<ServiceSummaryRow[]>(section === "performance" || section === "slo" ? "/operations/services" : null, revision);
   const capacity = useRead<CapacityResponse>(section === "performance" || section === "capacity" ? "/noc/capacity?hours=168" : null, revision);
+
+  if (section === "slo") {
+    const rows = services.value ?? [];
+    const atRiskCount = rows.filter(r => r.service.atRisk || r.service.targetMissed).length;
+    const healthySloCount = rows.filter(r => !r.service.atRisk && !r.service.targetMissed && r.service.availability != null).length;
+
+    return (
+      <div className="stack">
+        <div className="page-heading">
+          <div>
+            <h1>{title || "SLA / SLO"}</h1>
+            <p>Live 30-day service availability compliance, error budget burn rate, and target-risk monitoring.</p>
+          </div>
+          <div className="actions">
+            {rows.length > 0 && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  downloadCsv(
+                    "kosmos-sla-slo.csv",
+                    ["Service", "Site", "Status", "Availability30d", "Target", "ErrorBudgetRemainingPct", "BurnRate1h", "AtRisk"],
+                    rows.map(({ service: s }) => {
+                      const budget = s.availability == null ? null : Math.max(0, Math.min(100, ((s.availability - s.target) / Math.max(0.001, 100 - s.target) + 1) * 100));
+                      return [s.name, s.site, s.status, s.availability, s.target, budget == null ? "" : budget.toFixed(1), s.burnHour, s.atRisk || s.targetMissed ? "Yes" : "No"];
+                    }),
+                  )
+                }
+              >
+                <Download size={14} aria-hidden="true" />
+                Export CSV
+              </Button>
+            )}
+            <Button type="button" size="sm" variant="outline" onClick={() => navigate("operations", { tab: "Service health" })}>
+              Service Health
+            </Button>
+          </div>
+        </div>
+        <div className="health-grid" aria-label="SLO summary">
+          <div><span>Tracked services</span><strong>{rows.length}</strong></div>
+          <div><span>Meeting SLO</span><strong>{healthySloCount}</strong></div>
+          <div><span>At risk / breached</span><strong>{atRiskCount}</strong></div>
+        </div>
+        <Panel title="Service SLO & error budget ledger">
+          {!services.value ? <State error={services.error} retry={services.refresh}>Loading SLO data…</State> : !rows.length ? (
+            <State>No monitored services configured yet.</State>
+          ) : (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Service</th>
+                    <th scope="col">Site</th>
+                    <th scope="col">30d Availability</th>
+                    <th scope="col">SLO Target</th>
+                    <th scope="col">Error Budget Left</th>
+                    <th scope="col">1h Burn</th>
+                    <th scope="col">Posture</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map(({ service: s }) => {
+                    const allowedError = Math.max(0.001, 100 - s.target);
+                    const usedError = s.availability == null ? null : Math.max(0, 100 - s.availability);
+                    const budgetLeftPct = usedError == null ? null : Math.max(0, Math.min(100, (1 - usedError / allowedError) * 100));
+                    const posture = s.targetMissed ? "Breached" : s.atRisk ? "At Risk" : s.availability == null ? "Unknown" : "Healthy";
+                    return (
+                      <tr key={s.id}>
+                        <td><button type="button" className="link-button" onClick={() => navigate("operations", { tab: "Service health", service: s.id })}>{s.name}</button></td>
+                        <td>{s.site}</td>
+                        <td>{s.availability == null ? "Unknown" : `${s.availability.toFixed(3)}%`}</td>
+                        <td>{s.target}%</td>
+                        <td>{budgetLeftPct == null ? "—" : `${budgetLeftPct.toFixed(1)}%`}</td>
+                        <td>{s.burnHour == null ? "—" : `${s.burnHour.toFixed(1)}×`}</td>
+                        <td><Pill tone={posture === "Breached" ? "high" : posture === "At Risk" ? "medium" : posture === "Healthy" ? "healthy" : undefined}>{posture}</Pill></td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Panel>
+      </div>
+    );
+  }
 
   if (section === "scheduled") {
     return (
       <div className="stack">
-        <div className="page-heading"><div><h1>{title || "Scheduled Reports"}</h1><p>Define recurring SLA, capacity, and executive NOC report distributions.</p></div></div>
-        <NocRecordsPanel domain="scheduled-report" title="Scheduled report definitions" description="Configure report cadence, recipients, and format metadata in PostgreSQL." user={user} revision={revision} statusOptions={["Active", "Paused", "Draft"]} referenceLabel="Cadence / Format" referencePlaceholder="e.g. Monthly 1st 00:00 UTC · CSV" emptyMessage="No scheduled reports configured yet." />
+        <div className="page-heading"><div><h1>{title || "Scheduled Reports"}</h1><p>Define recurring SLA, capacity, and executive NOC reports and generate live digests on demand.</p></div></div>
+        {reportError && <p className="error" role="alert">{reportError}</p>}
+        {reportDigest && (
+          <Panel
+            title={`Generated digest · ${reportDigest.reportTitle}`}
+            action={
+              <div className="actions">
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  onClick={() =>
+                    downloadCsv(
+                      "kosmos-scheduled-digest.csv",
+                      ["Report", "Site", "GeneratedAt", "Assets", "ProblemAssets", "Services", "ActiveAlerts", "OpenIncidents"],
+                      [[reportDigest.reportTitle, reportDigest.site, reportDigest.generatedAt, reportDigest.metrics.totalAssets, reportDigest.metrics.problemAssets, reportDigest.metrics.services, reportDigest.metrics.activeAlerts, reportDigest.metrics.openIncidents]],
+                    )
+                  }
+                >
+                  <Download size={12} aria-hidden="true" /> Export CSV
+                </Button>
+                <Button type="button" size="xs" variant="ghost" onClick={() => setReportDigest(null)}>Close</Button>
+              </div>
+            }
+          >
+            <p>{reportDigest.summary}</p>
+            <div className="health-grid">
+              <div><span>Assets (Problem)</span><strong>{reportDigest.metrics.totalAssets} ({reportDigest.metrics.problemAssets})</strong></div>
+              <div><span>Monitored services</span><strong>{reportDigest.metrics.services}</strong></div>
+              <div><span>Active alerts</span><strong>{reportDigest.metrics.activeAlerts}</strong></div>
+              <div><span>Open incidents</span><strong>{reportDigest.metrics.openIncidents}</strong></div>
+            </div>
+          </Panel>
+        )}
+        <NocRecordsPanel
+          domain="scheduled-report"
+          title="Scheduled report definitions"
+          description="Configure report cadence and recipients in PostgreSQL, or click Run now to generate a live digest."
+          user={user}
+          revision={revision}
+          statusOptions={["Active", "Paused", "Draft"]}
+          referenceLabel="Cadence / Format"
+          referencePlaceholder="e.g. Monthly 1st 00:00 UTC · CSV"
+          extraFields={[{ key: "recipients", label: "Recipients", placeholder: "noc-team@example.org" }]}
+          extraAction={user.role !== "Viewer" ? (item => (
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              disabled={runningReportId === item.id}
+              onClick={async () => {
+                setRunningReportId(item.id);
+                setReportError("");
+                try {
+                  const res = await request<NonNullable<typeof reportDigest>>(`/noc/reports/scheduled/${item.id}/run`, "POST");
+                  setReportDigest(res);
+                } catch (e) {
+                  setReportError(e instanceof Error ? e.message : "Could not generate report.");
+                } finally {
+                  setRunningReportId(null);
+                }
+              }}
+            >
+              <Play size={11} aria-hidden="true" />
+              {runningReportId === item.id ? "Generating…" : "Run now"}
+            </Button>
+          )) : undefined}
+          emptyMessage="No scheduled reports configured yet."
+        />
       </div>
     );
   }
@@ -315,27 +473,119 @@ export function NocReportsView({ query, navigate, revision, user, title }: ViewP
 export function NocIntegrationsExtraView({ query, navigate, revision, user, title }: ViewProps) {
   const section = query.section || "api";
   const isAdmin = user.role === "Admin";
+  const [testingHookId, setTestingHookId] = useState<string | null>(null);
+  const [hookNotice, setHookNotice] = useState("");
   const integrations = useRead<Integration[]>(isAdmin && section === "api" ? "/integrations" : null, revision);
   const channels = useRead<NotificationChannel[]>(isAdmin && section === "webhooks" ? "/notifications" : null, revision);
   const health = useRead<PipelineHealth>(isAdmin && section === "webhooks" ? "/operations/health" : null, revision);
 
   if (!isAdmin) return <State error="Admin access required." />;
 
+  if (section === "rbac") {
+    const matrix: [string, string, string, string][] = [
+      ["Dashboards, Topology, Capacity & SLA/SLO", "Read + Customize", "Read + Customize", "Read-only"],
+      ["Alerts & Incidents (Ack, Assign, Create, Suppress)", "Full", "Full", "Read-only"],
+      ["Network & Firewall Logs / Traffic Trace / IP Investigation", "Full", "Full", "Blocked (403)"],
+      ["NOC Operational Records (Create & Edit)", "Full", "Create & Edit", "Read-only (non-sensitive)"],
+      ["NOC Record Deletion (except own Saved Queries)", "Allowed", "Blocked (403)", "Blocked (403)"],
+      ["Approval Requests (Approve / Reject)", "Allowed", "Submit Pending only", "Blocked (403)"],
+      ["Active DNS Probes, Workflows & Scheduled Reports", "Run + Manage", "Run + Manage", "Blocked (403)"],
+      ["Restore Drills, Integrations, Webhooks & System Settings", "Full Admin", "Read Restore History", "Blocked (403)"],
+    ];
+    return (
+      <div className="stack">
+        <div className="page-heading">
+          <div>
+            <h1>{title || "Roles & Permissions"}</h1>
+            <p>Enforced API-boundary role matrix across Admin, Operator, and Viewer accounts.</p>
+          </div>
+          <div className="actions">
+            <Button type="button" size="sm" variant="outline" onClick={() => navigate("settings", { tab: "users" })}>
+              Manage Users &amp; Teams
+            </Button>
+          </div>
+        </div>
+        <Panel title="KOSMOS RBAC permission matrix">
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Capability / API Boundary</th>
+                  <th scope="col">Admin</th>
+                  <th scope="col">Operator</th>
+                  <th scope="col">Viewer</th>
+                </tr>
+              </thead>
+              <tbody>
+                {matrix.map(([cap, adm, op, vw]) => (
+                  <tr key={cap}>
+                    <td><strong>{cap}</strong></td>
+                    <td><Pill tone="healthy">{adm}</Pill></td>
+                    <td><Pill tone={op.includes("Blocked") ? "high" : "medium"}>{op}</Pill></td>
+                    <td><Pill tone={vw.includes("Blocked") ? "high" : undefined}>{vw}</Pill></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Panel>
+      </div>
+    );
+  }
+
   if (section === "webhooks") {
     return (
       <div className="stack">
         <div className="page-heading">
-          <div><h1>{title || "Webhooks"}</h1><p>Outbound notification webhooks, audit forwarding posture, and delivery channels.</p></div>
+          <div><h1>{title || "Webhooks"}</h1><p>Signed HMAC-SHA256 outbound webhooks (SSRF-guarded), notification channels, and audit forwarding posture.</p></div>
           <div className="actions">
             <Button type="button" size="sm" variant="outline" onClick={() => navigate("settings", { tab: "notifications" })}>Configure Notification Channels</Button>
           </div>
         </div>
+        {hookNotice && <p className="muted" role="status">{hookNotice}</p>}
+        <NocRecordsPanel
+          domain="webhook-endpoint"
+          title="Signed outbound webhook endpoints"
+          description="Register external HTTPS endpoints for HMAC-SHA256 signed event delivery (loopback/private/link-local targets are blocked by server SSRF guard)."
+          user={user}
+          revision={revision}
+          statusOptions={["Active", "Paused", "Testing"]}
+          referenceLabel="Target URL"
+          referencePlaceholder="https://hooks.example.org/kosmos"
+          extraFields={[
+            { key: "url", label: "Webhook URL", placeholder: "https://hooks.example.org/kosmos" },
+            { key: "events", label: "Subscribed Events", placeholder: "incident.created, alert.critical" },
+          ]}
+          extraAction={item => (
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              disabled={testingHookId === item.id}
+              onClick={async () => {
+                setTestingHookId(item.id);
+                setHookNotice("");
+                try {
+                  const res = await request<{ outcome: string; detail: string; signaturePrefix: string }>(`/noc/webhooks/${item.id}/test`, "POST");
+                  setHookNotice(`${item.title}: ${res.outcome} · ${res.detail} (${res.signaturePrefix})`);
+                } catch (e) {
+                  setHookNotice(e instanceof Error ? e.message : "Webhook test failed.");
+                } finally {
+                  setTestingHookId(null);
+                }
+              }}
+            >
+              {testingHookId === item.id ? "Testing…" : "Test delivery"}
+            </Button>
+          )}
+          emptyMessage="No custom outbound webhook endpoints registered yet."
+        />
         {health.value && (
           <Panel title="Outbound forwarding posture">
             <Fields entries={[["Notification webhook forwarding", health.value.notificationForwarding ? "Configured" : "Off"], ["Audit HTTPS forwarding", health.value.auditForwarding ? "Configured" : "Off"]]} />
           </Panel>
         )}
-        <Panel title="Configured webhook & notification channels">
+        <Panel title="Configured notification channels">
           {!channels.value ? <State error={channels.error} retry={channels.refresh}>Loading channels…</State> : !channels.value.length ? (
             <State>No outbound notification channels configured yet.</State>
           ) : (

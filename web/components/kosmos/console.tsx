@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useTransition, type CSSProperties, type FormEvent } from "react";
-import { Activity, Bell, ChevronDown, Clock3, Globe2, LayoutDashboard, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, RadioTower, Pause, Play, Plug, Search, ShieldCheck,
+import { Activity, Bell, ChevronDown, Clock3, Globe2, LayoutDashboard, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, RadioTower, Pause, Play, Plug, RefreshCw, Search, ShieldCheck,
   Server, Settings, Shield, Sun, TriangleAlert, X } from "lucide-react";
 import { HubConnectionBuilder, LogLevel } from "@microsoft/signalr";
 import { Button } from "@/components/ui/button";
@@ -37,6 +37,7 @@ import {
 import { NocAiAssistantView, NocIntegrationsExtraView, NocReportsView } from "./noc-ai-reports-integrations-views";
 import { canOpenNoc, nocDetail, nocDevices, nocHome, nocPages, nocTarget, type NocPage } from "./noc-routes";
 import { NocSidebar } from "./noc-sidebar";
+import { NocCommandPalette } from "./noc-command-palette";
 import { LoginCosmos } from "./login-cosmos";
 
 const links = [
@@ -88,6 +89,8 @@ export function Console() {
   const [light, setLight] = useState(false);
   const [demo, setDemo] = useState(false);
   const [scope, setScope] = useState("24");
+  const [refreshSec, setRefreshSec] = useState("30");
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const [mobileMenu, setMobileMenu] = useState(false);
   const [pending, transition] = useTransition();
   const main = useRef<HTMLElement>(null);
@@ -147,9 +150,28 @@ export function Console() {
       void loadUser();
       setLight(localStorage.getItem("kosmos.theme") === "light");
       setScope(localStorage.getItem("kosmos.hours") || "24");
+      setRefreshSec(localStorage.getItem("kosmos.refreshSec") || "30");
     });
     return () => window.removeEventListener("popstate", update);
   }, [loadUser]);
+
+  useEffect(() => {
+    const onShortcut = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setPaletteOpen(open => !open);
+      }
+    };
+    window.addEventListener("keydown", onShortcut);
+    return () => window.removeEventListener("keydown", onShortcut);
+  }, []);
+
+  useEffect(() => {
+    const sec = Number(refreshSec);
+    if (!username || !Number.isFinite(sec) || sec <= 0 || sec === 30) return;
+    const timer = window.setInterval(() => bump(x => x + 1), sec * 1000);
+    return () => window.clearInterval(timer);
+  }, [username, refreshSec]);
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", !light);
@@ -302,7 +324,7 @@ export function Console() {
           aria-expanded={!sidebar.collapsed} aria-label={sidebar.collapsed ? "Expand sidebar" : "Collapse sidebar"}
           onClick={sidebar.toggle}>{sidebar.collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}</Button>
       </div>
-      {noc ? <NocSidebar active={noc} role={user.role} openPage={page => changeRoute(page.path)} exit={() => changeRoute("/")}
+      {noc ? <NocSidebar active={noc} role={user.role} revision={realtime} openPage={page => changeRoute(page.path)} exit={() => changeRoute("/")}
         expand={() => sidebar.collapsed && window.matchMedia("(min-width: 911px)").matches ? sidebar.toggle() : setMobileMenu(true)} /> :
       <nav aria-label="Main navigation">{links.filter(x => (!x.admin || user.role === "Admin") &&
         (!x.operate || user.role !== "Viewer")).map(({ title, view, icon: Icon }) =>
@@ -320,10 +342,33 @@ export function Console() {
             onClick={() => setMobileMenu(x => !x)}><Menu /></Button>
           <Activity size={16} /><span>{noc && "NOC / "}{page?.title || "Overview"}</span>{demo && <span className="demo">Demo data</span>}</div>
         <div className="toolbar-actions">
+          <Button type="button" size="sm" variant="outline" className="toolbar-kbd" aria-label="Quick navigation" onClick={() => setPaletteOpen(true)}>
+            <Search size={14} aria-hidden="true" /><span>Jump…</span><kbd>Ctrl+K</kbd>
+          </Button>
           <form className="global-search" onSubmit={search}><Search size={15} /><Input aria-label="Search alerts" name="q" placeholder="Search alerts…" maxLength={200} /></form>
           {timeRangeViews.has(view) && <label className="range"><Clock3 size={15} /><select aria-label="Time range" value={query.hours || scope} onChange={e => range(e.target.value)}>
             <option value="1">Last hour</option><option value="24">Last 24 hours</option><option value="72">Last 3 days</option><option value="168">Last 7 days</option>
           </select><ChevronDown size={13} /></label>}
+          <label className="range" title="Auto-refresh interval">
+            <RefreshCw size={14} aria-hidden="true" />
+            <select
+              aria-label="Auto-refresh interval"
+              value={refreshSec}
+              onChange={e => {
+                setRefreshSec(e.target.value);
+                try { localStorage.setItem("kosmos.refreshSec", e.target.value); } catch { /* ignore */ }
+              }}
+            >
+              <option value="0">Manual</option>
+              <option value="15">15s</option>
+              <option value="30">30s</option>
+              <option value="60">60s</option>
+            </select>
+            <ChevronDown size={13} />
+          </label>
+          <Button type="button" size="icon-sm" variant="outline" aria-label="Refresh now" title="Refresh now" onClick={() => bump(x => x + 1)}>
+            <RefreshCw size={14} />
+          </Button>
           <AppearanceToggle light={light} onToggle={theme} />
         </div>
       </header>
@@ -335,6 +380,13 @@ export function Console() {
         </div>
       </main>
     </div>
+    <NocCommandPalette
+      open={paletteOpen}
+      onClose={() => setPaletteOpen(false)}
+      role={user.role}
+      openPage={p => changeRoute(p.path)}
+      navigate={navigate}
+    />
   </div>;
 }
 

@@ -389,8 +389,13 @@ test.describe.serial("Operations dashboard and workflows", () => {
     await page.getByRole("button", { name: "Add to watchlist" }).click();
     await expect(page.getByRole("button", { name: "198.51.100.123", exact: true })).toBeVisible();
     if (process.env.KOSMOS_OPNSENSE_FIREWALL) {
+      await page.getByRole("button", { name: /^OPNsense: .* matches for 192\.0\.2\.3$/ }).click();
+      const timelineSources = page.locator('[aria-label="Timeline sources"]');
+      await expect(timelineSources.getByRole("button", { name: /^Firewall/ })).toHaveAttribute("aria-pressed", "true");
+      await page.goBack();
       await page.getByRole("button", { name: "192.0.2.3", exact: true }).click();
       await expect(page.getByRole("heading", { name: "IP Investigation" })).toBeVisible();
+      await expect(timelineSources.getByRole("button", { name: "All sources", exact: true })).toHaveAttribute("aria-pressed", "true");
     }
     await page.getByRole("button", { name: "Operations desk", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Suggested correlations" })).toBeVisible();

@@ -107,7 +107,7 @@ test("renders newly wired NOC routes across Network, Backup, Logs, Automation, A
   await page.goto("/noc/automation/approval-requests");
   await expect(page.getByText("BGP peer restart")).toBeVisible();
   await page.getByRole("button", { name: "Approve", exact: true }).click();
-  await expect(page.getByText("Approved", { exact: true })).toBeVisible();
+  await expect(page.getByRole("table").getByText("Approved", { exact: true })).toBeVisible();
 
   // AI Assistant Alert Analysis & Capacity Planning
   await page.goto("/noc/ai-assistant/alert-analysis");

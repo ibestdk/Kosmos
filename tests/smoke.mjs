@@ -610,6 +610,65 @@ await viewer.request("/noc/database-health", { expected: 403 });
 assert.equal((await operator.request("/noc/database-health")).status, "Healthy");
 assert.equal((await viewer.request("/noc/capacity?hours=24")).methodology, "deterministic-window-statistics");
 assert(Array.isArray((await viewer.request("/noc/ai-insights")).analyses));
+const navViewer = await viewer.request("/noc/nav-counts");
+assert(typeof navViewer.activeAlerts === "number" && navViewer.pendingApprovals === null);
+const navOp = await operator.request("/noc/nav-counts");
+assert(typeof navOp.openIncidents === "number" && typeof navOp.pendingApprovals === "number");
+const activeMw = await viewer.request("/noc/maintenance/active");
+assert(typeof activeMw.count === "number" && Array.isArray(activeMw.items));
+const dnsRec = await operator.request("/noc/records/dns-probe", { method: "POST", expected: 201,
+  body: { title: "Localhost probe", site: "HQ", status: "Healthy", reference: "localhost", metadata: { hostname: "localhost" } } });
+const dnsCheck = await operator.request("/noc/dns/" + dnsRec.id + "/check", { method: "POST", expected: 200 });
+assert.equal(dnsCheck.hostname, "localhost");
+assert(dnsCheck.latencyMs >= 0);
+await client.request("/noc/records/dns-probe/" + dnsRec.id, { method: "DELETE", expected: 204 });
+const unifiedLogs = await operator.request("/noc/logs?source=all&hours=24&limit=20");
+assert(Array.isArray(unifiedLogs.buckets) && unifiedLogs.buckets.length === 12);
+await guest.request("/ingest/noc-snapshot", { method: "POST", expected: 401,
+  body: { schemaVersion: 1, collector: "interfaces", items: [{ externalKey: "eth0", title: "eth0" }] } });
+const k2SnapInt = k2Integrations["fixture-bangkok"];
+const snapBody = await guest.request("/ingest/noc-snapshot", {
+  method: "POST",
+  key: k2SnapInt.key,
+  expected: 200,
+  body: {
+    schemaVersion: 1,
+    collector: "interfaces",
+    items: [{ externalKey: "core-sw-01::eth0", title: "core-sw-01 eth0", status: "Online", summary: "Uplink 10G", metadata: { device: "core-sw-01", ifName: "eth0", speedMbps: 10000, inMbps: 420.5, outMbps: 310.2, errors: 0, vlan: "100" } }],
+  },
+});
+assert.equal(snapBody.upserted, 1);
+assert.equal(snapBody.site, k2SiteA);
+const snapRes2 = await guest.request("/ingest/noc-snapshot", {
+  method: "POST",
+  key: k2SnapInt.key,
+  expected: 200,
+  body: {
+    schemaVersion: 1,
+    collector: "interfaces",
+    items: [{ externalKey: "core-sw-01::eth0", title: "core-sw-01 eth0", status: "Degraded", summary: "CRC errors observed", metadata: { device: "core-sw-01", ifName: "eth0", speedMbps: 10000, inMbps: 450.0, outMbps: 320.0, errors: 12, vlan: "100" } }],
+  },
+});
+assert.equal(snapRes2.upserted, 1);
+const ifaces = await viewer.request("/noc/records/net-interface?site=" + encodeURIComponent(k2SiteA));
+assert.equal(ifaces.filter(x => x.reference === "core-sw-01::eth0").length, 1);
+assert.equal(ifaces.find(x => x.reference === "core-sw-01::eth0").status, "Degraded");
+const colSummary = await viewer.request("/noc/collectors/summary");
+assert(Array.isArray(colSummary.collectors) && colSummary.collectors.some(c => c.domain === "net-interface" && c.total >= 1));
+const wfRec = await operator.request("/noc/records/workflow", { method: "POST", expected: 201,
+  body: { title: "Shift Diagnostic Snapshot", site: k2SiteA, status: "Active", reference: "kosmos-builtin", metadata: { category: "workflow", actionType: "diagnostic-snapshot" } } });
+const wfRun = await operator.request("/noc/workflows/" + wfRec.id + "/run", { method: "POST", expected: 200 });
+assert(wfRun.outputSummary.includes("Diagnostic snapshot:"));
+const repRec = await operator.request("/noc/records/scheduled-report", { method: "POST", expected: 201,
+  body: { title: "Daily Executive Digest", site: k2SiteA, status: "Active", reference: "Daily 08:00" } });
+const repRun = await operator.request("/noc/reports/scheduled/" + repRec.id + "/run", { method: "POST", expected: 200 });
+assert(repRun.metrics.totalAssets >= 0);
+const hookRec = await client.request("/noc/records/webhook-endpoint", { method: "POST", expected: 201,
+  body: { title: "Loopback SSRF test", site: "", status: "Testing", reference: "http://127.0.0.1:8080/hook", metadata: { url: "http://127.0.0.1:8080/hook" } } });
+await client.request("/noc/webhooks/" + hookRec.id + "/test", { method: "POST", expected: 400 });
+await client.request("/noc/records/webhook-endpoint/" + hookRec.id, { method: "DELETE", expected: 204 });
+await client.request("/noc/records/workflow/" + wfRec.id, { method: "DELETE", expected: 204 });
+await client.request("/noc/records/scheduled-report/" + repRec.id, { method: "DELETE", expected: 204 });
 console.log("PASS NOC Platform APIs (records RBAC/CRUD, topology, unified logs, database health, capacity, AI insights)");
 
 await client.request("/integrations/" + integrations.zabbix.id + "/credential/revoke", { method: "POST", expected: 204 });

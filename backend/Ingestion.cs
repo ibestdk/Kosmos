@@ -29,6 +29,7 @@ public static class Ingestion
 
     public static void Map(WebApplication app)
     {
+        app.MapPost("/api/v1/ingest/noc-snapshot", NocPlatform.IngestSnapshot).RequireRateLimiting("ingress");
         app.MapPost("/api/v1/ingest/{route}", Accept).RequireRateLimiting("ingress");
     }
 
@@ -339,7 +340,19 @@ public sealed class DeliveryWorker(IServiceScopeFactory factory, IHubContext<Upd
             alert.SourceStatus = recovery ? "Recovered" : "Active";
         }
         job.AlertId = alert.Id;
-        if (!alert.Demo && !recovery && alert.SourceStatus == "Active" && (previousSeverity is null || alert.Severity > previousSeverity))
+        var suppressedByMaintenance = false;
+        if (!recovery && alert.SourceStatus == "Active")
+        {
+            var mw = await NocPlatform.FindActiveMaintenanceAsync(db, integration.Site, asset.Name, e.OccurredAt, ct);
+            if (mw is not null)
+            {
+                suppressedByMaintenance = true;
+                alert.TeamStatus = "Suppressed";
+                var reason = $"Maintenance window: {mw.Title}";
+                alert.GroupingReason = reason.Length <= 200 ? reason : reason[..200];
+            }
+        }
+        if (!suppressedByMaintenance && !alert.Demo && !recovery && alert.SourceStatus == "Active" && (previousSeverity is null || alert.Severity > previousSeverity))
             await Notifications.QueueAlerts(db, alert, ct);
     }
 
