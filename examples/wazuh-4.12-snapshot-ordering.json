@@ -1,0 +1,29 @@
+{
+  "description": "Ordered design vectors for one authorized Wazuh site, exporter and agent. Short snapshot IDs stand for distinct UUIDs; content labels stand for distinct normalized payloads.",
+  "stream": "fixture-hq/wazuh-hq/exporter-1/012",
+  "vectors": [
+    { "case": "first-complete", "generation": 1, "sequence": 1, "snapshotId": "a", "observedAt": "2026-12-27T09:00:00Z", "content": "one-finding", "expected": "replace", "projection": "one-finding" },
+    { "case": "equal-time-higher-sequence", "generation": 1, "sequence": 2, "snapshotId": "b", "observedAt": "2026-12-27T09:00:00Z", "content": "covered-empty", "expected": "replace", "projection": "covered-empty" },
+    { "case": "retry-earlier-accepted-snapshot", "generation": 1, "sequence": 1, "snapshotId": "a", "observedAt": "2026-12-27T09:00:00Z", "content": "one-finding", "expected": "replay", "projection": "covered-empty" },
+    { "case": "same-id-conflicting-content", "generation": 1, "sequence": 2, "snapshotId": "b", "observedAt": "2026-12-27T09:00:00Z", "content": "one-finding", "expected": "conflict", "projection": "covered-empty" },
+    { "case": "same-sequence-different-id", "generation": 1, "sequence": 2, "snapshotId": "c", "observedAt": "2026-12-27T09:00:00Z", "content": "covered-empty", "expected": "conflict", "projection": "covered-empty" },
+    { "case": "partial-or-over-limit", "generation": 1, "sequence": 3, "snapshotId": "d", "observedAt": "2026-12-27T09:30:00Z", "content": "incomplete", "expected": "health-only", "projection": "covered-empty" },
+    { "case": "restart-with-persisted-sequence", "generation": 1, "sequence": 4, "snapshotId": "e", "observedAt": "2026-12-27T10:00:00Z", "content": "one-finding", "expected": "replace", "projection": "one-finding" },
+    { "case": "lost-state-without-re-enrollment", "generation": 1, "sequence": 1, "snapshotId": "f", "observedAt": "2026-12-27T10:01:00Z", "content": "covered-empty", "expected": "conflict", "projection": "one-finding" },
+    { "case": "foreign-site-assertion", "generation": 1, "sequence": 5, "snapshotId": "g", "observedAt": "2026-12-27T10:03:00Z", "content": "covered-empty", "siteAssertion": "fixture-dr", "authorized": false, "expected": "not-found", "projection": "one-finding" },
+    { "case": "unmatched-agent", "generation": 1, "sequence": 5, "snapshotId": "k", "observedAt": "2026-12-27T10:03:00Z", "content": "covered-empty", "agentId": "093", "authorized": false, "expected": "not-found", "projection": "one-finding" },
+    { "case": "administrator-re-enrollment", "newGeneration": 2, "expected": "preserve", "projection": "one-finding" },
+    { "case": "retired-generation-delivery", "generation": 1, "sequence": 5, "snapshotId": "h", "observedAt": "2026-12-27T10:05:00Z", "content": "covered-empty", "expected": "conflict", "projection": "one-finding" },
+    { "case": "first-new-generation", "generation": 2, "sequence": 1, "snapshotId": "i", "observedAt": "2026-12-27T10:10:00Z", "content": "covered-empty", "expected": "replace", "projection": "covered-empty" },
+    { "case": "retry-after-receipt-eviction", "generation": 2, "sequence": 1, "snapshotId": "i", "observedAt": "2026-12-27T10:10:00Z", "content": "covered-empty", "receiptEvicted": true, "expected": "conflict", "projection": "covered-empty" },
+    { "case": "new-sequence-with-older-observation", "generation": 2, "sequence": 2, "snapshotId": "j", "observedAt": "2026-12-27T10:09:59Z", "content": "one-finding", "expected": "conflict", "projection": "covered-empty" }
+  ],
+  "manifestLimits": [
+    { "case": "at-all-size-limits", "requestBytes": 131072, "pages": 100, "maxFindingsInPage": 100, "findings": 10000, "stagedBytes": 8388608, "expected": "within-size-limits" },
+    { "case": "request-body-too-large", "requestBytes": 131073, "pages": 100, "maxFindingsInPage": 100, "findings": 10000, "stagedBytes": 8388608, "expected": "reject-size" },
+    { "case": "too-many-pages", "requestBytes": 131072, "pages": 101, "maxFindingsInPage": 100, "findings": 10000, "stagedBytes": 8388608, "expected": "reject-size" },
+    { "case": "too-many-findings-in-one-page", "requestBytes": 131072, "pages": 100, "maxFindingsInPage": 101, "findings": 10000, "stagedBytes": 8388608, "expected": "reject-size" },
+    { "case": "too-many-findings-in-snapshot", "requestBytes": 131072, "pages": 100, "maxFindingsInPage": 100, "findings": 10001, "stagedBytes": 8388608, "expected": "reject-size" },
+    { "case": "too-much-staging", "requestBytes": 131072, "pages": 100, "maxFindingsInPage": 100, "findings": 10000, "stagedBytes": 8388609, "expected": "reject-size" }
+  ]
+}
