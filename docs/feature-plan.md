@@ -1,75 +1,39 @@
 # KOSMOS feature plan and GitHub task queue
 
-Baseline: v0.22.5, main at 14ff116. The 101-entry NOC menu includes 54 entries marked Planned at this baseline. Treat the menu as a navigation inventory; use linked issues and verification evidence to track delivered capability.
+The ownership review used main at `35e12e9` as the repository baseline, with
+v0.22.5 in the VERSION file. The [Engineering Command Center](https://github.com/users/ibestdk/projects/1)
+and the linked pull requests hold the live task state. See [domain ownership](domain-ownership.md)
+and [the engineering workflow](engineering-workflow.md) for routing and handoffs.
 
-## Team and handoffs
+## Active engineering queue
 
-| Role | Owner | Work |
+| Owner | Issue and priority | Next deliverable and verification |
 | --- | --- | --- |
-| Project owner | Best | Confirm scope and milestones |
-| Lead engineer | Codex Plus | Maintain the plan and GitHub queue, coordinate shared changes, review PRs |
-| Backend | OpenCode with ChatGPT Business | API, ingestion and SOC/NOC, network and infrastructure integrations |
-| Frontend | Antigravity with Google AI Pro | Next.js views, NOC routes and operator workflows |
+| Codex Plus | [#62 Command Center sync](https://github.com/ibestdk/Kosmos/issues/62) · P1 | Keep [#55](https://github.com/ibestdk/Kosmos/pull/55) scoped to coordination docs and templates. Use [#63](https://github.com/ibestdk/Kosmos/pull/63) for the CHECK writer, reconcile setup and view support, verify current-head CI and repeat-sync behavior, and save the Tasks by Agent grouping. |
+| Codex Plus | [#64 Standalone Command Center](https://github.com/ibestdk/Kosmos/issues/64) · P1 | Continue on the existing branch using fixtures. Live integration acceptance follows #62 and must verify read-only synchronization and rate-limit handling. |
+| Antigravity | [#99 NetBird peer availability](https://github.com/ibestdk/Kosmos/issues/99) · P1 | Verify the actual C# adapter directly in [#114](https://github.com/ibestdk/Kosmos/pull/114) before any acceptance of a public API or schema change. |
+| OpenCode Business | [#100 IOC evidence drill-down](https://github.com/ibestdk/Kosmos/issues/100) · P1 | Core review and all current-head checks passed on [#105](https://github.com/ibestdk/Kosmos/pull/105). Await merge approval. |
+| OpenCode Business | [#103 Workspace](https://github.com/ibestdk/Kosmos/issues/103) and [#112 Event Search](https://github.com/ibestdk/Kosmos/issues/112) · P1 | Resolve the shared views conflict in #107 first. Integrate #119 after #103 and the #111 coverage contract. |
+| OpenCode Business | [#104 Vulnerability contract](https://github.com/ibestdk/Kosmos/issues/104) and [#110 Inventory](https://github.com/ibestdk/Kosmos/issues/110) · P1 | Finalize snapshot ordering, replay, site authorization and retention in #109. #110 depends on #104. |
 
-Use [AGENTS.md](../AGENTS.md) and the [engineering workflow](engineering-workflow.md) in every worktree. Supplemental automation may help with isolated verification, but the issue owner remains responsible for evidence and the handoff.
+## Delivered foundations
 
-## Wave 1 — active queue
+Preserve existing implementation and task history for these merged outcomes.
 
-OpenCode starts with integration examples while Antigravity addresses Service Dependency Map review. The latency UI depends on the telemetry mapping and a verified backend handoff. Priorities reflect data recovery and operator value.
-
-| Task | Primary lane | Handoff |
-| --- | --- | --- |
-| [K4 Backup and restore](https://github.com/ibestdk/Kosmos/issues/52) · P0 | Codex Plus | Disposable drill and CI passed. [PR #59](https://github.com/ibestdk/Kosmos/pull/59) merged. |
-| [Engineering Command Center](https://github.com/ibestdk/Kosmos/issues/62) · P1 | Codex Plus | Extend the [engineering workflow](engineering-workflow.md#engineering-command-center) in [PR #55](https://github.com/ibestdk/Kosmos/pull/55). |
-| [K1 Service dependency map](https://github.com/ibestdk/Kosmos/issues/49) · P1 | Antigravity | [PR #54](https://github.com/ibestdk/Kosmos/pull/54) needs review follow-up on automatic impact requests. |
-| [K2a Latency and loss mapping](https://github.com/ibestdk/Kosmos/issues/50) · P1 | OpenCode | After #51, confirm source keys, units, missing data and site scope. Mapping and fixtures only. |
-| [K2 Network quality ingestion and history](https://github.com/ibestdk/Kosmos/issues/60) · P1 | Codex Plus | Blocked on source evidence from #50. Review an additive contract, authorization and migration before backend implementation. |
-| [K2b Latency and loss view](https://github.com/ibestdk/Kosmos/issues/53) · P1 | Antigravity | Blocked on #50 and verified #60 handoff. Coordinate route edits after K1. |
-| [K3 Zabbix and Wazuh examples](https://github.com/ibestdk/Kosmos/issues/51) · P1 | OpenCode | First independent backend task. Keep fixtures and docs separate from the mapping task. |
-| [Asset Detail charts and resilience](https://github.com/ibestdk/Kosmos/issues/56) · P1 | Antigravity | [PR #57](https://github.com/ibestdk/Kosmos/pull/57) follows #54 for shared console changes; review automated test coverage. |
-| [Bindings-only read API](https://github.com/ibestdk/Kosmos/issues/58) · P2 | OpenCode | Additive endpoint for later HAProxy graph enrichment. Service-to-asset mapping can ship independently. |
-
-### K1 — [P1] Add a service dependency map
-
-Reuse existing service dependency and impact data. Start in the Service Health UI and wire the dedicated NOC route.
-
-**Acceptance criteria.** Show recorded service-to-asset edges and health for the selected site. Handle disconnected services and empty results. Verify direct navigation and existing role access. Assess service-to-service modeling separately if needed.
-
-**GitHub issue.** [#49](https://github.com/ibestdk/Kosmos/issues/49).
-
-### K2 — [P1] Add latency and packet-loss views for network assets
-
-Start with metric history, normalized ingestion and the NOC inventory. Document the supported metric keys and units.
-
-**Acceptance criteria.** Show reported latency and loss over a selectable range. Distinguish absent data from zero loss and preserve site filtering. Verify with replayed telemetry.
-
-**GitHub issues.** Mapping [#50](https://github.com/ibestdk/Kosmos/issues/50), ingestion and history [#60](https://github.com/ibestdk/Kosmos/issues/60), UI [#53](https://github.com/ibestdk/Kosmos/issues/53).
-
-### K3 — [P1] Package Zabbix and Wazuh normalization examples
-
-Own `examples/`, ingestion documentation and fixture validation. Reuse the v1 ingestion contract.
-
-**Acceptance criteria.** Provide version-scoped n8n examples with sanitized fixtures. Verify Zabbix problem/recovery, Wazuh alert delivery and unsupported input handling.
-
-**GitHub issue.** [#51](https://github.com/ibestdk/Kosmos/issues/51).
-
-### K4 — [P0] Verify backup and restore on a disposable Compose deployment
-
-Own backup verification and the operations runbook. Use generated demo records in an isolated Compose project.
-
-**Acceptance criteria.** Restore into a fresh database, verify readiness and retained records, record timings and failure steps. Guard against targeting a live deployment.
-
-**GitHub issue.** [#52](https://github.com/ibestdk/Kosmos/issues/52).
-
-K1 and K2 both need NOC navigation changes. Keep feature code in separate modules and coordinate the final edits to `web/components/kosmos/noc-routes.ts` and `console.tsx`. Claim one issue per agent, work from a separate branch or worktree, and link the PR and verification results on the issue. Record blockers in the issue so the next agent can pick an independent task.
-
+| Outcome | Repository evidence |
+| --- | --- |
+| Disposable PostgreSQL restore drill and bounded drill history | [#59](https://github.com/ibestdk/Kosmos/pull/59), [#97](https://github.com/ibestdk/Kosmos/pull/97) |
+| Service dependency map, asset metric charts and graph bindings | [#54](https://github.com/ibestdk/Kosmos/pull/54), [#57](https://github.com/ibestdk/Kosmos/pull/57), [#74](https://github.com/ibestdk/Kosmos/pull/74), [#89](https://github.com/ibestdk/Kosmos/pull/89) |
+| Zabbix/Wazuh examples, latency and packet-loss ingestion, and operator views | [#72](https://github.com/ibestdk/Kosmos/pull/72), [#95](https://github.com/ibestdk/Kosmos/pull/95), [#96](https://github.com/ibestdk/Kosmos/pull/96) |
+| NOC operator UX, operational loops, live collectors and automation | [#120](https://github.com/ibestdk/Kosmos/pull/120), [#121](https://github.com/ibestdk/Kosmos/pull/121), [#122](https://github.com/ibestdk/Kosmos/pull/122), [#123](https://github.com/ibestdk/Kosmos/pull/123) |
+| SSL, transport diagnostics, shift handover and website/API monitoring routes | [#90](https://github.com/ibestdk/Kosmos/pull/90), [#93](https://github.com/ibestdk/Kosmos/pull/93), [#94](https://github.com/ibestdk/Kosmos/pull/94), [#98](https://github.com/ibestdk/Kosmos/pull/98) |
 ## Wave 2 — extend existing operator workflows
 
 | Work item | Scope and sequencing |
 | --- | --- |
-| Network telemetry | K2 covers Latency & Packet Loss. Extend with Interfaces & Ports and WAN & ISP once the metric keys and units are verified. |
-| Service checks | K1 covers Service Dependency Map. Scope Database Monitoring and DNS Monitoring against the existing probe pipeline and define what each check measures. |
-| Backup evidence | Following K4, surface Backup Overview, Backup Jobs, Backup History and Replication Status from a defined evidence source. Add Disaster Recovery workflows and make Restore Verification surface drill results. |
+| Network telemetry | Build on the delivered latency and packet-loss views. Extend with Interfaces & Ports and WAN & ISP once the metric keys and units are verified. |
+| Service checks | Build on the delivered Service Dependency Map. Scope Database Monitoring and DNS Monitoring against the existing probe pipeline and define what each check measures. |
+| Backup evidence | Build on restore drill evidence to surface Backup Overview, Backup Jobs, Backup History and Replication Status from a defined evidence source. Add Disaster Recovery workflows and extend Restore Verification with operational evidence. |
 | Logs | Build System Logs and Application Logs on validated sources and retention limits. Add Saved Queries after filters stabilize. Start from Traffic Trace and specify durable collection and offsets. |
 | Operations | Scope Maintenance Calendar, Change Management and Scheduled Tasks together. Reuse incident checklists and on-call data for Daily Checklist and Shift Handover. |
 | Incident workflows | Scope dedicated Root Cause Analysis and post-incident review workflows around existing incident evidence, review history and reports. |
@@ -88,7 +52,7 @@ K1 and K2 both need NOC navigation changes. Keep feature code in separate module
 | Automation | Workflows, Execution History, Approval Requests and Auto Remediation. Design permissions, approvals and audit evidence before enabling any automated action. |
 | Analytics | Anomaly Detection, Capacity Prediction and Capacity Planning. Depends on representative historical telemetry and an evaluation baseline. |
 | Integration management | API Management and Webhooks. Define credential lifecycle, delivery retries and event contracts before implementing UI. |
-| Deployment | Track production hardening and restore evidence using K4. Define availability and deployment requirements before expanding beyond the current single-instance scope. |
+| Deployment | Track production hardening and restore evidence using the existing restore drill. Define availability and deployment requirements before expanding beyond the current single-instance scope. |
 
 ## GitHub publication
 

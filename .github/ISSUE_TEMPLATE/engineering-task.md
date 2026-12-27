@@ -8,11 +8,15 @@ assignees: ""
 
 ## Outcome
 
-## Owner and priority
+## Domain owner and priority
+
+Apply one agent label for the owning domain. Add relevant area labels for impact.
 
 ## Dependencies and handoffs
 
 ## Owned files and shared files
+
+List the module files this task can change and link the Core-owned issue for any shared contract, data model, or cross-module change.
 
 ## Contract, access and compatibility
 

@@ -4,9 +4,11 @@ Best is the project owner and approves changes to shared branches and deployment
 
 | Owner | Scope |
 | --- | --- |
-| Codex Plus | Architecture, core development, complex implementation, security, database and shared API decisions, CI/CD and release readiness |
-| OpenCode with ChatGPT Business | Backend and SOC, NOC, network and infrastructure integrations; use `agent:codex-business` |
-| Antigravity with Google AI Pro | Frontend, UX, visualization and browser verification; use `agent:antigravity` |
+| Codex Plus · `agent:codex-plus` | Lead Architect and Core Platform. Owns shared architecture and infrastructure, authentication, authorization, RBAC, PostgreSQL architecture, shared contracts and event schemas, MCP, AI platform, security review, cross-module integration, and releases. |
+| Antigravity · `agent:antigravity` | NOC and Network full stack. Owns UI, APIs, integrations, visualizations and tests for Zabbix, topology, latency, packet loss, bandwidth, infrastructure availability, NetBird and Proxmox monitoring. |
+| OpenCode Business · `agent:codex-business` | SOC and Cybersecurity full stack. Owns UI, APIs, integrations and tests for Wazuh, SIEM, threat intelligence, incidents, vulnerability management, IOC management and firewall security analytics. |
+
+See [domain ownership](docs/domain-ownership.md) for repository paths and shared boundaries.
 
 Communicate with Best in Thai. Keep source code, technical documentation, issue specifications and architectural decisions in English.
 
@@ -17,8 +19,8 @@ Match case-insensitively and execute the workflow within existing approvals.
 ## Claim and deliver work
 
 - Inspect existing code, docs, worktrees, issues and PRs before creating or claiming work. Claim one issue before implementation and record the branch and ownership on the issue. Use the feature plan as a fallback when GitHub writing is unavailable.
-- Use a separate Git worktree from current `main` per task. Use `codex/<topic>` for Codex Plus, `feature/backend-<topic>` for OpenCode and `feature/frontend-<topic>` for Antigravity. Preserve other agents' local changes.
-- Coordinate API contracts, migrations, NOC navigation and CI changes with Codex Plus before adding shared files to a task's scope.
+- Use a separate Git worktree from current `main` per task. Use `codex/<topic>` for Core Platform, `feature/noc-<topic>` for NOC and Network, and `feature/soc-<topic>` for SOC and Cybersecurity. Keep existing branches and claims through delivery unless the owner records a handoff.
+- One domain owner delivers the UI, scoped API, provider integration and tests for a feature. Coordinate edits to shared files, public contracts, database migrations and CI with Codex Plus. Split cross-domain delivery into a shared contract issue and independently testable module issues.
 - Verify handoffs using issue updates, commits, PRs and CI results. A label records the responsible lane; it does not prove acknowledgement or completion.
 - Prepare a draft PR against `main` with a linked issue, verification evidence and deployment impact. Push, merge and deploy only after Best explicitly approves the corresponding action. Codex Plus reviews CI and resolves conflicts before requesting final approval.
 
