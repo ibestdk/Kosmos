@@ -11,8 +11,12 @@ type FirewallNode = {
   name: string;
   kind: string;
   events: number;
+  passed?: number;
   blocked: number;
   allowed: number;
+  otherAction?: number;
+  scope?: string;
+  site?: string | null;
   status: string;
 };
 
@@ -20,9 +24,12 @@ type SourceNode = {
   id: string;
   label: string;
   subtitle: string;
+  metricKind?: "observations" | "inventory";
+  scope?: string;
   events: number;
   errors: number;
   warnings: number;
+  ok?: number;
   avgLatencyMs?: number | null;
   objects: number;
   status: string;
@@ -30,15 +37,32 @@ type SourceNode = {
   targetSection: string;
 };
 
+type IngressFlowCoverage = {
+  mode: string;
+  hopSemantics: string;
+  windowHours: number;
+  siteScope: string;
+  firewallScope: string;
+  haproxyScope: string;
+  traefikScope: string;
+  unassignedFirewallObservations: number;
+  unassignedHaproxyObservations: number;
+  unassignedTraefikObservations: number;
+};
+
 type IngressFlowResponse = {
   hours: number;
   site: string | null;
   sites: string[];
   generatedAt: string;
+  coverage?: IngressFlowCoverage;
   internet: {
     totalEvents: number;
+    passedEvents?: number;
     allowedEvents: number;
     blockedEvents: number;
+    otherActionEvents?: number;
+    proxyObservations?: number;
     activeAlerts: number;
     status: string;
   };
@@ -328,11 +352,15 @@ export function IngressFlowWidget({
                 <text x="58" y="49" className="noc-flow-sub">External Ingress</text>
                 <circle cx="168" cy="24" r="5" fill={toneColor(flow.value.internet.status, "#2dd4bf")} filter="url(#noc-flow-glow)" className="noc-flow-beacon" />
                 <text x="18" y="82" className="noc-flow-metric">
-                  {operate ? `${formatCompact(flow.value.internet.totalEvents)} events` : `${flow.value.totals.services} services`}
+                  {operate
+                    ? flow.value.coverage?.firewallScope === "unavailable"
+                      ? "Site FW N/A"
+                      : `${formatCompact(flow.value.internet.totalEvents)} fw obs`
+                    : `${flow.value.totals.services} services`}
                 </text>
                 <text x="18" y="102" className="noc-flow-sub">
                   {operate
-                    ? `${formatCompact(flow.value.internet.blockedEvents)} blocked · ${flow.value.internet.activeAlerts} alerts`
+                    ? `${formatCompact(flow.value.internet.blockedEvents)} block · ${flow.value.internet.activeAlerts} alerts`
                     : `${flow.value.internet.activeAlerts} active alerts`}
                 </text>
               </g>
@@ -340,12 +368,19 @@ export function IngressFlowWidget({
               {/* Stage 2 Nodes: Firewall / Gateway */}
               {layout.fwPositions.map(({ fw, x, y, w, h }) => {
                 const color = toneColor(fw.status, "#2dd4bf");
+                const passed = fw.passed ?? fw.allowed;
+                const otherAct = fw.otherAction ?? 0;
+                const fwMetric = fw.scope === "unavailable"
+                  ? "Unassigned to site"
+                  : fw.events > 0
+                    ? `${formatCompact(passed)} pass · ${formatCompact(fw.blocked)} block${otherAct > 0 ? ` · ${formatCompact(otherAct)} oth` : ""}`
+                    : fw.status;
                 return (
                   <g
                     key={fw.id}
                     role="button"
                     tabIndex={0}
-                    aria-label={`Firewall ${fw.name}`}
+                    aria-label={`Firewall ${fw.name}: ${fwMetric}`}
                     className="noc-flow-node"
                     transform={`translate(${x}, ${y})`}
                     onMouseEnter={() => setHoveredId(fw.id)}
@@ -359,9 +394,7 @@ export function IngressFlowWidget({
                     <path d={`M 28 ${h / 2 - 7} L 34 ${h / 2 - 4} V ${h / 2 + 1} C 34 ${h / 2 + 5} 31 ${h / 2 + 7} 28 ${h / 2 + 8} C 25 ${h / 2 + 7} 22 ${h / 2 + 5} 22 ${h / 2 + 1} V ${h / 2 - 4} Z`} fill="none" stroke={color} strokeWidth="1.3" />
                     <text x="50" y={h / 2 - 8} className="noc-flow-title">{fw.name.slice(0, 18)}</text>
                     <text x="50" y={h / 2 + 7} className="noc-flow-sub">{fw.kind}</text>
-                    <text x="50" y={h / 2 + 23} className="noc-flow-sub">
-                      {fw.events > 0 ? `${formatCompact(fw.allowed)} pass · ${formatCompact(fw.blocked)} block` : fw.status}
-                    </text>
+                    <text x="50" y={h / 2 + 23} className="noc-flow-sub">{fwMetric}</text>
                     <circle cx={w - 16} cy="18" r="4.5" fill={color} filter="url(#noc-flow-glow)" className="noc-flow-beacon" />
                   </g>
                 );
@@ -371,15 +404,22 @@ export function IngressFlowWidget({
               {layout.srcPositions.map(({ src, x, y, w, h }) => {
                 const accent = SOURCE_ACCENT[src.id] || "#2dd4bf";
                 const color = toneColor(src.status, accent);
-                const metricLine = src.id === "traefik"
-                  ? (src.events > 0
-                    ? `${formatCompact(src.events)} req${src.avgLatencyMs != null ? ` · ${src.avgLatencyMs}ms` : ""}${src.errors > 0 ? ` · ${src.errors} 5xx` : ""}`
-                    : "Idle · Ready for traces")
-                  : src.id === "haproxy"
-                    ? (src.events > 0 ? `${formatCompact(src.events)} req · ${src.objects} bindings` : src.objects > 0 ? `${src.objects} bindings` : "Idle · Ready")
-                    : (src.objects > 0
-                      ? `${src.objects} active${src.errors > 0 ? ` · ${src.errors} degraded` : ""}`
-                      : "Idle · Ready for telemetry");
+                const isInventory = src.metricKind === "inventory" || (src.id !== "traefik" && src.id !== "haproxy");
+                const metricLine = src.scope === "unavailable"
+                  ? "Unassigned to site (deployment-wide)"
+                  : src.id === "traefik"
+                    ? (src.events > 0
+                      ? `${formatCompact(src.events)} req${src.avgLatencyMs != null ? ` · ${src.avgLatencyMs}ms` : ""}${src.errors > 0 ? ` · ${src.errors} 5xx` : src.warnings > 0 ? ` · ${src.warnings} 4xx` : ""}`
+                      : "Idle · Ready for traces")
+                    : src.id === "haproxy"
+                      ? (src.events > 0
+                        ? `${formatCompact(src.events)} req${src.errors > 0 ? ` · ${src.errors} 5xx` : src.warnings > 0 ? ` · ${src.warnings} 4xx` : ""}${src.objects > 0 ? ` · ${src.objects} bnd` : ""}`
+                        : src.objects > 0 ? `${src.objects} bindings` : "Idle · Ready")
+                      : isInventory
+                        ? (src.objects > 0
+                          ? `${src.objects} objects${src.errors > 0 ? ` · ${src.errors} degraded` : ""}`
+                          : "Idle · No objects")
+                        : "Idle · Ready";
                 return (
                   <g
                     key={src.id}
@@ -409,13 +449,27 @@ export function IngressFlowWidget({
           <div className="noc-flow-footer">
             <div className="noc-flow-legend">
               <Pill tone={statusPillTone(flow.value.internet.status)}>Window: {flow.value.hours}h</Pill>
+              <Pill>Per-hop observations</Pill>
+              {flow.value.site && flow.value.coverage && (
+                flow.value.coverage.unassignedFirewallObservations +
+                flow.value.coverage.unassignedHaproxyObservations +
+                flow.value.coverage.unassignedTraefikObservations > 0
+              ) && (
+                <Pill tone="medium">
+                  Site scope excludes {formatCompact(
+                    flow.value.coverage.unassignedFirewallObservations +
+                    flow.value.coverage.unassignedHaproxyObservations +
+                    flow.value.coverage.unassignedTraefikObservations
+                  )} unassigned deployment-wide obs
+                </Pill>
+              )}
               <span className="muted">
                 Assets: {flow.value.totals.healthyAssets}/{flow.value.totals.assets} healthy
                 {flow.value.totals.problemAssets > 0 ? ` · ${flow.value.totals.problemAssets} problem` : ""}
               </span>
               <span className="muted">Services: {flow.value.totals.services}</span>
             </div>
-            <span className="muted">Hover a lane to isolate · Click any node to drill down</span>
+            <span className="muted">Full-window aggregate · Hover a lane to isolate · Click to drill down</span>
           </div>
         </div>
       )}
