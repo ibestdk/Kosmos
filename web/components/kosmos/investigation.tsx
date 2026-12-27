@@ -4,7 +4,8 @@ import { Country } from "./country";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { type Incident, type Navigate, type Page, type Query, date, levels, request, searchString, useRead } from "./api";
-import { Panel, Pill, State } from "./shared";
+import { Back, Panel, Pill, State } from "./shared";
+import { watchlistFilters } from "./watchlist-filters";
 
 const sources = ["Firewall", "Suricata", "HAProxy", "Wazuh"] as const;
 type Row = { id: string; source: string; sourceIp: string; origin: string; at: string; summary: string; detail: string; demo?: boolean };
@@ -20,7 +21,9 @@ export function IpInvestigation({ query, navigate, revision }: { query: Query; n
     navigate("investigation", { ...query, ip: String(form.get("ip") || "").trim(),
       firewall: String(form.get("firewall") || "").trim(), site: String(form.get("site") || "").trim() });
   }
+  const { watchlist, ...requestQuery } = query;
   return <>
+    {watchlist && <Back onClick={() => navigate("threat-intelligence", watchlistFilters(Object.fromEntries(new URLSearchParams(watchlist))))}>Back to IP watchlist</Back>}
     <div className="page-heading"><div><h1>IP Investigation</h1><p>Find events with the same source IP across your connected systems</p></div></div>
     <Panel title="Find source IP">
       <form className="investigation-search" key={[query.ip, query.firewall, query.site].join("|")} onSubmit={search}>
@@ -31,7 +34,7 @@ export function IpInvestigation({ query, navigate, revision }: { query: Query; n
       </form>
     </Panel>
     {query.ip && <InvestigationResults key={[query.ip, query.hours, query.firewall, query.site].join("|")}
-      query={query} navigate={navigate} revision={revision} onSource={source => navigate("investigation", { ...query, source })} />}
+      query={requestQuery} navigate={navigate} revision={revision} onSource={source => navigate("investigation", { ...query, source })} />}
   </>;
 }
 
