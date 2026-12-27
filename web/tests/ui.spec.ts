@@ -371,6 +371,14 @@ test.describe.serial("Operations dashboard and workflows", () => {
     await openSignedInDashboard(page);
     await page.getByRole("button", { name: "SOC", exact: true }).click();
     await expect(page.getByRole("heading", { name: "SOC Dashboard" })).toBeVisible();
+    await page.getByRole("button", { name: "Event Search", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Event Search", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Repeated SSH authentication failures/ }).first()).toBeVisible();
+    await page.goBack();
+    await page.getByRole("button", { name: "Observed Detections", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Observed Detections", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Most frequent Wazuh rules", exact: true })).toBeVisible();
+    await page.goBack();
     await page.getByRole("button", { name: "Wazuh alerts", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Security operations" })).toBeVisible();
     await page.getByRole("button", { name: /Repeated SSH authentication failures/ }).first().click();

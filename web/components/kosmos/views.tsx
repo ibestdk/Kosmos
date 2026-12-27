@@ -34,16 +34,19 @@ function Heading({ title, description, children }: { title: string; description?
   return <div className="page-heading"><div><h1>{title}</h1>{description && <p>{description}</p>}</div>{children}</div>;
 }
 
-export function AlertList({ query, navigate, user, revision, source, title }: ViewProps & { source?: string }) {
+export function AlertList({ query, navigate, user, revision, source, title, evidenceSearch }: ViewProps & {
+  source?: string; evidenceSearch?: boolean;
+}) {
   const view = source === "wazuh" ? "soc" : "alerts";
   const { value: data, error, refresh } = useRead<Page<Alert>>("/alerts?" + searchString(source ? { ...query, source } : query), revision);
   const [selected, setSelected] = useState<string[]>([]);
   const [action, setAction] = useState<"assign" | "incident" | null>(null);
-  const canEdit = user.role !== "Viewer";
+  const canEdit = user.role !== "Viewer" && !evidenceSearch;
   const ids = selected.filter(id => data?.items.some(x => x.id === id));
   function setQuery(values: Query) { setSelected([]); setAction(null); navigate(view, values); }
   return <>
-    <Heading title={title || (source ? "Security operations" : "Alerts")} description={source ? "Wazuh security events" : "Monitor and triage source alerts"} />
+    {!evidenceSearch && <Heading title={title || (source ? "Security operations" : "Alerts")}
+      description={source ? "Wazuh security events" : "Monitor and triage source alerts"} />}
     <Filters query={query} onApply={setQuery}>
       <Field label="Search" name="q" value={query.q} />
       {!source && <Choice label="Source" name="source" options={[["zabbix", "Zabbix"], ["wazuh", "Wazuh"]]} value={query.source} optional="All sources" />}
@@ -52,7 +55,8 @@ export function AlertList({ query, navigate, user, revision, source, title }: Vi
       <Choice label="Source status" name="status" options={["Active", "Recovered", "Unknown"]} value={query.status} optional="Any status" />
       <Choice label="Team status" name="team" options={teamStates} value={query.team} optional="Any status" />
       {source && <><Field label="Agent" name="agent" value={query.agent} /><Field label="Rule ID" name="rule" value={query.rule} /></>}
-      <Choice label="Time range" name="hours" options={[["1", "Last hour"], ["24", "Last 24 hours"], ["72", "Last 3 days"], ["168", "Last 7 days"]]} value={query.hours} optional="All time" />
+      <Choice label="Time range" name="hours" options={[["1", "Last hour"], ["24", "Last 24 hours"], ["72", "Last 3 days"], ["168", "Last 7 days"]]}
+        value={query.hours} optional={evidenceSearch ? undefined : "All time"} />
       <Choice label="Sort" name="sort" options={[["latest", "Newest"], ["oldest", "Oldest"], ["severity", "Highest severity"]]} value={query.sort} />
     </Filters>
     <Panel title={source ? "Security alerts" : "Alert queue"} action={canEdit && ids.length > 0 ? <span>{ids.length} selected</span> : undefined}>
@@ -71,21 +75,25 @@ export function AlertList({ query, navigate, user, revision, source, title }: Vi
       }}><Field label="Title" name="title" required /><Field label="Description" name="description" />
         <Choice label="Priority" name="priority" options={levels.map((x, i) => [String(i), x])} value="2" />
         <Field label="Owner" name="owner" /></ActionForm>}
-      {!data ? <State error={error} retry={refresh} /> : !data.items.length ? <State>No alerts match this view.</State> :
+      {!data || evidenceSearch && error ? <State error={error} retry={refresh} /> : !data.items.length ? <State>No alerts match this view.</State> :
         <div className="table-wrap"><table><thead><tr>{canEdit && <th>
           <input aria-label="Select all alerts on this page" type="checkbox" checked={ids.length === data.items.length}
             onChange={e => setSelected(e.target.checked ? data.items.map(x => x.id) : [])} /></th>}
           <th>Alert</th><th>Severity</th><th>Source</th><th>Source status</th><th>Team status</th>
-          {source && <><th>Agent</th><th>Rule</th></>}<th>Occurrences</th><th>Last seen</th></tr></thead>
+          {source && <><th>Agent</th><th>Rule</th></>}{evidenceSearch && <th>Source IP</th>}<th>Occurrences</th><th>Last seen</th></tr></thead>
           <tbody>{data.items.map(row => <tr key={row.id}>{canEdit && <td><input type="checkbox" aria-label={"Select " + row.title}
             checked={ids.includes(row.id)} onChange={e => setSelected(e.target.checked ? [...ids, row.id] : ids.filter(x => x !== row.id))} /></td>}
             <td><button className="link-button" onClick={() => navigate("alert", { id: row.id, from: view })}>{row.title}</button>
               <div className="muted">{row.site}{row.demo && " · Demo"}</div></td>
             <td><Pill>{levels[row.severity]}</Pill>{source && <div className="muted">{row.originalSeverity}</div>}</td>
             <td>{row.source}</td><td><Pill>{row.sourceStatus}</Pill></td><td><Pill>{row.teamStatus}</Pill></td>
-            {source && <><td>{row.agent || "—"}</td><td>{row.ruleId || "—"}</td></>}
+             {source && <><td>{row.agent || "—"}</td><td>{row.ruleId || "—"}</td></>}
+            {evidenceSearch && <td>{row.sourceIp && user.role !== "Viewer" ?
+              <button type="button" className="ip-link" onClick={() => navigate("investigation", {
+                ip: row.sourceIp!, hours: query.hours, source: "Wazuh", site: row.site,
+              })}>{row.sourceIp}</button> : row.sourceIp || "—"}</td>}
             <td>{row.occurrences}</td><td>{date(row.lastSeen)}</td></tr>)}</tbody></table></div>}
-      {data && <Paging data={data} onPage={page => setQuery({ ...query, page: String(page) })} />}
+      {data && !(evidenceSearch && error) && <Paging data={data} onPage={page => setQuery({ ...query, page: String(page) })} />}
     </Panel>
   </>;
 }

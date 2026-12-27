@@ -9,6 +9,8 @@ type Entry = { label: string; view: string; query?: Query; access?: "operate" | 
 const groups: { title: string; entries: Entry[] }[] = [
   { title: "Monitor and investigate", entries: [
     { label: "Wazuh alerts", view: "soc" },
+    { label: "Event Search", view: "soc-event-search" },
+    { label: "Observed Detections", view: "soc-detections" },
     { label: "Alert correlation and triage", view: "operations", query: { tab: "Triage" } },
     { label: "Threat Intelligence and IOC watchlist", view: "threat-intelligence", access: "operate" },
     { label: "IP Investigation", view: "investigation", access: "operate" },
@@ -27,11 +29,14 @@ const groups: { title: string; entries: Entry[] }[] = [
     { label: "Security integration settings", view: "integrations", access: "admin" },
   ] },
 ];
-const timeScopedViews = new Set(["soc", "threat-intelligence", "investigation", "firewall"]);
+const timeScopedViews = new Set(["soc", "soc-event-search", "soc-detections", "threat-intelligence", "investigation", "firewall"]);
+
+export function socHours(hours: string | undefined) {
+  return hours && ["1", "24", "72", "168"].includes(hours) ? hours : "24";
+}
 
 export function SocWorkspace({ query, navigate, revision, user }: ViewProps) {
-  const hours = query.hours || "24";
-  const { value, error, refresh } = useRead<Rule[]>("/overview/source-widgets/wazuh-rules?" + new URLSearchParams({ hours }), revision);
+  const hours = socHours(query.hours);
   function open(entry: Entry) {
     navigate(entry.view, { ...entry.query, ...(timeScopedViews.has(entry.view) ? { hours } : {}) });
   }
@@ -51,14 +56,21 @@ export function SocWorkspace({ query, navigate, revision, user }: ViewProps) {
         </Panel>;
       })}
     </nav>
-    <Panel title="Most frequent Wazuh rules" action={<Button type="button" variant="outline" size="sm" onClick={refresh}>Refresh rules</Button>}>
-      <p className="muted">Up to ten rules by alert groups last seen in the past {hours} hours. This is observed alert activity, not detection coverage.</p>
-      {!value ? <State error={error} retry={refresh} /> : value.length === 0 ? <State>No Wazuh rule groups were reported in this window.</State> :
-        <div className="mini-list">{value.map(rule =>
-          <button type="button" key={rule.key} onClick={() => navigate("soc", { hours, rule: rule.key })}>
-            <span>{rule.label} <small>Rule {rule.key}</small></span><strong>{rule.value.toLocaleString()}</strong>
-          </button>
-        )}</div>}
-    </Panel>
+    <ObservedWazuhRules {...{ hours, navigate, revision }} />
   </div>;
+}
+
+export function ObservedWazuhRules({ hours: requestedHours, navigate, revision }: Pick<ViewProps, "navigate" | "revision"> & { hours: string }) {
+  const hours = socHours(requestedHours);
+  const { value, error, refresh } = useRead<Rule[]>("/overview/source-widgets/wazuh-rules?" + new URLSearchParams({ hours }), revision);
+  return <Panel title="Most frequent Wazuh rules" action={<Button type="button" variant="outline" size="sm" onClick={refresh}>Refresh rules</Button>}>
+    <p className="muted">Up to ten rules by alert groups last seen in the past {hours} hours. This view does not verify rule configuration or collection coverage.</p>
+    {error ? <State error={error} retry={refresh} /> : !value ? <State /> :
+      value.length === 0 ? <State>No Wazuh rule groups were reported in this window.</State> :
+      <div className="mini-list">{value.map(rule =>
+        <button type="button" key={rule.key} onClick={() => navigate("soc", { hours, rule: rule.key })}>
+          <span>{rule.label} <small>Rule {rule.key}</small></span><strong>{rule.value.toLocaleString()}</strong>
+        </button>
+      )}</div>}
+  </Panel>;
 }

@@ -20,7 +20,8 @@ import { TrafficTraceView } from "./traffic-trace";
 import { FirewallView } from "./firewall-view";
 import { SidebarResize, useSidebar } from "./sidebar";
 import { ThreatIntelligence } from "./threat-intelligence";
-import { SocWorkspace } from "./soc-workspace";
+import { ObservedWazuhRules, SocWorkspace } from "./soc-workspace";
+import { SocEventSearch } from "./soc-event-search";
 import { ServiceDependencyMap } from "./service-dependency-map";
 import { ShiftHandoverView } from "./shift-handover";
 import { LatencyPacketLossView } from "./latency-loss-view";
@@ -55,7 +56,7 @@ const links = [
   { title: "Settings", view: "settings", icon: Settings, admin: true },
 ];
 
-const timeRangeViews = new Set(["overview", "alerts", "soc", "soc-dashboard", "investigation", "threat-intelligence"]);
+const timeRangeViews = new Set(["overview", "alerts", "soc", "soc-dashboard", "soc-detections", "investigation", "threat-intelligence"]);
 
 type Route = { view: string; query: Query; noc?: NocPage };
 
@@ -234,6 +235,7 @@ export function Console() {
   const { view, query, noc } = route;
   const active = ({
     alert: "alerts", asset: "noc", incident: "incidents", soc: "soc-dashboard",
+    "soc-event-search": "soc-dashboard", "soc-detections": "soc-dashboard",
     "soc-incident-analysis": "soc-dashboard", "soc-incident-review": "soc-dashboard", "soc-incident-reports": "soc-dashboard",
   } as Record<string, string>)[view] || view;
   const page = noc ?? links.find(x => x.view === active);
@@ -252,6 +254,11 @@ export function Console() {
     case "noc": content = <AssetList {...props} />; break;
     case "asset": content = <AssetDetail {...props} />; break;
     case "soc-dashboard": content = <SocWorkspace {...props} query={{ hours: scope, ...query }} />; break;
+    case "soc-event-search": content = <SocEventSearch {...props} query={{ hours: scope, ...query }} />; break;
+    case "soc-detections": content = <div className="stack">
+      <div className="page-heading"><div><h1>Observed Detections</h1><p>Inspect reported Wazuh rule activity. Configured rules are not listed here.</p></div></div>
+      <ObservedWazuhRules hours={query.hours || scope} navigate={navigate} revision={realtime} />
+    </div>; break;
     case "soc": case "alerts": content = <AlertList key={view} {...props} source={view === "soc" ? "wazuh" : undefined} />; break;
     case "alert": content = <AlertDetail {...props} />; break;
     case "operations": content = <OperationsDesk {...props} />; break;
