@@ -728,6 +728,14 @@ const wanHm = await viewer.request("/noc/wan/heatmap?hours=24");
 assert.equal(wanHm.hours, 24);
 assert(Array.isArray(wanHm.buckets) && wanHm.buckets.length === 24);
 assert(Array.isArray(wanHm.links));
+await viewer.request("/noc/synthetic", { method: "POST", expected: 403, body: { title: "Viewer Denied", target: "https://example.com" } });
+await operator.request("/noc/synthetic", { method: "POST", expected: 400, body: { title: "Loopback SSRF", target: "https://127.0.0.1:443" } });
+const synthCreated = await operator.request("/noc/synthetic", { method: "POST", expected: 201,
+  body: { title: "Edge Health Smoke", target: "https://example.com", kind: "https", site: "HQ", expectedStatus: 200, intervalSeconds: 300 } });
+assert.equal(synthCreated.title, "Edge Health Smoke");
+const synthList = await viewer.request("/noc/synthetic");
+assert(synthList.some(p => p.id === synthCreated.id));
+await operator.request("/noc/synthetic/" + synthCreated.id, { method: "DELETE", expected: 204 });
 console.log("PASS NOC Platform APIs (records RBAC/CRUD, topology, unified logs, database health, capacity, AI insights)");
 
 await client.request("/integrations/" + integrations.zabbix.id + "/credential/revoke", { method: "POST", expected: 204 });
