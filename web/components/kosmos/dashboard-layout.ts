@@ -7,6 +7,7 @@ const titles = {
   availability: "Availability",
   "security-alerts": "Security alerts",
   map: "Connection origins",
+  "ingress-flow": "Ingress traffic flow",
   trend: "Alert volume",
   severity: "Active alert severity",
   health: "Asset health",
@@ -38,7 +39,7 @@ const compactTiles: WidgetId[] = ["incidents", "active-alerts", "assets", "avail
 
 const existingGroups = {
   Overview: ["incidents", "active-alerts", "assets", "availability", "map", "trend", "severity", "integrations", "ai"],
-  NOC: ["health", "affected-assets", "zabbix-sites"],
+  NOC: ["ingress-flow", "health", "affected-assets", "zabbix-sites"],
   SOC: ["security-alerts", "wazuh-rules", "ids-signatures"],
   OPNsense: ["firewall", "firewall-ports"],
   HAProxy: ["haproxy", "proxy-errors", "proxy-latency"],
@@ -128,10 +129,10 @@ export function insertWidget(moved: Widget, layout: Widget[], width: number) {
 }
 
 export function findPlace(id: WidgetId, layout: Widget[], breakpoint: Breakpoint) {
-  const large = id === "firewall" || id === "haproxy";
+  const large = id === "firewall" || id === "haproxy" || id === "ingress-flow";
   const template = defaultLayout[breakpoint].find(widget => widget.id === id) ?? {
     id, x: 0, y: layout.reduce((bottom, item) => Math.max(bottom, item.y + item.h), 0),
-    w: large ? columns[breakpoint] : 12, h: large ? 18 : 11,
+    w: large ? columns[breakpoint] : 12, h: id === "ingress-flow" ? 13 : large ? 18 : 11,
   };
   if (fits(template, layout, columns[breakpoint])) return template;
   for (let y = 0; y <= maxRows - template.h; y++) {

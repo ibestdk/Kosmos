@@ -685,6 +685,11 @@ assert(!JSON.stringify(nbSaved).includes("nbp_secret_never_echo"));
 const nbCleared = await client.request("/noc/netbird/config", { method: "PUT", expected: 200,
   body: { enabled: false, baseUrl: "", site: "HQ", sourceInstance: "nb-test", clearToken: true } });
 assert.equal(nbCleared.hasToken, false);
+const flowViewer = await viewer.request("/noc/ingress-flow?hours=24");
+assert.equal(flowViewer.sources.length, 5);
+assert(flowViewer.sources.some(s => s.id === "traefik") && flowViewer.sources.some(s => s.id === "npm") && flowViewer.sources.some(s => s.id === "k3s"));
+const flowOp = await operator.request("/noc/ingress-flow?hours=24");
+assert(Array.isArray(flowOp.firewalls) && flowOp.firewalls.length >= 1);
 console.log("PASS NOC Platform APIs (records RBAC/CRUD, topology, unified logs, database health, capacity, AI insights)");
 
 await client.request("/integrations/" + integrations.zabbix.id + "/credential/revoke", { method: "POST", expected: 204 });

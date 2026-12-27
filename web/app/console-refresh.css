@@ -315,3 +315,53 @@ html:has(.console) { scroll-padding-top: 66px; }
 .noc-rack-slot { display: flex; align-items: center; gap: .45rem; padding: .38rem .5rem; border-radius: .4rem; border: 1px solid var(--border); background: var(--card); font-size: .8rem; }
 .noc-rack-slot strong { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .noc-rack-u { font-family: monospace; font-size: .74rem; color: var(--muted-foreground); min-width: 3.4rem; }
+
+/* Animated Ingress Traffic Flow Widget (Internet -> Firewall -> Sources) */
+.noc-flow-shell { display: flex; flex-direction: column; gap: .6rem; }
+.noc-flow-select {
+  height: 1.7rem; padding: 0 .45rem; border-radius: .4rem; font-size: .76rem;
+  border: 1px solid var(--border); background: var(--card); color: var(--foreground);
+}
+.noc-flow-canvas {
+  border-radius: .75rem; border: 1px solid var(--border); overflow-x: auto;
+  background: radial-gradient(circle at 18% 50%, color-mix(in srgb, #38bdf8 10%, transparent), transparent 48%),
+    radial-gradient(circle at 82% 50%, color-mix(in srgb, #2dd4bf 10%, transparent), transparent 52%),
+    color-mix(in srgb, var(--card) 92%, var(--background));
+}
+.noc-flow-svg { display: block; width: 100%; min-width: 680px; height: auto; max-height: 440px; }
+.noc-flow-stage {
+  fill: var(--muted-foreground); font-size: 10.5px; font-weight: 700; letter-spacing: .12em;
+}
+.noc-flow-card {
+  fill: color-mix(in srgb, var(--card) 92%, var(--background));
+  transition: stroke-opacity 150ms ease, filter 150ms ease;
+}
+.noc-flow-node { cursor: pointer; outline: none; }
+.noc-flow-node:hover .noc-flow-card,
+.noc-flow-node:focus-visible .noc-flow-card { filter: drop-shadow(0 6px 18px rgba(56, 189, 248, .22)); }
+.noc-flow-title { fill: var(--foreground); font-size: 13px; font-weight: 650; }
+.noc-flow-metric { fill: var(--foreground); font-size: 15px; font-weight: 700; }
+.noc-flow-sub { fill: var(--muted-foreground); font-size: 11px; }
+.noc-flow-edge { transition: opacity 160ms ease; }
+.noc-flow-edge[data-dimmed="true"] { opacity: .18; }
+.noc-flow-stream { animation: noc-flow-dash 1.35s linear infinite; }
+.noc-flow-beacon { animation: noc-flow-pulse 2.2s ease-in-out infinite; }
+.noc-flow-shell.is-paused .noc-flow-stream,
+.noc-flow-shell.is-paused .noc-flow-beacon { animation-play-state: paused; }
+.noc-flow-footer {
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+  gap: .5rem; font-size: .78rem;
+}
+.noc-flow-legend { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
+
+@keyframes noc-flow-dash {
+  from { stroke-dashoffset: 32; }
+  to { stroke-dashoffset: 0; }
+}
+@keyframes noc-flow-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: .4; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .noc-flow-stream, .noc-flow-beacon { animation: none; }
+}

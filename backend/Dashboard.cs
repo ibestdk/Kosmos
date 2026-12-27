@@ -18,7 +18,7 @@ internal static class Dashboard
     private const int MaxOriginAddresses = 1000;
     private static readonly HashSet<string> WidgetIds = new(new[]
     {
-        "incidents", "active-alerts", "assets", "availability", "security-alerts", "map",
+        "incidents", "active-alerts", "assets", "availability", "security-alerts", "map", "ingress-flow",
         "trend", "severity", "health", "affected-assets", "recent-incidents", "integrations", "ai", "firewall", "haproxy",
         "firewall-ports", "ids-signatures", "proxy-errors", "proxy-latency", "wazuh-rules", "zabbix-sites",
         "incident-queue", "sign-in-outcomes"

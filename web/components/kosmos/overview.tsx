@@ -7,6 +7,7 @@ import { type DashboardLayout, type WidgetId, widgetAccess, widgetTitles } from 
 import { SourceWidget, sourceWidgets } from "./source-widgets";
 import { chartIds } from "./chart-catalog";
 import { Panel, Pill, State } from "./shared";
+import { IngressFlowWidget } from "./ingress-flow-widget";
 
 const ConnectionsMap = dynamic(() => import("./connections-map").then(mod => mod.ConnectionsMap), {
   ssr: false,
@@ -41,17 +42,17 @@ export function Overview({ hours, revision, navigate, admin, operate, mode }: {
 }) {
   const wallboard = useRef<HTMLDivElement>(null);
   const [fullscreenError, setFullscreenError] = useState(false);
-  const [wallboardSlide, setWallboardSlide] = useState<"all" | "kpis" | "trends" | "ops">("all");
+  const [wallboardSlide, setWallboardSlide] = useState<"all" | "flow" | "kpis" | "trends" | "ops">("all");
   const [autoRotate, setAutoRotate] = useState(false);
   const { value: data, error, refresh } = useRead<OverviewData>("/overview?hours=" + encodeURIComponent(hours), revision);
   const preferences = useRead<DashboardLayout | null>("/overview/layout");
 
   useEffect(() => {
     if (mode !== "TV / Wallboard Mode" || !autoRotate) return;
-    const order: ("kpis" | "trends" | "ops")[] = ["kpis", "trends", "ops"];
+    const order: ("flow" | "kpis" | "trends" | "ops")[] = ["flow", "kpis", "trends", "ops"];
     const timer = window.setInterval(() => {
       setWallboardSlide(prev => {
-        const idx = order.indexOf(prev as "kpis" | "trends" | "ops");
+        const idx = order.indexOf(prev as "flow" | "kpis" | "trends" | "ops");
         return order[(idx + 1) % order.length];
       });
     }, 15_000);
@@ -84,6 +85,7 @@ export function Overview({ hours, revision, navigate, admin, operate, mode }: {
       icon={Crosshair} onClick={() => navigate("noc")} />,
     "security-alerts": <Metric id="security-alerts" value={data.security} icon={Shield} onClick={() => navigate("soc", { hours })} />,
     map: <ConnectionsMap hours={String(data.hours)} revision={revision} admin={admin} operate={operate} />,
+    "ingress-flow": <IngressFlowWidget hours={data.hours} revision={revision} navigate={navigate} operate={operate} />,
     trend: <Trend data={data} />,
     severity: <Panel title={widgetTitles.severity}>
       <div className="severity-list">{[4, 3, 2, 1, 0].map(level => {
@@ -121,12 +123,13 @@ export function Overview({ hours, revision, navigate, admin, operate, mode }: {
     <div className="page-heading"><div><h1>NOC Wallboard</h1><p>Last event received {date(data.latestReceived)}</p></div>
       <div className="actions">
         <Button type="button" size="sm" variant={wallboardSlide === "all" ? "secondary" : "outline"} onClick={() => { setAutoRotate(false); setWallboardSlide("all"); }}>All</Button>
+        <Button type="button" size="sm" variant={wallboardSlide === "flow" ? "secondary" : "outline"} onClick={() => setWallboardSlide("flow")}>Flow</Button>
         <Button type="button" size="sm" variant={wallboardSlide === "kpis" ? "secondary" : "outline"} onClick={() => setWallboardSlide("kpis")}>KPIs</Button>
         <Button type="button" size="sm" variant={wallboardSlide === "trends" ? "secondary" : "outline"} onClick={() => setWallboardSlide("trends")}>Trends</Button>
         <Button type="button" size="sm" variant={wallboardSlide === "ops" ? "secondary" : "outline"} onClick={() => setWallboardSlide("ops")}>Operations</Button>
         <Button type="button" size="sm" variant={autoRotate ? "secondary" : "outline"} onClick={() => {
           setAutoRotate(on => {
-            if (!on && wallboardSlide === "all") setWallboardSlide("kpis");
+            if (!on && wallboardSlide === "all") setWallboardSlide("flow");
             return !on;
           });
         }}>{autoRotate ? "Stop rotate" : "Auto-rotate"}</Button>
@@ -141,6 +144,7 @@ export function Overview({ hours, revision, navigate, admin, operate, mode }: {
     {(wallboardSlide === "all" || wallboardSlide === "kpis") && (
       <div className="kpis">{widgets.assets}{widgets.availability}{widgets["active-alerts"]}{widgets.incidents}</div>
     )}
+    {(wallboardSlide === "all" || wallboardSlide === "flow") && widgets["ingress-flow"]}
     {wallboardSlide === "all" && (
       <div className="detail-grid">{widgets.health}{widgets.trend}{widgets["affected-assets"]}{widgets["recent-incidents"]}</div>
     )}
@@ -158,6 +162,7 @@ export function Overview({ hours, revision, navigate, admin, operate, mode }: {
   if (mode === "NOC Dashboard") return <div className="stack">
     <div className="page-heading"><div><h1>NOC Dashboard</h1><p>Infrastructure health and active operations</p></div></div>
     <div className="kpis">{widgets.assets}{widgets.availability}{widgets["active-alerts"]}{widgets.incidents}</div>
+    {widgets["ingress-flow"]}
     <div className="detail-grid">{widgets.health}{widgets.trend}{widgets.integrations}{widgets["affected-assets"]}</div>
   </div>;
 
