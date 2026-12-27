@@ -82,6 +82,10 @@ internal static class NocPlatform
         noc.MapPost("/reports/scheduled/{id:guid}/run", RunScheduledReport).RequireAuthorization("Operate");
         noc.MapPost("/webhooks/{id:guid}/test", TestWebhookEndpoint).RequireAuthorization("Admin");
         noc.MapGet("/workers/status", GetWorkersStatus).RequireAuthorization("Operate");
+        noc.MapGet("/netbird/config", GetNetBirdConfig).RequireAuthorization("Admin");
+        noc.MapPut("/netbird/config", UpdateNetBirdConfig).RequireAuthorization("Admin");
+        noc.MapPost("/netbird/sync", SyncNetBirdPeers).RequireAuthorization("Operate");
+        noc.MapGet("/netbird/peers", GetNetBirdPeers).RequireAuthorization("Operate");
     }
 
     private static bool CanOperate(HttpContext c) => c.User.IsInRole("Admin") || c.User.IsInRole("Operator");
@@ -1237,4 +1241,58 @@ internal static class NocPlatform
             expiringContracts,
         });
     }
+
+    private static async Task<IResult> GetNetBirdConfig(Store db, NetBirdLiveStore nb, CancellationToken ct)
+    {
+        var (cfg, hasToken) = await nb.LoadConfigAsync(db, ct);
+        return Results.Ok(new
+        {
+            configured = !string.IsNullOrWhiteSpace(cfg.BaseUrl) && hasToken,
+            enabled = cfg.Enabled,
+            baseUrl = cfg.BaseUrl,
+            site = cfg.Site,
+            sourceInstance = cfg.SourceInstance,
+            freshnessThresholdSeconds = cfg.FreshnessThresholdSeconds,
+            pollIntervalSeconds = cfg.PollIntervalSeconds,
+            hasToken,
+            lastSyncAt = nb.LastSyncAt,
+            lastError = nb.LastError,
+        });
+    }
+
+    private static async Task<IResult> UpdateNetBirdConfig(
+        NetBirdConfigInput input,
+        HttpContext c,
+        Store db,
+        NetBirdLiveStore nb,
+        CancellationToken ct)
+    {
+        var (ok, error, cfg, hasToken) = await nb.SaveConfigAsync(db, c, input, ct);
+        if (!ok || cfg is null) return Results.BadRequest(new { error = error ?? "Invalid NetBird config." });
+        return Results.Ok(new
+        {
+            configured = !string.IsNullOrWhiteSpace(cfg.BaseUrl) && hasToken,
+            enabled = cfg.Enabled,
+            baseUrl = cfg.BaseUrl,
+            site = cfg.Site,
+            sourceInstance = cfg.SourceInstance,
+            freshnessThresholdSeconds = cfg.FreshnessThresholdSeconds,
+            pollIntervalSeconds = cfg.PollIntervalSeconds,
+            hasToken,
+            lastSyncAt = nb.LastSyncAt,
+            lastError = nb.LastError,
+        });
+    }
+
+    private static async Task<IResult> SyncNetBirdPeers(HttpContext c, Store db, NetBirdLiveStore nb, CancellationToken ct)
+    {
+        var (ok, error, peerCount) = await nb.SyncNowAsync(db, ct);
+        if (!ok) return Results.BadRequest(new { error = error ?? "NetBird sync failed." });
+        Operations.Record(db, c, "NetBird", Guid.Empty, "Synced NetBird peers", $"Fetched {peerCount} peers");
+        await db.SaveChangesAsync(ct);
+        return Results.Ok(await nb.QueryPeersAsync(db, null, ct));
+    }
+
+    private static async Task<IResult> GetNetBirdPeers(Store db, NetBirdLiveStore nb, CancellationToken ct, string? site)
+        => Results.Ok(await nb.QueryPeersAsync(db, site, ct));
 }
