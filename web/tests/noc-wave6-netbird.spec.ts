@@ -54,8 +54,8 @@ test("Wave 6 NetBird live UI: renders connected/disconnected/stale/unknown peers
 
   await page.goto("/noc/network/vpn-monitoring");
   await expect(page.getByText("NetBird Mesh Peer Availability (Read-Only)")).toBeVisible();
-  await expect(page.getByText("bkk-edge-gw-01", { exact: true })).toBeVisible();
-  await expect(page.getByText("bkk-unobserved-04", { exact: true })).toBeVisible();
+  await expect(page.getByRole("table").getByText("bkk-edge-gw-01", { exact: true })).toBeVisible();
+  await expect(page.getByRole("table").getByText("bkk-unobserved-04", { exact: true })).toBeVisible();
   await expect(page.getByRole("cell", { name: "Unobserved", exact: true })).toBeVisible();
 
   await page.getByRole("button", { name: "Sync NetBird now" }).click();

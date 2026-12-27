@@ -8,6 +8,7 @@ import { Fields, Panel, Pill, State } from "./shared";
 import type { ViewProps } from "./views";
 import { NocRecordsPanel, statusTone, type NocRecordItem } from "./noc-records-panel";
 import { NocMarkdown } from "./noc-markdown";
+import { cubicPath, FlowCanvas, FlowCard, flowColor, FlowEdge } from "./noc-flow-kit";
 
 type DbHealthResponse = {
   status: string;
@@ -100,6 +101,115 @@ export function NocServicesExtraView({ query, navigate, revision, user, title }:
               <div><span>Deliveries queued / failed</span><strong>{dbHealth.value.tables.deliveriesQueued} / {dbHealth.value.tables.deliveriesFailed}</strong></div>
               <div><span>Last verified restore</span><strong>{dbHealth.value.lastRestore ? date(dbHealth.value.lastRestore) : "None"}</strong></div>
             </div>
+            <Panel title="Live Database & Ingestion Data Pipeline">
+              {(() => {
+                const ext = (externalDbs.value ?? []).slice(0, 4);
+                const rightCount = Math.max(1, ext.length + 1);
+                const dbH = Math.max(300, 48 + rightCount * 62 + Math.max(0, rightCount - 1) * 14 + 24);
+                const inner = dbH - 72;
+                const midY = 48 + inner / 2;
+                const queueStatus = dbHealth.value.tables.deliveriesFailed > 0 ? "Degraded" : dbHealth.value.tables.deliveriesQueued > 20 ? "Warning" : "Healthy";
+                const pgStatus = dbHealth.value.status === "Healthy" ? "Healthy" : "Degraded";
+                const rightNodes = [
+                  ...ext.map(e => ({
+                    id: e.id,
+                    title: e.title,
+                    sub: `${String(e.metadata?.engine || "External DB")} · ${e.metadata?.latencyMs != null ? `${String(e.metadata.latencyMs)}ms` : e.status}`,
+                    badge: "DB",
+                    status: e.status,
+                    accent: "#a78bfa",
+                    onClick: undefined as (() => void) | undefined,
+                  })),
+                  {
+                    id: "restore-drill",
+                    title: "Restore Verification",
+                    sub: dbHealth.value.lastRestore ? `Verified ${date(dbHealth.value.lastRestore)}` : "No drill recorded yet",
+                    badge: "DR",
+                    status: dbHealth.value.lastRestore ? "Healthy" : "Warning",
+                    accent: "#34d399",
+                    onClick: () => navigate("noc-backup", { section: "restore" }),
+                  },
+                ];
+                return (
+                  <FlowCanvas
+                    ariaLabel="Animated database and ingestion pipeline flow"
+                    width={980}
+                    height={dbH}
+                    idPrefix="noc-db"
+                    stages={[
+                      { x: 112, label: "INGESTION QUEUE" },
+                      { x: 468, label: "POSTGRESQL CORE" },
+                      { x: 830, label: "EXTERNAL DB & RECOVERY" },
+                    ]}
+                  >
+                    <FlowEdge
+                      d={cubicPath(214, midY, 354, midY)}
+                      color={flowColor(queueStatus, "#38bdf8")}
+                      glowId="noc-db-glow"
+                      active
+                      dur="1.8s"
+                      label={`${dbHealth.value.pingMs} ms`}
+                      midX={284}
+                      midY={midY}
+                    />
+                    {rightNodes.map((rn, idx) => {
+                      const total = rightNodes.length * 62 + Math.max(0, rightNodes.length - 1) * 14;
+                      const y = 48 + (inner - total) / 2 + idx * 76;
+                      const cy = y + 31;
+                      const col = flowColor(rn.status, rn.accent);
+                      return (
+                        <g key={rn.id}>
+                          <FlowEdge d={cubicPath(582, midY, 706, cy)} color={col} glowId="noc-db-glow" active={rn.status !== "Warning"} dur="2.3s" />
+                          <FlowCard
+                            x={706}
+                            y={y}
+                            w={250}
+                            h={62}
+                            title={rn.title}
+                            subtitle={rn.sub}
+                            badge={rn.badge}
+                            accent={rn.accent}
+                            statusColor={col}
+                            glowId="noc-db-glow"
+                            pulse={rn.status === "Degraded" || rn.status === "Offline"}
+                            onClick={rn.onClick}
+                          />
+                        </g>
+                      );
+                    })}
+                    <FlowCard
+                      x={24}
+                      y={midY - 46}
+                      w={190}
+                      h={92}
+                      title="Delivery Queue"
+                      subtitle={`${dbHealth.value.tables.deliveriesQueued} queued`}
+                      metric={`${dbHealth.value.tables.deliveriesFailed} failed`}
+                      badge="MQ"
+                      accent="#38bdf8"
+                      statusColor={flowColor(queueStatus, "#38bdf8")}
+                      glowId="noc-db-glow"
+                      pulse={queueStatus === "Degraded"}
+                      onClick={() => navigate("noc-automation", { section: "history" })}
+                    />
+                    <FlowCard
+                      x={354}
+                      y={midY - 52}
+                      w={228}
+                      h={104}
+                      title="PostgreSQL Core"
+                      subtitle={`${dbHealth.value.pingMs} ms ping · ${dbHealth.value.status}`}
+                      metric={`${dbHealth.value.tables.metrics.toLocaleString()} metrics · ${dbHealth.value.tables.alerts.toLocaleString()} alerts`}
+                      badge="PG"
+                      accent="#2dd4bf"
+                      statusColor={flowColor(pgStatus, "#2dd4bf")}
+                      glowId="noc-db-glow"
+                      pulse
+                    />
+                  </FlowCanvas>
+                );
+              })()}
+            </Panel>
             <Panel title="PostgreSQL table row counts">
               <Fields
                 entries={[
@@ -360,12 +470,18 @@ export function NocContainersView({ query, navigate, revision, user, title }: Vi
   const meta = CONTAINER_META[section] ?? CONTAINER_META.clusters;
   const canOperate = user.role !== "Viewer";
   const traces = useRead<TrafficTraceList>(section === "ingress" && canOperate ? "/traffic-trace" : null, revision);
-  const assets = useRead<Page<Asset>>(section === "nodes" ? "/assets" : null, revision);
-  const containerRecords = useRead<NocRecordItem[]>(section === "workloads" || section === "volumes" ? "/noc/records/container-item" : null, revision);
+  const assets = useRead<Page<Asset>>(section === "nodes" || section === "clusters" ? "/assets" : null, revision);
+  const containerRecords = useRead<NocRecordItem[]>(
+    section === "clusters" || section === "workloads" || section === "volumes" ? "/noc/records/container-item" : null,
+    revision,
+  );
   const crashWorkloads = (containerRecords.value ?? []).filter(r =>
     (r.metadata?.category === "workloads" || !r.metadata?.category)
     && (r.status === "Degraded" || Number(r.metadata?.restarts ?? 0) >= 3));
   const pvcItems = (containerRecords.value ?? []).filter(r => r.metadata?.category === "volumes" && r.metadata?.usedPct != null);
+  const k8sNodes = (containerRecords.value ?? []).filter(r => r.metadata?.category === "nodes");
+  const k8sWorkloads = (containerRecords.value ?? []).filter(r => r.metadata?.category === "workloads" || !r.metadata?.category);
+  const k8sIngress = (containerRecords.value ?? []).filter(r => r.metadata?.category === "ingress");
 
   return (
     <div className="stack">
@@ -382,6 +498,119 @@ export function NocContainersView({ query, navigate, revision, user, title }: Vi
           </div>
         )}
       </div>
+
+      {(section === "clusters" || section === "workloads") && (
+        <Panel title="Animated K3s / Container Mesh Flow">
+          {(() => {
+            const topWorkloads = k8sWorkloads.slice(0, 4);
+            const rowCount = Math.max(2, topWorkloads.length);
+            const cH = Math.max(300, 48 + rowCount * 62 + Math.max(0, rowCount - 1) * 14 + 24);
+            const inner = cH - 72;
+            const midY = 48 + inner / 2;
+            const nodeCount = k8sNodes.length || (assets.value?.items.length ?? 0);
+            const pvcCount = pvcItems.length;
+            return (
+              <FlowCanvas
+                ariaLabel="Animated Kubernetes and container mesh flow"
+                width={980}
+                height={cH}
+                idPrefix="noc-k8s"
+                stages={[
+                  { x: 112, label: "INGRESS CONTROLLER" },
+                  { x: 468, label: "CLUSTER NODES" },
+                  { x: 830, label: "WORKLOADS & STORAGE" },
+                ]}
+              >
+                <FlowEdge
+                  d={cubicPath(214, midY, 354, midY)}
+                  color="#22d3ee"
+                  glowId="noc-k8s-glow"
+                  active={k8sIngress.length > 0 || topWorkloads.length > 0}
+                  dur="2.0s"
+                  label={`${k8sIngress.length} ingress`}
+                  midX={284}
+                  midY={midY}
+                />
+                {topWorkloads.length === 0 ? (
+                  <>
+                    <FlowEdge d={cubicPath(582, midY, 706, midY)} color="#64748b" glowId="noc-k8s-glow" active={false} dur="3.8s" />
+                    <FlowCard
+                      x={706}
+                      y={midY - 31}
+                      w={250}
+                      h={62}
+                      title="Workloads & PVCs"
+                      subtitle={`${pvcCount} volumes · push k8s-collector`}
+                      badge="PD"
+                      accent="#a78bfa"
+                      statusColor="#64748b"
+                      glowId="noc-k8s-glow"
+                      onClick={() => navigate("noc-containers", { section: "workloads" })}
+                    />
+                  </>
+                ) : (
+                  topWorkloads.map((w, idx) => {
+                    const total = topWorkloads.length * 62 + Math.max(0, topWorkloads.length - 1) * 14;
+                    const y = 48 + (inner - total) / 2 + idx * 76;
+                    const cy = y + 31;
+                    const restarts = Number(w.metadata?.restarts ?? 0);
+                    const bad = w.status === "Degraded" || restarts >= 3;
+                    const col = flowColor(bad ? "Degraded" : w.status, "#a78bfa");
+                    return (
+                      <g key={w.id}>
+                        <FlowEdge d={cubicPath(582, midY, 706, cy)} color={col} glowId="noc-k8s-glow" active dur={bad ? "1.5s" : "2.2s"} />
+                        <FlowCard
+                          x={706}
+                          y={y}
+                          w={250}
+                          h={62}
+                          title={w.title}
+                          subtitle={`${String(w.metadata?.replicas || w.status)} · ${restarts} restarts`}
+                          badge="PD"
+                          accent="#a78bfa"
+                          statusColor={col}
+                          glowId="noc-k8s-glow"
+                          pulse={bad}
+                          onClick={() => navigate("noc-containers", { section: "workloads" })}
+                        />
+                      </g>
+                    );
+                  })
+                )}
+                <FlowCard
+                  x={24}
+                  y={midY - 46}
+                  w={190}
+                  h={92}
+                  title="K3s Ingress"
+                  subtitle="Traefik / Ingress"
+                  metric={`${k8sIngress.length} routes tracked`}
+                  badge="IN"
+                  accent="#22d3ee"
+                  statusColor={k8sIngress.length > 0 ? "#22d3ee" : "#64748b"}
+                  glowId="noc-k8s-glow"
+                  onClick={() => navigate("noc-containers", { section: "ingress" })}
+                />
+                <FlowCard
+                  x={354}
+                  y={midY - 52}
+                  w={228}
+                  h={104}
+                  title="Cluster Nodes"
+                  subtitle={`${nodeCount} nodes · ${pvcCount} PVCs`}
+                  metric={crashWorkloads.length > 0 ? `${crashWorkloads.length} degraded workload(s)` : `${topWorkloads.length} active workloads`}
+                  badge="K3"
+                  accent="#a78bfa"
+                  statusColor={crashWorkloads.length > 0 ? "#f43f5e" : "#2dd4bf"}
+                  glowId="noc-k8s-glow"
+                  pulse={crashWorkloads.length > 0}
+                  onClick={() => navigate("noc-containers", { section: "nodes" })}
+                />
+              </FlowCanvas>
+            );
+          })()}
+        </Panel>
+      )}
 
       {section === "ingress" && canOperate && traces.value && (
         <Panel title="Observed Traefik ingress routes (last 24h)">
