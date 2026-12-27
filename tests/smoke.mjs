@@ -729,6 +729,9 @@ assert(Array.isArray(wrViewer.checklist) && wrViewer.checklist.length >= 5);
 if (wrViewer.correlated) assert.equal(wrViewer.correlated.firewallBlocks, null);
 const wrOp = await operator.request("/noc/war-room");
 assert(Array.isArray(wrOp.queue));
+const statusPageRes = await viewer.request("/noc/status-page");
+assert(typeof statusPageRes.overallState === "string" && Array.isArray(statusPageRes.groups));
+assert.equal(statusPageRes.groups.length, 5);
 await viewer.request("/noc/synthetic", { method: "POST", expected: 403, body: { title: "Viewer Denied", target: "https://example.com" } });
 await operator.request("/noc/synthetic", { method: "POST", expected: 400, body: { title: "Loopback SSRF", target: "https://127.0.0.1:443" } });
 const synthCreated = await operator.request("/noc/synthetic", { method: "POST", expected: 201,

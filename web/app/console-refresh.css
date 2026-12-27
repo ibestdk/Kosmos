@@ -436,6 +436,75 @@ html:has(.console) { scroll-padding-top: 66px; }
 }
 .noc-war-check-btn.is-done { color: #10b981; border-color: color-mix(in srgb, #10b981 40%, var(--border)); text-decoration: line-through; }
 .noc-war-timeline li { padding: .35rem .45rem; border-left: 2px solid var(--border); font-size: .78rem; }
+/* Live Service Status Page */
+.noc-status-hero {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem;
+  padding: .9rem 1.1rem; border-radius: .75rem; border: 1px solid var(--border);
+}
+.noc-status-hero-main { display: flex; align-items: center; gap: .7rem; }
+.noc-status-hero[data-tone="up"] { border-color: color-mix(in srgb, #10b981 48%, var(--border)); background: color-mix(in srgb, #10b981 12%, var(--card)); color: #10b981; }
+.noc-status-hero[data-tone="warn"] { border-color: color-mix(in srgb, #f59e0b 52%, var(--border)); background: color-mix(in srgb, #f59e0b 12%, var(--card)); color: #f59e0b; }
+.noc-status-hero[data-tone="down"] { border-color: color-mix(in srgb, #f43f5e 55%, var(--border)); background: color-mix(in srgb, #f43f5e 14%, var(--card)); color: #f43f5e; }
+.noc-status-hero strong { font-size: 1.05rem; color: var(--foreground); }
+.noc-status-banner {
+  display: flex; align-items: flex-start; gap: .6rem; padding: .65rem .85rem;
+  border-radius: .65rem; border: 1px solid var(--border); font-size: .82rem;
+}
+.noc-status-banner[data-tone="maint"] { border-color: color-mix(in srgb, #38bdf8 45%, var(--border)); background: color-mix(in srgb, #38bdf8 10%, var(--card)); }
+.noc-status-banner[data-tone="incident"] { border-color: color-mix(in srgb, #f43f5e 48%, var(--border)); background: color-mix(in srgb, #f43f5e 10%, var(--card)); }
+.noc-status-group {
+  border: 1px solid var(--border); border-radius: .7rem; padding: .8rem .95rem;
+  background: color-mix(in srgb, var(--card) 92%, var(--panel-shade)); display: flex; flex-direction: column; gap: .65rem;
+}
+.noc-status-group-head { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
+.noc-status-group-head h3 { margin: 0; font-size: .88rem; font-weight: 650; }
+.noc-status-comp { display: flex; flex-direction: column; gap: .35rem; padding-top: .45rem; border-top: 1px dashed var(--border); }
+.noc-status-comp-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .4rem; font-size: .82rem; }
+.noc-status-bars-30 { display: grid; grid-template-columns: repeat(30, minmax(0, 1fr)); gap: 3px; height: 22px; }
+.noc-status-day { border-radius: 3px; background: color-mix(in srgb, var(--border) 60%, transparent); }
+.noc-status-day[data-state="up"] { background: #10b981; }
+.noc-status-day[data-state="degraded"] { background: #f59e0b; }
+.noc-status-day[data-state="down"] { background: #f43f5e; }
+.noc-status-axis { display: flex; justify-content: space-between; font-size: .68rem; color: var(--muted-foreground); }
+/* Interactive Switch Port Faceplate Matrix & Clickable Rack Drill-Down */
+.noc-rack-slot-btn { width: 100%; text-align: left; cursor: pointer; color: inherit; transition: border-color 140ms ease, background 140ms ease; }
+.noc-rack-slot-btn:hover, .noc-rack-slot-btn.is-selected { border-color: #38bdf8; background: color-mix(in srgb, #38bdf8 12%, var(--card)); }
+.noc-sw-chassis {
+  border-radius: .75rem; border: 1px solid var(--border); padding: .85rem 1rem;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--panel-shade) 90%, #020617), color-mix(in srgb, var(--card) 94%, #0f172a));
+  display: flex; flex-direction: column; gap: .75rem;
+}
+.noc-sw-chassis-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .5rem; font-size: .82rem; }
+.noc-sw-legend { display: flex; flex-wrap: wrap; gap: .6rem; font-size: .72rem; color: var(--muted-foreground); }
+.noc-sw-dot { display: inline-flex; align-items: center; gap: .3rem; }
+.noc-sw-dot::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #64748b; }
+.noc-sw-dot[data-state="up"]::before { background: #10b981; box-shadow: 0 0 6px #10b981; }
+.noc-sw-dot[data-state="hot"]::before { background: #f59e0b; box-shadow: 0 0 6px #f59e0b; }
+.noc-sw-dot[data-state="down"]::before { background: #f43f5e; box-shadow: 0 0 6px #f43f5e; }
+.noc-sw-faceplate { display: flex; flex-wrap: wrap; gap: .85rem; align-items: stretch; overflow-x: auto; padding-bottom: .2rem; }
+.noc-sw-rj45-bank { display: flex; flex-direction: column; gap: .35rem; flex: 1; min-width: 520px; }
+.noc-sw-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(34px, 1fr)); gap: .3rem; }
+.noc-sw-sfp-bank { display: grid; grid-template-columns: repeat(2, 56px); gap: .35rem; padding-left: .75rem; border-left: 1px dashed var(--border); align-content: center; }
+.noc-sw-port {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  height: 36px; border-radius: 6px; border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--background) 80%, var(--card)); color: var(--foreground);
+  cursor: pointer; font-size: .68rem; font-weight: 650; padding: 2px;
+  transition: transform 110ms ease, border-color 110ms ease, box-shadow 110ms ease;
+}
+.noc-sw-port:hover { transform: translateY(-1px); border-color: #38bdf8; }
+.noc-sw-port.is-active { border-color: #38bdf8; box-shadow: 0 0 0 2px color-mix(in srgb, #38bdf8 35%, transparent); }
+.noc-sw-led { width: 8px; height: 8px; border-radius: 50%; background: color-mix(in srgb, var(--muted-foreground) 35%, transparent); }
+.noc-sw-port[data-state="up"] .noc-sw-led { background: #10b981; box-shadow: 0 0 8px #10b981; }
+.noc-sw-port[data-state="hot"] .noc-sw-led { background: #f59e0b; box-shadow: 0 0 8px #f59e0b; }
+.noc-sw-port[data-state="down"] .noc-sw-led { background: #f43f5e; box-shadow: 0 0 8px #f43f5e; }
+.noc-sw-sfp { height: 36px; background: color-mix(in srgb, #0ea5e9 10%, var(--background)); }
+.noc-sw-num { font-variant-numeric: tabular-nums; line-height: 1; }
+.noc-sw-inspector {
+  border-radius: .65rem; border: 1px solid var(--border); padding: .7rem .85rem;
+  background: color-mix(in srgb, var(--card) 92%, var(--panel-shade)); display: flex; flex-direction: column; gap: .6rem;
+}
+.noc-sw-inspector-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .5rem; }
 /* Synthetic Prober & 48-bar Uptime Strips */
 .noc-synth-list { display: grid; gap: .75rem; }
 .noc-synth-card {
