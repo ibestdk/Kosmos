@@ -396,3 +396,22 @@ html:has(.console) { scroll-padding-top: 66px; }
 @media (prefers-reduced-motion: reduce) {
   .noc-flow-stream, .noc-flow-beacon { animation: none; }
 }
+
+/* Executive SLA & Incident Report + Print / PDF Export */
+.noc-exec-print-header {
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline;
+  gap: .5rem; padding-bottom: .5rem; border-bottom: 1px solid var(--border);
+}
+.noc-exec-country-row {
+  display: flex; flex-direction: column; gap: .25rem;
+  padding: .3rem .45rem; border-radius: .45rem; border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--card) 90%, var(--panel-shade)); font-size: .8rem;
+}
+@media print {
+  aside, nav, header, .sidebar, .topbar, .noc-no-print, button.link-button::after { display: none !important; }
+  body, main, .noc-exec-report, .panel {
+    background: #ffffff !important; color: #0f172a !important;
+    box-shadow: none !important; border-color: #cbd5e1 !important;
+  }
+  .noc-exec-report { break-inside: avoid; page-break-inside: avoid; }
+}
