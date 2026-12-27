@@ -105,6 +105,12 @@ builder.Services.AddSingleton<Notifications>();
 builder.Services.AddHostedService<NotificationWorker>();
 builder.Services.AddSingleton<NocWorkerState>();
 builder.Services.AddHostedService<NocBackgroundWorker>();
+builder.Services.AddHttpClient("NetBird", c =>
+    { c.Timeout = TimeSpan.FromSeconds(10); c.MaxResponseContentBufferSize = 2 * 1024 * 1024; })
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
+    .RemoveAllLoggers();
+builder.Services.AddSingleton<NetBirdLiveStore>();
+builder.Services.AddHostedService<NetBirdPollerWorker>();
 builder.Services.AddHttpClient("Notifications", c => c.Timeout = TimeSpan.FromSeconds(12))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
     .RemoveAllLoggers();

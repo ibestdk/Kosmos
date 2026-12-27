@@ -672,6 +672,19 @@ await client.request("/noc/records/scheduled-report/" + repRec.id, { method: "DE
 await viewer.request("/noc/workers/status", { expected: 403 });
 const workerStatus = await operator.request("/noc/workers/status");
 assert(typeof workerStatus.enabled === "boolean" && typeof workerStatus.activeDnsProbes === "number");
+await viewer.request("/noc/netbird/peers", { expected: 403 });
+await operator.request("/noc/netbird/config", { expected: 403 });
+const nbPeers = await operator.request("/noc/netbird/peers");
+assert.equal(nbPeers.configured, false);
+await client.request("/noc/netbird/config", { method: "PUT", expected: 400,
+  body: { enabled: true, baseUrl: "http://127.0.0.1:8080", site: "HQ", sourceInstance: "nb-test", apiToken: "nbp_test_token_123456" } });
+const nbSaved = await client.request("/noc/netbird/config", { method: "PUT", expected: 200,
+  body: { enabled: false, baseUrl: "", site: "HQ", sourceInstance: "nb-test", apiToken: "nbp_secret_never_echo" } });
+assert.equal(nbSaved.hasToken, true);
+assert(!JSON.stringify(nbSaved).includes("nbp_secret_never_echo"));
+const nbCleared = await client.request("/noc/netbird/config", { method: "PUT", expected: 200,
+  body: { enabled: false, baseUrl: "", site: "HQ", sourceInstance: "nb-test", clearToken: true } });
+assert.equal(nbCleared.hasToken, false);
 console.log("PASS NOC Platform APIs (records RBAC/CRUD, topology, unified logs, database health, capacity, AI insights)");
 
 await client.request("/integrations/" + integrations.zabbix.id + "/credential/revoke", { method: "POST", expected: 204 });

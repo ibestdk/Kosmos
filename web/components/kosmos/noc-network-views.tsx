@@ -3,7 +3,8 @@
 import { useMemo, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { date, searchString, useRead, type Activity, type Asset, type Page } from "./api";
+import { Input } from "@/components/ui/input";
+import { date, request, searchString, useRead, type Activity, type Asset, type Page } from "./api";
 import { Fields, Panel, Pill, State } from "./shared";
 import type { ViewProps } from "./views";
 import { formatLatencyMs, formatPacketLossPct } from "./latency-loss-model";
@@ -40,6 +41,45 @@ type TopologyResponse = {
 type FirewallPortRow = { label: string; count: number; detail?: string };
 type UptimeProbe = { id: string; name: string; site: string; enabled: boolean; lastSeenAt?: string | null };
 type OpenVpnStatus = { state: string; sessions: number; usableSessions: number; checkedAt: string };
+type NetBirdPeersResponse = {
+  configured: boolean;
+  enabled: boolean;
+  site: string;
+  sourceInstance: string;
+  lastSyncAt?: string | null;
+  lastError?: string | null;
+  evaluatedAtUtc: string;
+  freshnessThresholdSeconds: number;
+  siteAccessDenied: boolean;
+  summary: { total: number; connected: number; disconnected: number; stale: number; unknown: number; duplicateObservationsMerged: number; rejectedInvalidRecords: number };
+  peers: {
+    site: string;
+    sourceInstance: string;
+    peerKey: string;
+    providerPeerId: string;
+    displayName: string;
+    overlayIp?: string | null;
+    dnsLabel?: string | null;
+    reportedState: string;
+    availabilityState: string;
+    freshness: string;
+    observedAtUtc?: string | null;
+    ageSeconds?: number | null;
+    duplicateObservations: number;
+  }[];
+};
+type NetBirdConfigResponse = {
+  configured: boolean;
+  enabled: boolean;
+  baseUrl: string;
+  site: string;
+  sourceInstance: string;
+  freshnessThresholdSeconds: number;
+  pollIntervalSeconds: number;
+  hasToken: boolean;
+  lastSyncAt?: string | null;
+  lastError?: string | null;
+};
 
 const formatMbps = (bps?: number | null) => (bps == null ? "—" : `${(bps / 1_000_000).toFixed(2)} Mb/s`);
 
@@ -252,6 +292,21 @@ export function NocNetworkSectionView(props: ViewProps) {
   const probes = useRead<UptimeProbe[]>(section === "wan" && canOperate ? "/uptime-probes" : null, revision);
   const vpnStatus = useRead<OpenVpnStatus>(section === "vpn" && isAdmin ? "/integrations/openvpn-status" : null, revision);
   const vpnAudit = useRead<Page<Activity>>(section === "vpn" && isAdmin ? "/auth-audit?outcome=Success" : null, revision);
+  const [nbRev, setNbRev] = useState(0);
+  const [nbSyncing, setNbSyncing] = useState(false);
+  const [nbNotice, setNbNotice] = useState("");
+  const [nbConfigOpen, setNbConfigOpen] = useState(false);
+  const [nbUrl, setNbUrl] = useState("");
+  const [nbSite, setNbSite] = useState("Default");
+  const [nbInstance, setNbInstance] = useState("netbird-primary");
+  const [nbFreshness, setNbFreshness] = useState("300");
+  const [nbPoll, setNbPoll] = useState("300");
+  const [nbEnabled, setNbEnabled] = useState(true);
+  const [nbToken, setNbToken] = useState("");
+  const [nbSaving, setNbSaving] = useState(false);
+
+  const nbPeers = useRead<NetBirdPeersResponse>(section === "vpn" && canOperate ? "/noc/netbird/peers" : null, revision + nbRev);
+  const nbConfig = useRead<NetBirdConfigResponse>(section === "vpn" && isAdmin ? "/noc/netbird/config" : null, revision + nbRev);
 
   if (section === "topology") return <NetworkTopologyView {...props} />;
 
@@ -553,14 +608,191 @@ export function NocNetworkSectionView(props: ViewProps) {
 
   if (section === "vpn") {
     const vpnLogins = (vpnAudit.value?.items ?? []).filter(x => Boolean(x.vpnType));
+
+    function openNetBirdConfig() {
+      if (nbConfig.value) {
+        setNbUrl(nbConfig.value.baseUrl || "");
+        setNbSite(nbConfig.value.site || "Default");
+        setNbInstance(nbConfig.value.sourceInstance || "netbird-primary");
+        setNbFreshness(String(nbConfig.value.freshnessThresholdSeconds || 300));
+        setNbPoll(String(nbConfig.value.pollIntervalSeconds || 300));
+        setNbEnabled(nbConfig.value.enabled);
+      }
+      setNbToken("");
+      setNbConfigOpen(v => !v);
+    }
+
+    async function saveNetBirdConfig(event: React.FormEvent, clearToken = false) {
+      event.preventDefault();
+      setNbSaving(true);
+      setNbNotice("");
+      try {
+        await request("/noc/netbird/config", "PUT", {
+          enabled: nbEnabled,
+          baseUrl: nbUrl.trim(),
+          site: nbSite.trim(),
+          sourceInstance: nbInstance.trim(),
+          freshnessThresholdSeconds: Number(nbFreshness) || 300,
+          pollIntervalSeconds: Number(nbPoll) || 300,
+          apiToken: clearToken ? null : (nbToken.trim() || null),
+          clearToken,
+        });
+        setNbToken("");
+        setNbConfigOpen(false);
+        setNbNotice(clearToken ? "Cleared stored NetBird API token." : "Saved NetBird configuration (token stored encrypted server-side).");
+        setNbRev(x => x + 1);
+      } catch (e) {
+        setNbNotice(e instanceof Error ? e.message : "Could not save NetBird configuration.");
+      } finally {
+        setNbSaving(false);
+      }
+    }
+
+    async function syncNetBird() {
+      setNbSyncing(true);
+      setNbNotice("");
+      try {
+        const res = await request<NetBirdPeersResponse>("/noc/netbird/sync", "POST");
+        setNbNotice(`Synced ${res.summary.total} NetBird peer(s): ${res.summary.connected} connected, ${res.summary.disconnected} disconnected, ${res.summary.stale} stale, ${res.summary.unknown} unknown.`);
+        setNbRev(x => x + 1);
+      } catch (e) {
+        setNbNotice(e instanceof Error ? e.message : "NetBird sync failed.");
+      } finally {
+        setNbSyncing(false);
+      }
+    }
+
     return (
       <div className="stack">
         <div className="page-heading">
           <div>
             <h1>{title || "VPN Monitoring"}</h1>
-            <p>Live OpenVPN audit status, VPN-attributed sessions, and NetBird / site-to-site VPN peer tracking.</p>
+            <p>Live NetBird mesh peer availability, OpenVPN audit status, VPN-attributed sessions, and site-to-site tunnel tracking.</p>
+          </div>
+          <div className="actions">
+            {canOperate && nbPeers.value?.configured && (
+              <Button type="button" size="sm" variant="secondary" disabled={nbSyncing} onClick={() => void syncNetBird()}>
+                <RefreshCw size={14} aria-hidden="true" />
+                {nbSyncing ? "Syncing…" : "Sync NetBird now"}
+              </Button>
+            )}
+            {isAdmin && (
+              <Button type="button" size="sm" variant="outline" onClick={openNetBirdConfig}>
+                {nbConfigOpen ? "Close NetBird Settings" : "Configure NetBird"}
+              </Button>
+            )}
           </div>
         </div>
+
+        {nbNotice && <p className="muted" role="status">{nbNotice}</p>}
+
+        {isAdmin && nbConfigOpen && (
+          <Panel title="NetBird Management API settings (server-side encrypted token)">
+            <form className="stack" onSubmit={e => void saveNetBirdConfig(e, false)}>
+              <div className="filters">
+                <label className="field">
+                  <span>Management API URL</span>
+                  <Input value={nbUrl} onChange={e => setNbUrl(e.target.value)} placeholder="https://api.netbird.io" maxLength={300} />
+                </label>
+                <label className="field">
+                  <span>Site</span>
+                  <Input value={nbSite} onChange={e => setNbSite(e.target.value)} placeholder="HQ-BKK" maxLength={100} />
+                </label>
+                <label className="field">
+                  <span>Source Instance</span>
+                  <Input value={nbInstance} onChange={e => setNbInstance(e.target.value)} placeholder="netbird-bkk" maxLength={100} />
+                </label>
+                <label className="field">
+                  <span>Freshness (sec)</span>
+                  <Input type="number" min={30} max={86400} value={nbFreshness} onChange={e => setNbFreshness(e.target.value)} />
+                </label>
+                <label className="field">
+                  <span>Poll Interval (sec)</span>
+                  <Input type="number" min={60} max={86400} value={nbPoll} onChange={e => setNbPoll(e.target.value)} />
+                </label>
+                <label className="field">
+                  <span>API Token (write-only{nbConfig.value?.hasToken ? " · stored" : ""})</span>
+                  <Input type="password" value={nbToken} onChange={e => setNbToken(e.target.value)} placeholder={nbConfig.value?.hasToken ? "Leave blank to keep stored token" : "Enter NetBird PAT"} maxLength={512} />
+                </label>
+                <label className="field">
+                  <span>Background Polling</span>
+                  <select value={nbEnabled ? "true" : "false"} onChange={e => setNbEnabled(e.target.value === "true")}>
+                    <option value="true">Enabled</option>
+                    <option value="false">Manual only</option>
+                  </select>
+                </label>
+              </div>
+              <div className="actions">
+                <Button type="submit" size="sm" disabled={nbSaving}>{nbSaving ? "Saving…" : "Save NetBird config"}</Button>
+                {nbConfig.value?.hasToken && (
+                  <Button type="button" size="sm" variant="outline" disabled={nbSaving} onClick={e => void saveNetBirdConfig(e, true)}>
+                    Clear stored token
+                  </Button>
+                )}
+              </div>
+            </form>
+          </Panel>
+        )}
+
+        {canOperate && (
+          <Panel title="NetBird Mesh Peer Availability (Read-Only)">
+            {!nbPeers.value ? (
+              <State error={nbPeers.error} retry={nbPeers.refresh}>Loading NetBird peer availability…</State>
+            ) : !nbPeers.value.configured ? (
+              <State>NetBird Management API is not configured yet. Administrators can configure a read-only server-side token using Configure NetBird above.</State>
+            ) : (
+              <div className="stack">
+                <div className="health-grid" aria-label="NetBird peer summary">
+                  <div><span>Connected</span><strong>{nbPeers.value.summary.connected}</strong></div>
+                  <div><span>Disconnected</span><strong>{nbPeers.value.summary.disconnected}</strong></div>
+                  <div><span>Stale (&gt;{nbPeers.value.freshnessThresholdSeconds}s)</span><strong>{nbPeers.value.summary.stale}</strong></div>
+                  <div><span>Unknown</span><strong>{nbPeers.value.summary.unknown}</strong></div>
+                </div>
+                <p className="muted">
+                  Site: {nbPeers.value.site} · Instance: {nbPeers.value.sourceInstance} · Last sync: {nbPeers.value.lastSyncAt ? date(nbPeers.value.lastSyncAt) : "Never"}
+                </p>
+                {nbPeers.value.lastError && <p className="error" role="alert">{nbPeers.value.lastError}</p>}
+                {!nbPeers.value.peers.length ? (
+                  <State>No NetBird peers synced yet. Click Sync NetBird now to fetch live peer availability.</State>
+                ) : (
+                  <div className="table-wrap">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th scope="col">Peer</th>
+                          <th scope="col">Overlay IP</th>
+                          <th scope="col">Reported</th>
+                          <th scope="col">Availability</th>
+                          <th scope="col">Freshness</th>
+                          <th scope="col">Observed</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {nbPeers.value.peers.map(peer => (
+                          <tr key={peer.peerKey}>
+                            <td>
+                              <strong>{peer.displayName}</strong>
+                              <div className="muted">{peer.dnsLabel || peer.providerPeerId}</div>
+                            </td>
+                            <td>{peer.overlayIp || "—"}</td>
+                            <td><Pill>{peer.reportedState}</Pill></td>
+                            <td>
+                              <Pill tone={peer.availabilityState === "connected" ? "healthy" : peer.availabilityState === "disconnected" ? "high" : peer.availabilityState === "stale" ? "medium" : undefined}>
+                                {peer.availabilityState}
+                              </Pill>
+                            </td>
+                            <td>{peer.freshness}{peer.ageSeconds != null ? ` (${peer.ageSeconds}s)` : ""}</td>
+                            <td>{peer.observedAtUtc ? date(peer.observedAtUtc) : "Unobserved"}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            )}
+          </Panel>
+        )}
         {isAdmin && (
           <div className="detail-grid">
             <Panel title="OPNsense OpenVPN audit">
