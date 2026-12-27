@@ -27,6 +27,7 @@ import {
   quadraticControlPoint,
 } from "./map-arcs";
 import { MAP_SOURCES, type MapSource } from "./map-sources";
+import { computeSurgeIntensity, useLivePulse } from "./use-live-pulse";
 
 export type { MapSource };
 
@@ -71,6 +72,7 @@ export function ConnectionsMap({
   const [policyAt, setPolicyAt] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
   const [copiedIp, setCopiedIp] = useState<string | null>(null);
+  const { surging, pulseCount } = useLivePulse(revision);
   const tabs = [MAP_SOURCES.wazuh];
   if (operate) {
     tabs.push(MAP_SOURCES.opnsense, MAP_SOURCES.haproxy, MAP_SOURCES.suricata);
@@ -83,11 +85,11 @@ export function ConnectionsMap({
   const { value, error, refresh } = useRead<Origins>(
     (active.id === "opnsense" ? "/overview/connections/opnsense?" + new URLSearchParams({
       hours, action, category, ...(policyAt ? { policyAt } : {}),
-    }) : "/overview/connections?" + new URLSearchParams({ source: active.id, hours })), active.id === "opnsense" ? 0 : revision,
+    }) : "/overview/connections?" + new URLSearchParams({ source: active.id, hours })), revision,
   );
   const drilldown = useRead<CountryIpsResponse>(
     selected ? "/overview/connections/country-ips?" + new URLSearchParams({ source: active.id, country: selected, hours, limit: "8" }) : null,
-    active.id === "opnsense" ? 0 : revision,
+    revision,
   );
   const drilldownItems = Array.isArray(drilldown.value?.items) ? drilldown.value.items : null;
   const copyIp = useCallback((ip: string) => {
@@ -140,6 +142,13 @@ export function ConnectionsMap({
           ) : <span className="muted">Wazuh source IPs</span>}
         </div>
         <div className="connection-map-meta">
+          <span
+            className={`noc-live-pill${surging ? " is-surging" : ""}`}
+            title={pulseCount > 0 ? `${pulseCount} live SignalR updates received` : "Live SignalR telemetry stream"}
+          >
+            <i aria-hidden="true" />
+            {surging ? "Live · Surge" : "Live"}
+          </span>
           {active.id === "opnsense" && <Button size="sm" variant="outline" onClick={refresh}>Refresh</Button>}
           {totalCount !== null && <span className="connection-map-total"><strong>{totalCount.toLocaleString()}</strong> {active.noun}</span>}
         </div>
@@ -166,8 +175,8 @@ export function ConnectionsMap({
         ) : opnsensePolicyForm}
       </div>}
       {error ? <State error={error} retry={refresh} /> : <div className="connection-map-grid">
-        <div className="connection-map-visual">
-          <WorldMap mapped={mapped} selected={selected} onSelect={setSelected} label={mapAriaLabel} />
+        <div className={`connection-map-visual${surging ? " is-surging" : ""}`}>
+          <WorldMap mapped={mapped} selected={selected} onSelect={setSelected} label={mapAriaLabel} surgeSignal={revision} />
           <div className="connection-map-caption">
             <span className="connection-map-selection">{current ? <><Country code={current.country} /> · <strong>{current.count.toLocaleString()}</strong></> : "Drag to pan · scroll or use controls to zoom"}</span>
             <span className="connection-map-legend-wrap">
@@ -257,8 +266,8 @@ export function countryName(code: string) {
   return countryNames.of(code) || code;
 }
 
-export function WorldMap({ mapped, selected, onSelect, label = "World map of connection origins by country" }: {
-  mapped: Map<string, CountryRow>; selected: string | null; onSelect: (country: string | null) => void; label?: string;
+export function WorldMap({ mapped, selected, onSelect, label = "World map of connection origins by country", surgeSignal = 0 }: {
+  mapped: Map<string, CountryRow>; selected: string | null; onSelect: (country: string | null) => void; label?: string; surgeSignal?: number;
 }) {
   const element = useRef<HTMLCanvasElement>(null);
   const projectionRef = useRef<GeoProjection | null>(null);
@@ -267,7 +276,16 @@ export function WorldMap({ mapped, selected, onSelect, label = "World map of con
   const [hovered, setHovered] = useState<HoveredCountry | null>(null);
   const [dragging, setDragging] = useState(false);
   const [arcsPaused, setArcsPaused] = useState(false);
+  const surgeUntilRef = useRef(0);
+  const prevSurgeRef = useRef(surgeSignal);
   const drag = useRef<{ pointerId: number; startX: number; startY: number; origin: MapViewport; moved: boolean } | null>(null);
+
+  useEffect(() => {
+    if (surgeSignal > prevSurgeRef.current) {
+      surgeUntilRef.current = performance.now() + 2400;
+    }
+    prevSurgeRef.current = surgeSignal;
+  }, [surgeSignal]);
 
   useEffect(() => {
     viewportRef.current = viewport;
@@ -433,9 +451,19 @@ export function WorldMap({ mapped, selected, onSelect, label = "World map of con
         context.restore();
       }
 
-      // Pulsing destination hub beacon on Thailand (Bangkok)
+      // Pulsing destination hub beacon on Thailand (Bangkok) + SignalR live arrival shockwave
       const pulse = prefersReducedMotion || arcsPaused ? 0.35 : ((nowMs * 0.00055) % 1);
+      const surge = prefersReducedMotion || arcsPaused ? 0 : computeSurgeIntensity(nowMs, surgeUntilRef.current, 2400);
       context.save();
+      if (surge > 0.01) {
+        const wave = 1 - surge;
+        context.beginPath();
+        context.arc(tx, ty, (8 + wave * 34) * strokeScale, 0, Math.PI * 2);
+        context.strokeStyle = "#38bdf8";
+        context.globalAlpha = surge * 0.85;
+        context.lineWidth = (2.2 * surge + 0.8) * strokeScale;
+        context.stroke();
+      }
       context.beginPath();
       context.arc(tx, ty, (5 + pulse * 13) * strokeScale, 0, Math.PI * 2);
       context.strokeStyle = "#2dd4bf";

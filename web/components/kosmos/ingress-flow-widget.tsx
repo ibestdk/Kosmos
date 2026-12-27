@@ -5,6 +5,7 @@ import { Pause, Play, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { searchString, useRead, type Navigate } from "./api";
 import { Panel, Pill, State } from "./shared";
+import { useLivePulse } from "./use-live-pulse";
 
 type FirewallNode = {
   id: string;
@@ -133,6 +134,7 @@ export function IngressFlowWidget({
   const [site, setSite] = useState("");
   const [paused, setPaused] = useState(false);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const { surging, pulseCount } = useLivePulse(revision);
 
   const flow = useRead<IngressFlowResponse>(
     "/noc/ingress-flow?" + searchString({ hours: String(hours), site }),
@@ -191,6 +193,15 @@ export function IngressFlowWidget({
       title="Ingress traffic flow"
       action={
         <div className="actions">
+          <span
+            className={`noc-live-pill${surging ? " is-surging" : ""}`}
+            role="status"
+            aria-live="polite"
+            title={pulseCount > 0 ? `${pulseCount} live SignalR updates received` : "Listening to live SignalR telemetry stream"}
+          >
+            <i aria-hidden="true" />
+            {surging ? "Live · Surge" : "Live"}
+          </span>
           {flow.value && flow.value.sites.length > 0 && (
             <select
               aria-label="Filter ingress flow by site"
@@ -226,7 +237,7 @@ export function IngressFlowWidget({
       {!flow.value ? (
         <State error={flow.error} retry={flow.refresh}>Loading live ingress traffic flow…</State>
       ) : (
-        <div className={`noc-flow-shell${paused ? " is-paused" : ""}`}>
+        <div className={`noc-flow-shell${paused ? " is-paused" : ""}${surging && !paused ? " is-surging" : ""}`}>
           <div className="noc-flow-canvas">
             <svg
               role="img"
