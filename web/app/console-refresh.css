@@ -416,6 +416,26 @@ html:has(.console) { scroll-padding-top: 66px; }
   .noc-exec-report { break-inside: avoid; page-break-inside: avoid; }
 }
 
+/* NOC Incident War Room */
+.noc-war-banner {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem;
+  padding: .75rem .95rem; border-radius: .7rem;
+  border: 1px solid color-mix(in srgb, #f43f5e 45%, var(--border));
+  background: color-mix(in srgb, #f43f5e 9%, var(--card));
+}
+.noc-war-box {
+  border: 1px solid var(--border); border-radius: .65rem; padding: .75rem .9rem;
+  background: color-mix(in srgb, var(--card) 92%, var(--panel-shade));
+  display: flex; flex-direction: column; gap: .5rem;
+}
+.noc-war-checklist, .noc-war-timeline { list-style: none; margin: 0; padding: 0; display: grid; gap: .38rem; font-size: .8rem; }
+.noc-war-check-btn {
+  display: flex; align-items: center; gap: .5rem; width: 100%; text-align: left;
+  padding: .38rem .5rem; border-radius: .45rem; border: 1px solid var(--border);
+  background: var(--card); color: var(--foreground); cursor: pointer; font-size: .8rem;
+}
+.noc-war-check-btn.is-done { color: #10b981; border-color: color-mix(in srgb, #10b981 40%, var(--border)); text-decoration: line-through; }
+.noc-war-timeline li { padding: .35rem .45rem; border-left: 2px solid var(--border); font-size: .78rem; }
 /* Live Service Status Page */
 .noc-status-hero {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem;

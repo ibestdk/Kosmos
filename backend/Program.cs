@@ -190,6 +190,7 @@ Ingestion.Map(app);
 Operations.Map(app);
 InfraLivePollers.Map(app);
 ExecutiveReport.Map(app);
+IncidentWarRoom.Map(app);
 StatusPage.Map(app);
 NocSyntheticProber.Map(app);
 UptimeAgents.Map(app);
