@@ -214,17 +214,51 @@ function reportedClient(event: Activity) {
 }
 
 function Audit({ query, navigate, auth }: ViewProps & { auth: boolean }) {
+  const [invalidRange, setInvalidRange] = useState(false);
+  const after = auditDate(query.after);
+  const before = auditDate(query.before);
+  const exportIsScoped = [query.actor, query.ip, query.country, query.outcome].some(Boolean);
+  const validRange = (!query.after || after) && (!query.before || before) &&
+    (!after || !before || Date.parse(query.after) < Date.parse(query.before));
+  const exportParams = searchString({ after: query.after || "", before: query.before || "" });
   const { value, error, refresh } = useRead<Page<Activity> & { maxMindAttribution?: boolean; dbIpAttribution?: boolean }>(
     (auth ? "/auth-audit?" : "/audit?") + searchString(query));
-  return <Panel title={auth ? "Authentication events" : "Operational activity"} action={auth && <a href="/api/v1/auth-audit/export">Export JSON</a>}>
-    {auth && <form key={searchString(query)} className="filters" onSubmit={e => {
+  const tab = auth ? "auth" : "audit";
+  return <Panel title={auth ? "Authentication events" : "Operational activity"}
+    action={auth && !exportIsScoped && validRange && <a href={"/api/v1/auth-audit/export" + (exportParams ? "?" + exportParams : "")}>Export JSON</a>}>
+    {auth && <p className="muted">{exportIsScoped
+      ? "Export is unavailable while actor, IP, country or outcome filters are active. The export API supports date filters only."
+      : "The JSON attachment contains up to 1,000 events in audit ID order and a cursor for a subsequent export. It uses the UTC dates shown here, or all accessible dates when no range is set."}</p>}
+    <form key={searchString(query)} className="filters" onSubmit={e => {
       e.preventDefault(); const f = new FormData(e.currentTarget);
-      navigate("settings", { tab: "auth", actor: field(f, "actor"), ip: field(f, "ip"), country: field(f, "country").toUpperCase(), outcome: field(f, "outcome") });
-    }}><Field label="Actor" name="actor" value={query.actor} /><Field label="IP address" name="ip" value={query.ip} />
-      <Field label="Country code" name="country" value={query.country} />
-      <Choice label="Outcome" name="outcome" value={query.outcome} optional="Any" options={["Success", "Failure", "Denied"]} />
-      <Button variant="outline" type="submit">Apply filters</Button><Button variant="ghost" type="button" onClick={() => navigate("settings", { tab: "auth" })}>Clear</Button>
-    </form>}
+      setInvalidRange(false);
+      if (!auth) {
+        navigate("settings", { tab, entity: field(f, "entity") });
+        return;
+      }
+      const start = field(f, "after"), end = field(f, "before");
+      const utcStart = start ? auditDate(start + "Z") : "";
+      const utcEnd = end ? auditDate(end + "Z") : "";
+      if ((start && !utcStart) || (end && !utcEnd) || (utcStart && utcEnd && utcStart >= utcEnd)) {
+        setInvalidRange(true);
+        return;
+      }
+      navigate("settings", { tab, actor: field(f, "actor"), ip: field(f, "ip"), country: field(f, "country").toUpperCase(),
+        outcome: field(f, "outcome"), after: utcStart ? utcStart + "Z" : "", before: utcEnd ? utcEnd + "Z" : "" });
+    }}>
+      {auth ? <>
+        <Field label="Actor" name="actor" value={query.actor} /><Field label="IP address" name="ip" value={query.ip} />
+        <Field label="Country code" name="country" value={query.country} />
+        <Choice label="Outcome" name="outcome" value={query.outcome} optional="Any" options={["Success", "Failure", "Denied"]} />
+        <label className="field"><span>From (UTC, inclusive)</span><input type="datetime-local" name="after" step="1" defaultValue={after} /></label>
+        <label className="field"><span>Before (UTC, exclusive)</span><input type="datetime-local" name="before" step="1" defaultValue={before} /></label>
+      </> : <Field label="Entity type" name="entity" value={query.entity} />}
+      <Button variant="outline" type="submit">Apply filters</Button><Button variant="ghost" type="button" onClick={() => {
+        setInvalidRange(false);
+        navigate("settings", { tab });
+      }}>Clear</Button>
+    </form>
+    {auth && (invalidRange || !validRange) && <State error="Choose a valid UTC range with From earlier than Before." />}
     {!value ? <State error={error} retry={refresh} /> : !value.items.length ? <State>No audit events match this view.</State> :
       <div className="table-wrap"><table><thead><tr><th>Time</th><th>Actor</th><th>Action</th>
         {auth ? <><th>Method</th><th>Outcome</th><th>Observed IP / Location</th><th>Reported device</th></> : <><th>Entity</th><th>Detail</th><th>IP</th></>}<th>Evidence</th></tr></thead>
@@ -245,4 +279,10 @@ function Audit({ query, navigate, auth }: ViewProps & { auth: boolean }) {
     {auth && value?.maxMindAttribution && <p className="muted">This product includes GeoLite2 data created by <a href="https://www.maxmind.com">MaxMind</a>.</p>}
     {auth && value?.dbIpAttribution && <p className="muted"><a href="https://db-ip.com/">IP Geolocation by DB-IP</a></p>}
   </Panel>;
+}
+
+function auditDate(value: string | undefined) {
+  if (!value || !/(?:Z|[+-]\d{2}:\d{2})$/.test(value)) return "";
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) ? date.toISOString().slice(0, 19) : "";
 }
