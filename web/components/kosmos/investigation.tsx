@@ -62,6 +62,9 @@ function InvestigationResults({ query, navigate, revision, onSource, target }: {
     <Panel title={value ? "Timeline · " + value.ip : "Timeline"}
       action={<Button size="sm" variant="ghost" onClick={() => { refresh(); if (showCounts) networkCounts.refresh(); }}>Refresh</Button>}>
       {!value ? <State error={error} retry={refresh} /> : <>
+        <p className="muted">Last {Math.min(168, Math.max(1, Number(query.hours || 24)))} hours · {query.source || "All available sources"}
+          {query.firewall && ` · OPNsense firewall: ${query.firewall}`}{query.site && ` · Wazuh site: ${query.site}`}</p>
+        <p className="muted">Network rows use source event time when recorded and receive time otherwise. Wazuh groups use last seen.</p>
         {value.country && <p className="muted">Source country · <Country code={value.country} /> {value.countrySources?.source && <>· {value.countrySources.source}</>}
           {value.countrySources?.secondaryCountry && value.countrySources.secondarySource && <> · {value.countrySources.secondarySource} <Country code={value.countrySources.secondaryCountry} /></>}
           {value.dbIpAttribution && <> · <a className="ip-link" href="https://db-ip.com/">IP Geolocation by DB-IP</a></>}</p>}
@@ -75,6 +78,7 @@ function InvestigationResults({ query, navigate, revision, onSource, target }: {
           </Button>)}
           {target && !showCounts && <Button size="sm" variant="ghost" onClick={() => setShowCounts(true)}>Show counts</Button>}
         </div>
+        {rows.length > 0 && <p role="status">{rows.length} selected across sources</p>}
         {showCounts && !networkCounts.value && <State error={networkCounts.error} retry={networkCounts.refresh}>Counting matching events…</State>}
         {!counts && value.items.length === value.limit && <p className="muted">Showing the latest {value.limit} matches.</p>}
         {total > value.limit && <p className="muted">Showing the latest {value.limit} of {total.toLocaleString()} matches.</p>}
