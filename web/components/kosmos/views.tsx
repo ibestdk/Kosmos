@@ -189,21 +189,52 @@ export function AssetDetail({ query, navigate, revision, user }: ViewProps) {
 
 export function Incidents({ query, navigate, revision, title }: ViewProps) {
   const { value, error, refresh } = useRead<Page<Incident>>("/incidents?" + searchString(query), revision);
-  const report = title === "Incident Reports";
+  const report = title === "Incident Reports" || query.mode === "reports";
   const review = title === "Post-Incident Review";
-  const analysis = title === "Root Cause Analysis";
+  const analysis = title === "Root Cause Analysis" || query.mode === "rca";
+  const timeline = title === "Incident Timeline" || query.mode === "timeline";
   const summaryMode = report ? "report" : review ? "review" : analysis ? "analysis" : null;
   const description = analysis ? "Open an incident to inspect linked evidence, affected services and AI analysis." :
     review ? "Review closed incidents and their recorded resolutions." :
     report ? "Review incident counts and time to resolution for the current selection." :
-    title === "Incident Timeline" ? "Select an incident to view its activity and evidence." :
+    timeline ? "Chronological timeline of opened, acknowledged, and closed incidents across sites." :
     query.minPriority === "3" ? "High and critical incidents" : "Track investigation, ownership, and resolution";
+  const timelineEvents = timeline && value ? value.items
+    .flatMap(inc => [
+      { key: inc.id + ":open", at: inc.openedAt, label: "Opened", incident: inc },
+      ...(inc.acknowledgedAt ? [{ key: inc.id + ":ack", at: inc.acknowledgedAt, label: "Acknowledged", incident: inc }] : []),
+      ...(inc.closedAt ? [{ key: inc.id + ":close", at: inc.closedAt, label: "Closed", incident: inc }] : []),
+    ])
+    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+    .slice(0, 40) : [];
   return <><Heading title={title || "Incidents"} description={description}>
       <Button variant="outline" onClick={() => navigate("operations", { tab: "Triage" })}>Open triage</Button>
     </Heading>
     <Filters query={query} onApply={q => navigate("incidents", q)}><Field label="Search" name="q" value={query.q} />
       <Choice label="Status" name="status" options={incidentStates} value={query.status} optional="All statuses" /></Filters>
     {summaryMode && value && <IncidentSummaryPanel items={value.items} total={value.total} mode={summaryMode} />}
+    {timeline && value && (
+      <Panel title="Cross-incident chronological timeline">
+        {!timelineEvents.length ? <State>No incident timeline events recorded yet.</State> : (
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th scope="col">Time</th><th scope="col">Milestone</th><th scope="col">Incident</th><th scope="col">Priority</th><th scope="col">Owner</th></tr></thead>
+              <tbody>
+                {timelineEvents.map(ev => (
+                  <tr key={ev.key}>
+                    <td>{date(ev.at)}</td>
+                    <td><Pill tone={ev.label === "Closed" ? "healthy" : ev.label === "Opened" ? "high" : "medium"}>{ev.label}</Pill></td>
+                    <td><button className="link-button" onClick={() => navigate("incident", { id: ev.incident.id })}>{ev.incident.title}</button></td>
+                    <td><Pill>{levels[ev.incident.priority]}</Pill></td>
+                    <td>{ev.incident.owner || "Unassigned"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Panel>
+    )}
     <Panel title={review ? "Incident reviews" : analysis ? "Incidents to investigate" : "Incident queue"}>
       {!value ? <State error={error} retry={refresh} /> : !value.items.length ? <State>No incidents match this view. Select alerts to create an incident.</State> :
         <div className="table-wrap"><table><thead><tr><th>Incident</th><th>Priority</th><th>Status</th><th>Owner</th><th>Opened</th><th>Closed</th>{review && <th>Resolution</th>}</tr></thead>

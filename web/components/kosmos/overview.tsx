@@ -1,6 +1,6 @@
 import { Activity, AlertTriangle, Crosshair, Server, Shield, Sparkles } from "lucide-react";
 import dynamic from "next/dynamic";
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { type Incident, type Integration, type Navigate, date, levels, useRead } from "./api";
 import { type DashboardLayout, type WidgetId, widgetAccess, widgetTitles } from "./dashboard-layout";
@@ -41,8 +41,23 @@ export function Overview({ hours, revision, navigate, admin, operate, mode }: {
 }) {
   const wallboard = useRef<HTMLDivElement>(null);
   const [fullscreenError, setFullscreenError] = useState(false);
+  const [wallboardSlide, setWallboardSlide] = useState<"all" | "kpis" | "trends" | "ops">("all");
+  const [autoRotate, setAutoRotate] = useState(false);
   const { value: data, error, refresh } = useRead<OverviewData>("/overview?hours=" + encodeURIComponent(hours), revision);
   const preferences = useRead<DashboardLayout | null>("/overview/layout");
+
+  useEffect(() => {
+    if (mode !== "TV / Wallboard Mode" || !autoRotate) return;
+    const order: ("kpis" | "trends" | "ops")[] = ["kpis", "trends", "ops"];
+    const timer = window.setInterval(() => {
+      setWallboardSlide(prev => {
+        const idx = order.indexOf(prev as "kpis" | "trends" | "ops");
+        return order[(idx + 1) % order.length];
+      });
+    }, 15_000);
+    return () => window.clearInterval(timer);
+  }, [mode, autoRotate]);
+
   if (!data) return <State error={error} retry={refresh} />;
   if (preferences.value === undefined) return <State error={preferences.error} retry={preferences.refresh}>Loading dashboard layout…</State>;
 
@@ -104,15 +119,40 @@ export function Overview({ hours, revision, navigate, admin, operate, mode }: {
 
   if (mode === "TV / Wallboard Mode") return <div ref={wallboard} className="noc-wallboard stack">
     <div className="page-heading"><div><h1>NOC Wallboard</h1><p>Last event received {date(data.latestReceived)}</p></div>
-      <Button variant="outline" onClick={() => {
-        const action = document.fullscreenElement ? document.exitFullscreen() : wallboard.current?.requestFullscreen();
-        setFullscreenError(!action);
-        void action?.catch(() => setFullscreenError(true));
-      }}>Toggle fullscreen</Button>
+      <div className="actions">
+        <Button type="button" size="sm" variant={wallboardSlide === "all" ? "secondary" : "outline"} onClick={() => { setAutoRotate(false); setWallboardSlide("all"); }}>All</Button>
+        <Button type="button" size="sm" variant={wallboardSlide === "kpis" ? "secondary" : "outline"} onClick={() => setWallboardSlide("kpis")}>KPIs</Button>
+        <Button type="button" size="sm" variant={wallboardSlide === "trends" ? "secondary" : "outline"} onClick={() => setWallboardSlide("trends")}>Trends</Button>
+        <Button type="button" size="sm" variant={wallboardSlide === "ops" ? "secondary" : "outline"} onClick={() => setWallboardSlide("ops")}>Operations</Button>
+        <Button type="button" size="sm" variant={autoRotate ? "secondary" : "outline"} onClick={() => {
+          setAutoRotate(on => {
+            if (!on && wallboardSlide === "all") setWallboardSlide("kpis");
+            return !on;
+          });
+        }}>{autoRotate ? "Stop rotate" : "Auto-rotate"}</Button>
+        <Button variant="outline" onClick={() => {
+          const action = document.fullscreenElement ? document.exitFullscreen() : wallboard.current?.requestFullscreen();
+          setFullscreenError(!action);
+          void action?.catch(() => setFullscreenError(true));
+        }}>Toggle fullscreen</Button>
+      </div>
     </div>
     {fullscreenError && <p role="status">Fullscreen is unavailable in this browser.</p>}
-    <div className="kpis">{widgets.assets}{widgets.availability}{widgets["active-alerts"]}{widgets.incidents}</div>
-    <div className="detail-grid">{widgets.health}{widgets.trend}{widgets["affected-assets"]}{widgets["recent-incidents"]}</div>
+    {(wallboardSlide === "all" || wallboardSlide === "kpis") && (
+      <div className="kpis">{widgets.assets}{widgets.availability}{widgets["active-alerts"]}{widgets.incidents}</div>
+    )}
+    {wallboardSlide === "all" && (
+      <div className="detail-grid">{widgets.health}{widgets.trend}{widgets["affected-assets"]}{widgets["recent-incidents"]}</div>
+    )}
+    {wallboardSlide === "kpis" && (
+      <div className="detail-grid">{widgets.health}{widgets.severity}</div>
+    )}
+    {wallboardSlide === "trends" && (
+      <div className="detail-grid">{widgets.trend}{widgets["affected-assets"]}</div>
+    )}
+    {wallboardSlide === "ops" && (
+      <div className="detail-grid">{widgets["recent-incidents"]}{widgets.integrations}</div>
+    )}
   </div>;
 
   if (mode === "NOC Dashboard") return <div className="stack">

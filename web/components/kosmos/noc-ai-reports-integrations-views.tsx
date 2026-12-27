@@ -121,7 +121,7 @@ export function NocAiAssistantView({ query, navigate, revision, user, title }: V
         </div>
       )}
 
-      {(section === "alerts" || section === "anomaly") && (
+      {(section === "overview" || section === "alerts" || section === "anomaly") && (
         <Panel title="Active alert patterns & recurring anomalies">
           {!insights.value ? (
             <State error={insights.error} retry={insights.refresh}>Loading alert patterns…</State>
@@ -149,7 +149,7 @@ export function NocAiAssistantView({ query, navigate, revision, user, title }: V
         </Panel>
       )}
 
-      {(section === "summary" || section === "rca") && (
+      {(section === "overview" || section === "summary" || section === "rca") && (
         <Panel title={section === "rca" ? "Incident root cause suggestions" : "Incident AI summaries"}>
           {!insights.value ? (
             <State error={insights.error} retry={insights.refresh}>Loading incident analyses…</State>
@@ -213,8 +213,95 @@ export function NocAiAssistantView({ query, navigate, revision, user, title }: V
 
 export function NocReportsView({ query, navigate, revision, user, title }: ViewProps) {
   const section = query.section || "performance";
-  const services = useRead<ServiceSummaryRow[]>(section === "performance" ? "/operations/services" : null, revision);
+  const services = useRead<ServiceSummaryRow[]>(section === "performance" || section === "slo" ? "/operations/services" : null, revision);
   const capacity = useRead<CapacityResponse>(section === "performance" || section === "capacity" ? "/noc/capacity?hours=168" : null, revision);
+
+  if (section === "slo") {
+    const rows = services.value ?? [];
+    const atRiskCount = rows.filter(r => r.service.atRisk || r.service.targetMissed).length;
+    const healthySloCount = rows.filter(r => !r.service.atRisk && !r.service.targetMissed && r.service.availability != null).length;
+
+    return (
+      <div className="stack">
+        <div className="page-heading">
+          <div>
+            <h1>{title || "SLA / SLO"}</h1>
+            <p>Live 30-day service availability compliance, error budget burn rate, and target-risk monitoring.</p>
+          </div>
+          <div className="actions">
+            {rows.length > 0 && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  downloadCsv(
+                    "kosmos-sla-slo.csv",
+                    ["Service", "Site", "Status", "Availability30d", "Target", "ErrorBudgetRemainingPct", "BurnRate1h", "AtRisk"],
+                    rows.map(({ service: s }) => {
+                      const budget = s.availability == null ? null : Math.max(0, Math.min(100, ((s.availability - s.target) / Math.max(0.001, 100 - s.target) + 1) * 100));
+                      return [s.name, s.site, s.status, s.availability, s.target, budget == null ? "" : budget.toFixed(1), s.burnHour, s.atRisk || s.targetMissed ? "Yes" : "No"];
+                    }),
+                  )
+                }
+              >
+                <Download size={14} aria-hidden="true" />
+                Export CSV
+              </Button>
+            )}
+            <Button type="button" size="sm" variant="outline" onClick={() => navigate("operations", { tab: "Service health" })}>
+              Service Health
+            </Button>
+          </div>
+        </div>
+        <div className="health-grid" aria-label="SLO summary">
+          <div><span>Tracked services</span><strong>{rows.length}</strong></div>
+          <div><span>Meeting SLO</span><strong>{healthySloCount}</strong></div>
+          <div><span>At risk / breached</span><strong>{atRiskCount}</strong></div>
+        </div>
+        <Panel title="Service SLO & error budget ledger">
+          {!services.value ? <State error={services.error} retry={services.refresh}>Loading SLO data…</State> : !rows.length ? (
+            <State>No monitored services configured yet.</State>
+          ) : (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Service</th>
+                    <th scope="col">Site</th>
+                    <th scope="col">30d Availability</th>
+                    <th scope="col">SLO Target</th>
+                    <th scope="col">Error Budget Left</th>
+                    <th scope="col">1h Burn</th>
+                    <th scope="col">Posture</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map(({ service: s }) => {
+                    const allowedError = Math.max(0.001, 100 - s.target);
+                    const usedError = s.availability == null ? null : Math.max(0, 100 - s.availability);
+                    const budgetLeftPct = usedError == null ? null : Math.max(0, Math.min(100, (1 - usedError / allowedError) * 100));
+                    const posture = s.targetMissed ? "Breached" : s.atRisk ? "At Risk" : s.availability == null ? "Unknown" : "Healthy";
+                    return (
+                      <tr key={s.id}>
+                        <td><button type="button" className="link-button" onClick={() => navigate("operations", { tab: "Service health", service: s.id })}>{s.name}</button></td>
+                        <td>{s.site}</td>
+                        <td>{s.availability == null ? "Unknown" : `${s.availability.toFixed(3)}%`}</td>
+                        <td>{s.target}%</td>
+                        <td>{budgetLeftPct == null ? "—" : `${budgetLeftPct.toFixed(1)}%`}</td>
+                        <td>{s.burnHour == null ? "—" : `${s.burnHour.toFixed(1)}×`}</td>
+                        <td><Pill tone={posture === "Breached" ? "high" : posture === "At Risk" ? "medium" : posture === "Healthy" ? "healthy" : undefined}>{posture}</Pill></td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Panel>
+      </div>
+    );
+  }
 
   if (section === "scheduled") {
     return (
