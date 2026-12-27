@@ -5,6 +5,7 @@ import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { date, request, useRead } from "./api";
 import { Panel, Pill, State } from "./shared";
+import { NocSyntheticProberPanel } from "./noc-synthetic-prober";
 import type { ViewProps } from "./views";
 import {
   aggregateUptimeChecks,
@@ -289,6 +290,7 @@ export function SslUptimeOverview({ query, navigate, revision, user, title }: Vi
           </Panel>
         </>
       )}
+      <NocSyntheticProberPanel site={site} revision={revision} user={user} />
     </div>
   );
 }

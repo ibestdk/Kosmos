@@ -117,6 +117,8 @@ builder.Services.AddHttpClient("InfraConnector", c =>
     .RemoveAllLoggers();
 builder.Services.AddSingleton<InfraLivePollerStore>();
 builder.Services.AddHostedService<InfraLivePollerWorker>();
+builder.Services.AddSingleton<NocSyntheticProbeService>();
+builder.Services.AddHostedService<NocSyntheticProbeWorker>();
 builder.Services.AddHttpClient("Notifications", c => c.Timeout = TimeSpan.FromSeconds(12))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
     .RemoveAllLoggers();
@@ -188,6 +190,7 @@ Ingestion.Map(app);
 Operations.Map(app);
 InfraLivePollers.Map(app);
 ExecutiveReport.Map(app);
+NocSyntheticProber.Map(app);
 UptimeAgents.Map(app);
 AiApi.Map(app);
 await app.RunAsync();
