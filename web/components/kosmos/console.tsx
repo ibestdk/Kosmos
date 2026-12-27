@@ -22,6 +22,7 @@ import { SidebarResize, useSidebar } from "./sidebar";
 import { ThreatIntelligence } from "./threat-intelligence";
 import { ServiceDependencyMap } from "./service-dependency-map";
 import { ShiftHandoverView } from "./shift-handover";
+import { LatencyPacketLossView } from "./latency-loss-view";
 import { canOpenNoc, nocDetail, nocDevices, nocHome, nocPages, nocTarget, type NocPage } from "./noc-routes";
 import { NocSidebar } from "./noc-sidebar";
 import { LoginCosmos } from "./login-cosmos";
@@ -240,6 +241,7 @@ export function Console() {
     case "operations": content = <OperationsDesk {...props} />; break;
     case "service-dependency-map": content = <ServiceDependencyMap {...props} />; break;
     case "shift-handover": content = <ShiftHandoverView {...props} />; break;
+    case "latency-packet-loss": content = <LatencyPacketLossView {...props} />; break;
     case "incidents": content = <Incidents {...props} />; break;
     case "incident": content = <IncidentDetail {...props} />; break;
     case "firewall": content = user.role === "Viewer" ? <State error="Operator access required." /> :
