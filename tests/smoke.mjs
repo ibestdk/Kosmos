@@ -251,8 +251,24 @@ if (process.env.KOSMOS_COMPOSE_PROJECT) {
     .some(x => x.incidentId === incident.id && x.kind === "Incident acknowledgement overdue" && x.recipient === user), 40_000);
 }
 await viewer.request("/operations/health", { expected: 403 });
-await client.request("/operations/restore-drills", { method: "POST", body: { reference: "CI restore evidence" }, expected: 204 });
-assert((await operator.request("/operations/health")).lastRestore);
+const restoreDrillsPath = "/operations/restore-drills";
+await guest.request(restoreDrillsPath, { expected: 401 });
+await viewer.request(restoreDrillsPath, { expected: 403 });
+assert.deepEqual(await operator.request(restoreDrillsPath), []);
+await operator.request(restoreDrillsPath, { method: "POST", body: { reference: "Denied" }, expected: 403 });
+const drillNotes = Array.from({ length: 51 }, (_, index) => `CI restore evidence ${index + 1}`);
+for (const reference of drillNotes)
+  await client.request(restoreDrillsPath, { method: "POST", body: { reference }, expected: 204 });
+const restoreHistory = await operator.request(restoreDrillsPath);
+assert.deepEqual(await client.request(restoreDrillsPath), restoreHistory);
+assert.deepEqual(restoreHistory.map(drill => drill.notes), drillNotes.slice(1).reverse());
+assert.equal(new Set(restoreHistory.map(drill => drill.id)).size, 50);
+assert(restoreHistory.every(drill => drill.actor === user && drill.outcome === "Restore verified"));
+assert(restoreHistory.every((drill, index) => index === 0 ||
+  drill.verifiedAt < restoreHistory[index - 1].verifiedAt ||
+  (drill.verifiedAt === restoreHistory[index - 1].verifiedAt && drill.id < restoreHistory[index - 1].id)));
+assert.equal((await operator.request("/operations/health")).lastRestore, restoreHistory[0].verifiedAt);
+console.log("PASS restore-drill history authorization, empty state, ordering and 50-record cap");
 const workflow = "/incidents/" + incident.id + "/workflow";
 await viewer.request(workflow, { method: "POST", body: { acknowledge: true }, expected: 403 });
 await operator.request(workflow, { method: "POST", body: { acknowledge: true, checklist: ["Triage evidence"] }, expected: 204 });
