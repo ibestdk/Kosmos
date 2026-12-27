@@ -25,6 +25,13 @@ test("Login Audit exports only supported dates and Activity Audit preserves the 
   const exportQuery = new URL(exportHref!, page.url()).searchParams;
   expect(exportQuery.get("after")).toBe("2026-12-28T09:00:00Z");
   expect(exportQuery.get("before")).toBe("2026-12-28T10:00:00Z");
+  const failed = page.getByRole("button", { name: "Failed logins" });
+  await failed.click();
+  await expect(failed).toHaveAttribute("aria-pressed", "true");
+  expect(new URL(page.url()).searchParams.get("after")).toBe("2026-12-28T09:00:00Z");
+  await expect(exportLink).toHaveCount(0);
+  await failed.click();
+  await expect(exportLink).toHaveAttribute("href", /[?&]after=/);
   await page.getByLabel("Actor", { exact: true }).fill("sample-user");
   await page.getByRole("button", { name: "Apply filters" }).click();
   await expect(page.getByRole("link", { name: "Export JSON" })).toHaveCount(0);

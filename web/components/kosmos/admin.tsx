@@ -240,6 +240,13 @@ function Audit({ query, navigate, auth }: ViewProps & { auth: boolean }) {
     {auth && <p className="muted">{exportIsScoped
       ? "Export is unavailable while actor, IP, country or outcome filters are active. The export API supports date filters only."
       : "The JSON attachment contains up to 1,000 events in audit ID order and a cursor for a subsequent export. It uses the UTC dates shown here, or all accessible dates when no range is set."}</p>}
+    {auth && <div className="actions" aria-label="Login audit shortcuts">
+      {(["Failure", "Denied"] as const).map(outcome => <Button key={outcome} type="button" variant="outline" size="sm"
+        aria-pressed={query.outcome === outcome} onClick={() => {
+          setInvalidRange(false);
+          navigate("settings", { ...query, tab, outcome: query.outcome === outcome ? "" : outcome, page: "" });
+        }}>{outcome === "Failure" ? "Failed logins" : "Denied logins"}</Button>)}
+    </div>}
     <form key={searchString(query)} className="filters" onSubmit={e => {
       e.preventDefault(); const f = new FormData(e.currentTarget);
       setInvalidRange(false);
