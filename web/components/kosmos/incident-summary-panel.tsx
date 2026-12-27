@@ -23,12 +23,12 @@ export function IncidentSummaryPanel({
         : "Incident report summary";
 
   return (
-    <Panel title={title} action={<span className="muted">Metrics computed on this page ({stats.pageCount} of {stats.totalMatching})</span>}>
+    <Panel title={title} action={<span className="muted">Metrics use this page only ({stats.pageCount} of {stats.totalMatching})</span>}>
       <div className="health-grid" aria-label={title}>
         <div>
           <span>Matching incidents</span>
           <strong>{stats.totalMatching.toLocaleString()}</strong>
-          <small>{stats.highAndCriticalCount} high / critical on page</small>
+          <small>Total across pages · {stats.highAndCriticalCount} high / critical on this page</small>
         </div>
         <div>
           <span>Mean time to acknowledge</span>
