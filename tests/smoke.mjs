@@ -724,6 +724,11 @@ const execOp = await operator.request("/noc/reports/executive?days=30");
 assert.equal(execOp.days, 30);
 assert(execOp.traffic !== null && typeof execOp.traffic.firewallObservations === "number");
 assert(Array.isArray(execOp.topCountries));
+const wrViewer = await viewer.request("/noc/war-room");
+assert(Array.isArray(wrViewer.checklist) && wrViewer.checklist.length >= 5);
+if (wrViewer.correlated) assert.equal(wrViewer.correlated.firewallBlocks, null);
+const wrOp = await operator.request("/noc/war-room");
+assert(Array.isArray(wrOp.queue));
 console.log("PASS NOC Platform APIs (records RBAC/CRUD, topology, unified logs, database health, capacity, AI insights)");
 
 await client.request("/integrations/" + integrations.zabbix.id + "/credential/revoke", { method: "POST", expected: 204 });
