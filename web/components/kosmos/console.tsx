@@ -24,6 +24,17 @@ import { SocWorkspace } from "./soc-workspace";
 import { ServiceDependencyMap } from "./service-dependency-map";
 import { ShiftHandoverView } from "./shift-handover";
 import { LatencyPacketLossView } from "./latency-loss-view";
+import { NocNetworkSectionView } from "./noc-network-views";
+import { NocContainersView, NocInfrastructureView, NocServicesExtraView } from "./noc-infra-services-views";
+import {
+  NocAssetLifecycleView,
+  NocAutomationView,
+  NocBackupView,
+  NocKnowledgeView,
+  NocLogsView,
+  NocOperationsGovernanceView,
+} from "./noc-ops-backup-logs-views";
+import { NocAiAssistantView, NocIntegrationsExtraView, NocReportsView } from "./noc-ai-reports-integrations-views";
 import { canOpenNoc, nocDetail, nocDevices, nocHome, nocPages, nocTarget, type NocPage } from "./noc-routes";
 import { NocSidebar } from "./noc-sidebar";
 import { LoginCosmos } from "./login-cosmos";
@@ -247,6 +258,19 @@ export function Console() {
     case "service-dependency-map": content = <ServiceDependencyMap {...props} />; break;
     case "shift-handover": content = <ShiftHandoverView {...props} />; break;
     case "latency-packet-loss": content = <LatencyPacketLossView {...props} />; break;
+    case "noc-network": content = <NocNetworkSectionView {...props} />; break;
+    case "noc-infra": content = <NocInfrastructureView {...props} />; break;
+    case "noc-containers": content = <NocContainersView {...props} />; break;
+    case "noc-services": content = <NocServicesExtraView {...props} />; break;
+    case "noc-backup": content = <NocBackupView {...props} />; break;
+    case "noc-logs": content = <NocLogsView {...props} />; break;
+    case "noc-assets": content = <NocAssetLifecycleView {...props} />; break;
+    case "noc-ops": content = <NocOperationsGovernanceView {...props} />; break;
+    case "noc-automation": content = <NocAutomationView {...props} />; break;
+    case "noc-knowledge": content = <NocKnowledgeView {...props} />; break;
+    case "noc-ai": content = <NocAiAssistantView {...props} />; break;
+    case "noc-reports": content = <NocReportsView {...props} />; break;
+    case "noc-integrations": content = <NocIntegrationsExtraView {...props} />; break;
     case "incidents": content = <Incidents {...props} />; break;
     case "soc-incident-analysis": content = <Incidents {...props} title="Root Cause Analysis" destination={view} />; break;
     case "soc-incident-review": content = <Incidents {...props} title="Post-Incident Review" destination={view} fixedStatus="Closed" />; break;
