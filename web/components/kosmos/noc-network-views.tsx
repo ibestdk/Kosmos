@@ -10,6 +10,7 @@ import type { ViewProps } from "./views";
 import { formatLatencyMs, formatPacketLossPct } from "./latency-loss-model";
 import { NocRecordsPanel, statusTone, type NocRecordItem } from "./noc-records-panel";
 import { NocMarkdown } from "./noc-markdown";
+import { NocSwitchPortMatrix } from "./noc-switch-matrix";
 import { cubicPath, FlowCanvas, FlowCard, flowColor, FlowEdge } from "./noc-flow-kit";
 
 type TopologyResponse = {
@@ -524,6 +525,7 @@ export function NocNetworkSectionView(props: ViewProps) {
             )}
           </div>
         </div>
+        <NocSwitchPortMatrix records={netInterfaces.value ?? []} />
         <div className="detail-grid">
           <Panel title="Asset interface throughput & link quality">
             {!assets.value ? (
