@@ -70,6 +70,8 @@ export function Overview({ hours, revision, navigate, admin, operate, mode }: {
     <ChartWidget id={id} hours={data.hours} /> :
     <Panel title={widgetTitles[id]}><State>Access restricted.</State></Panel>])) as Record<typeof chartIds[number], ReactNode>;
   const investigate = (ip: string, firewall = "") => navigate("investigation", { ip, firewall, hours: String(data.hours) });
+  const openFirewallIp = (ip: string) => navigate("firewall", { sourceIp: ip, hours: String(data.hours) });
+  const mapNavProps = operate ? { investigate: (ip: string) => investigate(ip), openFirewallIp } : {};
   const widgets: Record<WidgetId, ReactNode> = {
     ...systemWidgets,
     ...chartWidgets,
@@ -84,27 +86,27 @@ export function Overview({ hours, revision, navigate, admin, operate, mode }: {
     availability: <Metric id="availability" value={data.availability != null ? data.availability.toFixed(1) + "%" : "Unknown"}
       icon={Crosshair} onClick={() => navigate("noc")} />,
     "security-alerts": <Metric id="security-alerts" value={data.security} icon={Shield} onClick={() => navigate("soc", { hours })} />,
-    map: <ConnectionsMap hours={String(data.hours)} revision={revision} admin={admin} operate={operate} />,
+    map: <ConnectionsMap hours={String(data.hours)} revision={revision} admin={admin} operate={operate} {...mapNavProps} />,
     "map-wazuh": <ConnectionsMap hours={String(data.hours)} revision={revision} admin={admin} operate={operate}
-      lockedSource="wazuh" title={widgetTitles["map-wazuh"]} />,
+      lockedSource="wazuh" title={widgetTitles["map-wazuh"]} {...mapNavProps} />,
     "map-opnsense": operate
       ? <ConnectionsMap hours={String(data.hours)} revision={revision} admin={admin} operate={operate}
-          lockedSource="opnsense" title={widgetTitles["map-opnsense"]} />
+          lockedSource="opnsense" title={widgetTitles["map-opnsense"]} {...mapNavProps} />
       : <Panel title={widgetTitles["map-opnsense"]}><State>Available to operators and administrators.</State></Panel>,
     "map-haproxy": operate
       ? <ConnectionsMap hours={String(data.hours)} revision={revision} admin={admin} operate={operate}
-          lockedSource="haproxy" title={widgetTitles["map-haproxy"]} />
+          lockedSource="haproxy" title={widgetTitles["map-haproxy"]} {...mapNavProps} />
       : <Panel title={widgetTitles["map-haproxy"]}><State>Available to operators and administrators.</State></Panel>,
     "map-suricata": operate
       ? <ConnectionsMap hours={String(data.hours)} revision={revision} admin={admin} operate={operate}
-          lockedSource="suricata" title={widgetTitles["map-suricata"]} />
+          lockedSource="suricata" title={widgetTitles["map-suricata"]} {...mapNavProps} />
       : <Panel title={widgetTitles["map-suricata"]}><State>Available to operators and administrators.</State></Panel>,
     "map-sign-ins": admin
       ? <ConnectionsMap hours={String(data.hours)} revision={revision} admin={admin} operate={operate}
-          lockedSource="sign-ins" title={widgetTitles["map-sign-ins"]} />
+          lockedSource="sign-ins" title={widgetTitles["map-sign-ins"]} {...mapNavProps} />
       : <Panel title={widgetTitles["map-sign-ins"]}><State>Available to administrators.</State></Panel>,
     "map-other": <ConnectionsMap hours={String(data.hours)} revision={revision} admin={admin} operate={operate}
-      lockedSource="other" title={widgetTitles["map-other"]} />,
+      lockedSource="other" title={widgetTitles["map-other"]} {...mapNavProps} />,
     "ingress-flow": <IngressFlowWidget hours={data.hours} revision={revision} navigate={navigate} operate={operate} />,
     trend: <Trend data={data} />,
     severity: <Panel title={widgetTitles.severity}>

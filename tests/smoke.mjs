@@ -68,6 +68,16 @@ await client.request(dashboardPath, { method: "PUT", body: {
 await viewer.request("/overview/connections?source=sign-ins", { expected: 403 });
 await viewer.request("/overview/connections?source=opnsense", { expected: 403 });
 assert.equal(typeof (await operator.request("/overview/connections?source=opnsense")).total, "number");
+await viewer.request("/overview/connections/country-ips?source=opnsense&country=US", { expected: 403 });
+await viewer.request("/overview/connections/country-ips?source=sign-ins&country=US", { expected: 403 });
+await operator.request("/overview/connections/country-ips?source=sign-ins&country=US", { expected: 403 });
+await operator.request("/overview/connections/country-ips?source=wazuh&country=INVALID", { expected: 400 });
+const countryIpsOp = await operator.request("/overview/connections/country-ips?source=opnsense&country=US&hours=24");
+assert.equal(countryIpsOp.country, "US");
+assert(Array.isArray(countryIpsOp.items));
+const countryIpsWazuh = await viewer.request("/overview/connections/country-ips?source=wazuh&country=TH&hours=24");
+assert.equal(countryIpsWazuh.country, "TH");
+assert(Array.isArray(countryIpsWazuh.items));
 await viewer.request("/overview/firewall", { expected: 403 });
 await viewer.request("/overview/connections/opnsense", { expected: 403 });
 await viewer.request("/overview/haproxy", { expected: 403 });

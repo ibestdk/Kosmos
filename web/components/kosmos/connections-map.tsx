@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
 import { geoCentroid, geoContains, geoGraticule10, geoNaturalEarth1, geoPath, type GeoProjection } from "d3-geo";
 import { alpha2ToNumeric, numericToAlpha2 } from "i18n-iso-countries";
-import { Minus, Pause, Play, Plus, RotateCcw } from "lucide-react";
+import { Check, Copy, Minus, Pause, Play, Plus, RotateCcw, Search, ShieldAlert, X } from "lucide-react";
 import { feature } from "topojson-client";
 import type { GeometryCollection, Topology } from "topojson-specification";
 import atlas from "world-atlas/countries-110m.json";
@@ -41,6 +41,8 @@ type Insight = { unique: number; geoRulesConfigured: boolean; mappedAddressLimit
   comparison?: { beforeFrom: string; beforeUntil: string; afterFrom: string; afterUntil: string;
     before: { action: string; count: number }[]; after: { action: string; count: number }[] } };
 type Origins = Partial<Insight> & { countries: CountryRow[]; total: number; unknown: number; geoIpConfigured: boolean; maxMindAttribution: boolean; dbIpAttribution: boolean };
+type CountryIpItem = { ip: string; count: number; blocked: number; errors: number; lastSeen: string };
+type CountryIpsResponse = { source: string; country: string; hours: number; totalMatchedIps: number; items: CountryIpItem[] };
 type HoveredCountry = { id: string; code?: string; name: string; count: number; x: number; y: number };
 
 export function ConnectionsMap({
@@ -50,6 +52,8 @@ export function ConnectionsMap({
   operate,
   lockedSource,
   title,
+  investigate,
+  openFirewallIp,
 }: {
   hours: string;
   revision: number;
@@ -57,6 +61,8 @@ export function ConnectionsMap({
   operate: boolean;
   lockedSource?: MapSource;
   title?: string;
+  investigate?: (ip: string) => void;
+  openFirewallIp?: (ip: string) => void;
 }) {
   const [source, setSource] = useState<MapSource>(lockedSource ?? "wazuh");
   const [action, setAction] = useState("all");
@@ -64,6 +70,7 @@ export function ConnectionsMap({
   const [policyInput, setPolicyInput] = useState("");
   const [policyAt, setPolicyAt] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
+  const [copiedIp, setCopiedIp] = useState<string | null>(null);
   const tabs = [MAP_SOURCES.wazuh];
   if (operate) {
     tabs.push(MAP_SOURCES.opnsense, MAP_SOURCES.haproxy, MAP_SOURCES.suricata);
@@ -78,6 +85,16 @@ export function ConnectionsMap({
       hours, action, category, ...(policyAt ? { policyAt } : {}),
     }) : "/overview/connections?" + new URLSearchParams({ source: active.id, hours })), active.id === "opnsense" ? 0 : revision,
   );
+  const drilldown = useRead<CountryIpsResponse>(
+    selected ? "/overview/connections/country-ips?" + new URLSearchParams({ source: active.id, country: selected, hours, limit: "8" }) : null,
+    active.id === "opnsense" ? 0 : revision,
+  );
+  const drilldownItems = Array.isArray(drilldown.value?.items) ? drilldown.value.items : null;
+  const copyIp = useCallback((ip: string) => {
+    void navigator.clipboard?.writeText(ip).catch(() => undefined);
+    setCopiedIp(ip);
+    window.setTimeout(() => setCopiedIp(cur => (cur === ip ? null : cur)), 1600);
+  }, []);
   const countries = Array.isArray(value?.countries) ? value.countries : undefined;
   const totalCount = typeof value?.total === "number" ? value.total : null;
   const unknownCount = typeof value?.unknown === "number" ? value.unknown : 0;
@@ -178,6 +195,60 @@ export function ConnectionsMap({
           </div>}
         </div>
       </div>}
+      {selected && (
+        <div className="connection-country-drilldown" role="region" aria-label={`Top source IPs in ${countryName(selected)}`}>
+          <div className="connection-drilldown-head">
+            <div className="connection-drilldown-title">
+              <Country code={selected} />
+              <span className="muted">
+                · Top source IPs ({active.label})
+                {typeof drilldown.value?.totalMatchedIps === "number" ? ` · ${drilldown.value.totalMatchedIps.toLocaleString()} matched` : ""}
+              </span>
+            </div>
+            <Button type="button" size="icon-xs" variant="ghost" aria-label="Close country IP drill-down" onClick={() => setSelected(null)}>
+              <X size={13} />
+            </Button>
+          </div>
+          {drilldown.error ? (
+            <p className="muted">{drilldown.error}</p>
+          ) : !drilldownItems ? (
+            <p className="muted" role="status">Loading top source IPs for {countryName(selected)}…</p>
+          ) : drilldownItems.length === 0 ? (
+            <p className="muted">No source IPs matched {countryName(selected)} in this window.</p>
+          ) : (
+            <ul className="connection-ip-list">
+              {drilldownItems.map(item => (
+                <li key={item.ip} className="connection-ip-row">
+                  <div className="connection-ip-main">
+                    <code className="connection-ip-addr">{item.ip}</code>
+                    <span className="connection-ip-count"><strong>{item.count.toLocaleString()}</strong> events</span>
+                    {item.blocked > 0 && <span className="connection-ip-tag" data-tone="warn">{item.blocked.toLocaleString()} blocked</span>}
+                    {item.errors > 0 && <span className="connection-ip-tag" data-tone="err">{item.errors.toLocaleString()} {active.id === "haproxy" ? "5xx" : "high/err"}</span>}
+                  </div>
+                  <div className="connection-ip-actions">
+                    <Button type="button" size="xs" variant="ghost" aria-label={`Copy ${item.ip}`} onClick={() => copyIp(item.ip)}>
+                      {copiedIp === item.ip ? <Check size={12} /> : <Copy size={12} />}
+                      {copiedIp === item.ip ? "Copied" : "Copy"}
+                    </Button>
+                    {operate && openFirewallIp && (active.id === "opnsense" || active.id === "haproxy" || active.id === "suricata") && (
+                      <Button type="button" size="xs" variant="outline" onClick={() => openFirewallIp(item.ip)}>
+                        <ShieldAlert size={12} />
+                        Firewall
+                      </Button>
+                    )}
+                    {operate && investigate && (
+                      <Button type="button" size="xs" variant="secondary" onClick={() => investigate(item.ip)}>
+                        <Search size={12} />
+                        Investigate
+                      </Button>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
     </div>
   </Panel>;
 }
