@@ -614,6 +614,16 @@ const navViewer = await viewer.request("/noc/nav-counts");
 assert(typeof navViewer.activeAlerts === "number" && navViewer.pendingApprovals === null);
 const navOp = await operator.request("/noc/nav-counts");
 assert(typeof navOp.openIncidents === "number" && typeof navOp.pendingApprovals === "number");
+const activeMw = await viewer.request("/noc/maintenance/active");
+assert(typeof activeMw.count === "number" && Array.isArray(activeMw.items));
+const dnsRec = await operator.request("/noc/records/dns-probe", { method: "POST", expected: 201,
+  body: { title: "Localhost probe", site: "HQ", status: "Healthy", reference: "localhost", metadata: { hostname: "localhost" } } });
+const dnsCheck = await operator.request("/noc/dns/" + dnsRec.id + "/check", { method: "POST", expected: 200 });
+assert.equal(dnsCheck.hostname, "localhost");
+assert(dnsCheck.latencyMs >= 0);
+await client.request("/noc/records/dns-probe/" + dnsRec.id, { method: "DELETE", expected: 204 });
+const unifiedLogs = await operator.request("/noc/logs?source=all&hours=24&limit=20");
+assert(Array.isArray(unifiedLogs.buckets) && unifiedLogs.buckets.length === 12);
 console.log("PASS NOC Platform APIs (records RBAC/CRUD, topology, unified logs, database health, capacity, AI insights)");
 
 await client.request("/integrations/" + integrations.zabbix.id + "/credential/revoke", { method: "POST", expected: 204 });

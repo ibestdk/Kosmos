@@ -1,8 +1,9 @@
 "use client";
 
-import { RefreshCw } from "lucide-react";
+import { useState } from "react";
+import { Play, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { date, useRead, type Asset, type Page } from "./api";
+import { date, request, useRead, type Asset, type Page } from "./api";
 import { Fields, Panel, Pill, State } from "./shared";
 import type { ViewProps } from "./views";
 import { NocRecordsPanel, statusTone } from "./noc-records-panel";
@@ -59,6 +60,9 @@ const pct = (v?: number | null) => (v == null ? "—" : `${v.toFixed(1)}%`);
 export function NocServicesExtraView({ query, navigate, revision, user, title }: ViewProps) {
   const section = query.section || "database";
   const canOperate = user.role !== "Viewer";
+  const [checkingId, setCheckingId] = useState<string | null>(null);
+  const [dnsNotice, setDnsNotice] = useState("");
+  const [dnsRev, setDnsRev] = useState(0);
   const dbHealth = useRead<DbHealthResponse>(section === "database" && canOperate ? "/noc/database-health" : null, revision);
 
   if (section === "database") {
@@ -130,15 +134,46 @@ export function NocServicesExtraView({ query, navigate, revision, user, title }:
           </div>
         )}
       </div>
+      {dnsNotice && <p className="muted" role="status">{dnsNotice}</p>}
       <NocRecordsPanel
         domain="dns-probe"
         title="DNS resolvers & zone checks"
-        description="Register authoritative DNS zones, internal resolvers, and expected records for NOC tracking."
+        description="Register authoritative DNS zones and run live resolution checks measuring latency and expected IP compliance."
         user={user}
-        revision={revision}
+        revision={revision + dnsRev}
         statusOptions={["Healthy", "Degraded", "Paused"]}
         referenceLabel="Zone / Resolver"
-        referencePlaceholder="e.g. A api.example.org @ 1.1.1.1"
+        referencePlaceholder="e.g. api.example.org"
+        extraFields={[
+          { key: "hostname", label: "Hostname", placeholder: "e.g. api.example.org" },
+          { key: "expectedIp", label: "Expected IP", placeholder: "Optional expected IPv4/IPv6" },
+          { key: "latencyMs", label: "Last Latency (ms)", placeholder: "Auto-filled on check", type: "number" },
+          { key: "resolvedIps", label: "Resolved IPs", placeholder: "Auto-filled on check" },
+        ]}
+        extraAction={canOperate ? (item => (
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            disabled={checkingId === item.id}
+            onClick={async () => {
+              setCheckingId(item.id);
+              setDnsNotice("");
+              try {
+                const res = await request<{ hostname: string; latencyMs: number; matched: boolean; resolvedIps: string[]; error?: string }>(`/noc/dns/${item.id}/check`, "POST");
+                setDnsNotice(`${res.hostname}: ${res.matched ? "Healthy" : "Degraded"} (${res.latencyMs}ms · ${res.resolvedIps.join(", ") || res.error || "no records"})`);
+                setDnsRev(x => x + 1);
+              } catch (e) {
+                setDnsNotice(e instanceof Error ? e.message : "DNS check failed.");
+              } finally {
+                setCheckingId(null);
+              }
+            }}
+          >
+            <Play size={11} aria-hidden="true" />
+            {checkingId === item.id ? "Checking…" : "Check now"}
+          </Button>
+        )) : undefined}
         emptyMessage="No DNS monitoring checks registered yet."
       />
     </div>

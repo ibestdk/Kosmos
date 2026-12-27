@@ -8,6 +8,8 @@ import { IncidentServices, IncidentWorkflow, type AffectedService } from "./oper
 import { IncidentEvidence } from "./investigation";
 import { AssetMetricsPanel } from "./asset-metrics";
 import { IncidentSummaryPanel } from "./incident-summary-panel";
+import { NocMarkdown } from "./noc-markdown";
+import type { NocRecordItem } from "./noc-records-panel";
 
 export type ViewProps = { query: Query; navigate: Navigate; revision: number; user: User; title?: string };
 type AlertResponse = { alert: Alert; asset?: Asset; activity: Activity[]; incidents: Incident[];
@@ -58,6 +60,11 @@ export function AlertList({ query, navigate, user, revision, source, title }: Vi
     <Panel title={source ? "Security alerts" : "Alert queue"} action={canEdit && ids.length > 0 ? <span>{ids.length} selected</span> : undefined}>
       {canEdit && ids.length > 0 && <div className="actions">
         <ActionForm submit="Acknowledge selected" onSubmit={() => request("/alerts/edit", "POST", { ids, status: "Acknowledged" })} onSaved={refresh} />
+        {query.team === "Suppressed" ? (
+          <ActionForm submit="Unsuppress selected" onSubmit={() => request("/alerts/edit", "POST", { ids, status: "New" })} onSaved={refresh} />
+        ) : (
+          <ActionForm submit="Suppress selected" onSubmit={() => request("/alerts/edit", "POST", { ids, status: "Suppressed" })} onSaved={refresh} />
+        )}
         <Button size="sm" variant="outline" onClick={() => setAction(action === "assign" ? null : "assign")}>Assign owner</Button>
         <Button size="sm" variant="outline" onClick={() => setAction(action === "incident" ? null : "incident")}>Create incident</Button>
       </div>}
@@ -305,7 +312,32 @@ export function IncidentDetail({ query, navigate, revision, user }: ViewProps) {
         </ActionForm>
       </Panel>}
       <Panel title="Activity"><Timeline items={activity} /></Panel>
+      <RelatedKnowledgePanel revision={revision} keywords={[incident.title, ...assets.map(a => a.name)]} navigate={navigate} />
     </div></div></>;
+}
+
+function RelatedKnowledgePanel({ revision, keywords, navigate }: { revision: number; keywords: string[]; navigate: Navigate }) {
+  const articles = useRead<NocRecordItem[]>("/noc/records/knowledge", revision);
+  const terms = keywords.join(" ").toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length >= 4);
+  const matched = (articles.value ?? []).filter(a => {
+    if (a.status === "Archived") return false;
+    if (!terms.length) return true;
+    const hay = `${a.title} ${a.reference || ""} ${a.summary || ""}`.toLowerCase();
+    return terms.some(t => hay.includes(t));
+  }).slice(0, 5);
+  if (!matched.length) return null;
+  return (
+    <Panel title="Related SOPs & Known Issues" action={<Button type="button" size="xs" variant="ghost" onClick={() => navigate("noc-knowledge", { section: "sop" })}>All KB</Button>}>
+      <div className="stack">
+        {matched.map(article => (
+          <details key={article.id}>
+            <summary><strong>{article.title}</strong> {article.reference && <span className="muted">· {article.reference}</span>}</summary>
+            {article.summary && <NocMarkdown text={article.summary} />}
+          </details>
+        ))}
+      </div>
+    </Panel>
+  );
 }
 
 type ParsedAnalysis = {

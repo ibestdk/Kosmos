@@ -55,7 +55,7 @@ const catalog: Record<string, Destination> = {
   "Replication Status": { view: "noc-backup", query: { section: "replication" }, access: "operate" },
   "Restore Verification": { view: "noc-backup", query: { section: "restore" }, access: "operate" },
   "Disaster Recovery": { view: "noc-backup", query: { section: "dr" }, access: "operate" },
-  "Log Explorer": { view: "firewall", query: { kind: "all" }, access: "operate" },
+  "Log Explorer": { view: "noc-logs", query: { section: "explorer" }, access: "operate" },
   "System Logs": { view: "noc-logs", query: { section: "system" }, access: "operate" },
   "Network Logs": { view: "firewall", access: "operate" },
   "Application Logs": { view: "noc-logs", query: { section: "application" }, access: "operate" },

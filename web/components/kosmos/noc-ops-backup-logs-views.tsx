@@ -1,17 +1,26 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { date, request, searchString, useRead } from "./api";
 import { ActionForm, Field, Panel, Pill, State, field } from "./shared";
 import type { ViewProps } from "./views";
-import { NocRecordsPanel, statusTone } from "./noc-records-panel";
+import { NocRecordsPanel, statusTone, type NocRecordItem } from "./noc-records-panel";
+import { NocMarkdown } from "./noc-markdown";
 
 type RestoreDrill = { id: number; verifiedAt: string; outcome: string; notes?: string | null; actor: string };
 type Health = { issues: { key: string; kind: string; message: string; since?: string }[]; lastRestore?: string; auditForwarding: boolean; notificationForwarding: boolean; autoTriage: boolean };
-type UnifiedLogResponse = { source: string; total: number; items: { id: string; source: string; at: string; level: string; origin: string; message: string; requestId?: string | null }[] };
+type UnifiedLogResponse = {
+  source: string;
+  hours?: number;
+  level?: string | null;
+  total: number;
+  buckets?: { at: string; count: number }[];
+  items: { id: string; source: string; at: string; level: string; origin: string; message: string; requestId?: string | null }[];
+};
+type ActiveMaintenanceResponse = { checkedAt: string; count: number; items: NocRecordItem[] };
 type Job = { id: string; integrationId: string; externalEventId: string; eventType: string; state: string; receivedAt: string; attempts: number; error?: string };
 type NetworkRule = { id: string; name: string; kind: string; enabled: boolean; severity: number; windowMinutes: number; threshold: number };
 
@@ -146,17 +155,27 @@ export function NocBackupView({ query, revision, user, title }: ViewProps) {
 }
 
 export function NocLogsView({ query, navigate, revision, user, title }: ViewProps) {
-  const section = query.section || "system";
+  const section = query.section || "explorer";
   const canOperate = user.role !== "Viewer";
   const defaultSource = section === "application" ? "application" : section === "system" ? "system" : "all";
   const [source, setSource] = useState(query.source || defaultSource);
+  const [level, setLevel] = useState(query.level || "");
+  const [hours, setHours] = useState(query.hours || "24");
   const [q, setQ] = useState(query.q || "");
+  const [liveTail, setLiveTail] = useState(false);
+  const [tailTick, setTailTick] = useState(0);
   const [saveNotice, setSaveNotice] = useState("");
 
+  useEffect(() => {
+    if (!liveTail || section === "saved") return;
+    const timer = window.setInterval(() => setTailTick(t => t + 1), 5000);
+    return () => window.clearInterval(timer);
+  }, [liveTail, section]);
+
   const logsPath = canOperate && section !== "saved"
-    ? "/noc/logs?" + searchString({ source, q: q.trim(), limit: "100" })
+    ? "/noc/logs?" + searchString({ source, level, hours, q: q.trim(), limit: "150" })
     : null;
-  const logs = useRead<UnifiedLogResponse>(logsPath, revision);
+  const logs = useRead<UnifiedLogResponse>(logsPath, revision + tailTick);
 
   if (!canOperate) {
     return <State error="Operator access required for NOC logs." />;
@@ -164,13 +183,13 @@ export function NocLogsView({ query, navigate, revision, user, title }: ViewProp
 
   async function saveCurrentQuery() {
     setSaveNotice("");
-    const label = q.trim() ? `${source}: ${q.trim()}` : `All ${source} logs`;
+    const label = q.trim() ? `${source}${level ? ` [${level}]` : ""}: ${q.trim()}` : `${source}${level ? ` [${level}]` : ""} (${hours}h)`;
     await request("/noc/records/saved-query", "POST", {
       title: label,
       site: "",
       status: "Active",
-      reference: searchString({ source, q: q.trim() }),
-      summary: `Source=${source}${q.trim() ? ` · Filter=${q.trim()}` : ""}`,
+      reference: searchString({ source, level, hours, q: q.trim() }),
+      summary: `Source=${source}${level ? ` · Level=${level}` : ""} · Window=${hours}h${q.trim() ? ` · Filter=${q.trim()}` : ""}`,
     });
     setSaveNotice("Saved query to Saved Queries.");
   }
@@ -181,7 +200,7 @@ export function NocLogsView({ query, navigate, revision, user, title }: ViewProp
         <div className="page-heading">
           <div>
             <h1>{title || "Saved Queries"}</h1>
-            <p>Reusable operator log search filters persisted in PostgreSQL.</p>
+            <p>Reusable operator log search filters persisted in PostgreSQL. Click Run to execute directly in Log Explorer.</p>
           </div>
         </div>
         <NocRecordsPanel
@@ -192,7 +211,7 @@ export function NocLogsView({ query, navigate, revision, user, title }: ViewProp
           revision={revision}
           statusOptions={["Active", "Archived"]}
           referenceLabel="Query string"
-          referencePlaceholder="e.g. source=application&q=500"
+          referencePlaceholder="e.g. source=application&level=Error&q=500"
           emptyMessage="No saved queries yet."
           extraAction={item => (
             <Button
@@ -202,13 +221,15 @@ export function NocLogsView({ query, navigate, revision, user, title }: ViewProp
               onClick={() => {
                 const params = new URLSearchParams(item.reference || "");
                 navigate("noc-logs", {
-                  section: params.get("source") === "application" ? "application" : "system",
+                  section: "explorer",
                   source: params.get("source") || "all",
+                  level: params.get("level") || "",
+                  hours: params.get("hours") || "24",
                   q: params.get("q") || "",
                 });
               }}
             >
-              Run
+              Run in Explorer
             </Button>
           )}
         />
@@ -216,14 +237,20 @@ export function NocLogsView({ query, navigate, revision, user, title }: ViewProp
     );
   }
 
+  const buckets = logs.value?.buckets ?? [];
+  const maxBucket = Math.max(1, ...buckets.map(b => b.count));
+
   return (
     <div className="stack">
       <div className="page-heading">
         <div>
-          <h1>{title || (section === "application" ? "Application Logs" : "System Logs")}</h1>
-          <p>Unified live log stream over ingested application traces, Traefik traffic, OPNsense firewall, and operational audit records.</p>
+          <h1>{title || (section === "explorer" ? "Log Explorer" : section === "application" ? "Application Logs" : "System Logs")}</h1>
+          <p>Unified multi-source log search across application traces, Traefik traffic, OPNsense firewall, and operational records.</p>
         </div>
         <div className="actions">
+          <Button type="button" size="sm" variant={liveTail ? "secondary" : "outline"} onClick={() => setLiveTail(v => !v)}>
+            {liveTail ? "Live tail: ON (5s)" : "Live tail"}
+          </Button>
           <Button type="button" size="sm" variant="outline" onClick={() => void saveCurrentQuery()}>
             Save query
           </Button>
@@ -249,6 +276,25 @@ export function NocLogsView({ query, navigate, revision, user, title }: ViewProp
             </select>
           </label>
           <label className="field">
+            <span>Level</span>
+            <select aria-label="Log level" value={level} onChange={e => setLevel(e.target.value)}>
+              <option value="">All levels</option>
+              <option value="Error">Error</option>
+              <option value="Warning">Warning</option>
+              <option value="Info">Info</option>
+            </select>
+          </label>
+          <label className="field">
+            <span>Window</span>
+            <select aria-label="Log time window" value={hours} onChange={e => setHours(e.target.value)}>
+              <option value="1">Last 1 hour</option>
+              <option value="6">Last 6 hours</option>
+              <option value="24">Last 24 hours</option>
+              <option value="72">Last 3 days</option>
+              <option value="168">Last 7 days</option>
+            </select>
+          </label>
+          <label className="field">
             <span>Search</span>
             <Input
               type="search"
@@ -262,11 +308,26 @@ export function NocLogsView({ query, navigate, revision, user, title }: ViewProp
         </div>
       </Panel>
 
+      {buckets.length > 0 && (
+        <Panel title="Log volume histogram">
+          <div className="noc-log-histogram" aria-label="Log volume over time">
+            {buckets.map((b, idx) => (
+              <div
+                key={idx}
+                className="noc-log-bar"
+                title={`${date(b.at)} · ${b.count} events`}
+                style={{ height: `${Math.max(6, (b.count / maxBucket) * 100)}%` }}
+              />
+            ))}
+          </div>
+        </Panel>
+      )}
+
       <Panel title={`Log entries (${logs.value?.total ?? 0})`}>
         {!logs.value ? (
           <State error={logs.error} retry={logs.refresh}>Loading logs…</State>
         ) : !logs.value.items.length ? (
-          <State>No log entries match the selected source and search filter.</State>
+          <State>No log entries match the selected filters.</State>
         ) : (
           <div className="table-wrap">
             <table>
@@ -275,7 +336,7 @@ export function NocLogsView({ query, navigate, revision, user, title }: ViewProp
                   <th scope="col">Time</th>
                   <th scope="col">Source</th>
                   <th scope="col">Level</th>
-                  <th scope="col">Origin</th>
+                  <th scope="col">Origin (click to filter)</th>
                   <th scope="col">Message</th>
                 </tr>
               </thead>
@@ -285,7 +346,11 @@ export function NocLogsView({ query, navigate, revision, user, title }: ViewProp
                     <td>{date(row.at)}</td>
                     <td><Pill>{row.source}</Pill></td>
                     <td><Pill tone={row.level === "Error" ? "high" : row.level === "Warning" ? "medium" : undefined}>{row.level}</Pill></td>
-                    <td>{row.origin}</td>
+                    <td>
+                      <button type="button" className="link-button" title="Filter logs by this origin" onClick={() => setQ(row.origin.split(" ")[0])}>
+                        {row.origin}
+                      </button>
+                    </td>
                     <td>
                       <div>{row.message}</div>
                       {row.requestId && (
@@ -340,6 +405,7 @@ export function NocOperationsGovernanceView({ query, navigate, revision, user, t
   const canOperate = user.role !== "Viewer";
   const isAdmin = user.role === "Admin";
   const opLogs = useRead<UnifiedLogResponse>(section === "records" && canOperate ? "/noc/logs?source=system&limit=100" : null, revision);
+  const activeMw = useRead<ActiveMaintenanceResponse>(section === "maintenance" ? "/noc/maintenance/active" : null, revision);
 
   if (section === "records") {
     if (!canOperate) return <State error="Operator access required for Operation Records." />;
@@ -391,8 +457,46 @@ export function NocOperationsGovernanceView({ query, navigate, revision, user, t
   if (section === "maintenance") {
     return (
       <div className="stack">
-        <div className="page-heading"><div><h1>{title || "Maintenance Calendar"}</h1><p>Schedule planned maintenance windows with UTC start/end times and affected sites.</p></div></div>
-        <NocRecordsPanel domain="maintenance" title="Planned maintenance windows" description="Coordinate scheduled maintenance windows across NOC teams." user={user} revision={revision} statusOptions={["Scheduled", "In Progress", "Completed", "Cancelled"]} referenceLabel="Ticket / Affected Asset" referencePlaceholder="e.g. CHG-2041 · core-sw-01" showDates extraFields={[{ key: "impact", label: "Impact Scope", placeholder: "Site-wide / Asset-only" }]} emptyMessage="No maintenance windows scheduled yet." />
+        <div className="page-heading">
+          <div>
+            <h1>{title || "Maintenance Calendar"}</h1>
+            <p>Schedule planned maintenance windows. Active windows automatically suppress matching incoming alerts and mute paging.</p>
+          </div>
+          <div className="actions">
+            <Button type="button" size="sm" variant="outline" onClick={() => navigate("alerts", { team: "Suppressed" })}>
+              Suppressed Alerts
+            </Button>
+          </div>
+        </div>
+        {activeMw.value && activeMw.value.count > 0 && (
+          <Panel title={`Active alert suppression (${activeMw.value.count} window${activeMw.value.count > 1 ? "s" : ""})`}>
+            <div className="stack">
+              {activeMw.value.items.map(mw => (
+                <div key={mw.id} className="noc-mw-banner">
+                  <Pill tone="medium">{mw.status}</Pill>
+                  <strong>{mw.title}</strong>
+                  <span className="muted">{mw.site || "All sites"} · {mw.effectiveAt ? date(mw.effectiveAt) : "Now"} → {mw.expiresAt ? date(mw.expiresAt) : "Until completed"}</span>
+                </div>
+              ))}
+            </div>
+          </Panel>
+        )}
+        <NocRecordsPanel
+          domain="maintenance"
+          title="Planned maintenance windows"
+          description="Set Status to In Progress (or Scheduled with start/end UTC window) to auto-suppress matching site/asset alerts."
+          user={user}
+          revision={revision}
+          statusOptions={["Scheduled", "In Progress", "Completed", "Cancelled"]}
+          referenceLabel="Ticket / Impact"
+          referencePlaceholder="e.g. CHG-2041 · Core switch firmware"
+          showDates
+          extraFields={[
+            { key: "assetName", label: "Specific Asset (optional)", placeholder: "Leave empty for whole site" },
+            { key: "impact", label: "Impact Scope", placeholder: "Site-wide / Asset-only" },
+          ]}
+          emptyMessage="No maintenance windows scheduled yet."
+        />
       </div>
     );
   }
@@ -520,6 +624,7 @@ export function NocAutomationView({ query, navigate, revision, user, title }: Vi
 
 export function NocKnowledgeView({ query, revision, user, title }: ViewProps) {
   const section = query.section || "sop";
+  const [previewItem, setPreviewItem] = useState<NocRecordItem | null>(null);
   const meta = {
     sop: { heading: "SOP", desc: "Standard Operating Procedures for recurring NOC shift and escalation tasks.", ref: "SOP ID", placeholder: "e.g. SOP-NOC-001" },
     troubleshooting: { heading: "Troubleshooting Guides", desc: "Diagnostic playbooks for network latency, BGP, HAProxy, and service degradation.", ref: "Symptom / Domain", placeholder: "e.g. ICMP Packet Loss / OPNsense" },
@@ -529,11 +634,19 @@ export function NocKnowledgeView({ query, revision, user, title }: ViewProps) {
   return (
     <div className="stack">
       <div className="page-heading"><div><h1>{title || meta.heading}</h1><p>{meta.desc}</p></div></div>
+      {previewItem && (
+        <Panel
+          title={`Article preview · ${previewItem.title}`}
+          action={<Button type="button" size="xs" variant="ghost" onClick={() => setPreviewItem(null)}>Close preview</Button>}
+        >
+          <NocMarkdown text={previewItem.summary || "No markdown body provided."} />
+        </Panel>
+      )}
       <NocRecordsPanel
         domain="knowledge"
         categoryTag={section}
         title={meta.heading}
-        description="PostgreSQL-backed operational knowledge base readable by all roles and editable by Operators/Admins."
+        description="PostgreSQL-backed operational knowledge base supporting Markdown procedures, code copy buttons, and checklists."
         user={user}
         revision={revision}
         statusOptions={["Published", "Draft", "Review Due", "Archived"]}
@@ -545,6 +658,11 @@ export function NocKnowledgeView({ query, revision, user, title }: ViewProps) {
         ] : [
           { key: "lastVerified", label: "Last Verified", placeholder: "YYYY-MM-DD" },
         ]}
+        extraAction={item => (
+          <Button type="button" size="xs" variant="outline" onClick={() => setPreviewItem(item)}>
+            Read
+          </Button>
+        )}
         emptyMessage={`No ${meta.heading.toLowerCase()} articles published yet.`}
       />
     </div>
