@@ -4,6 +4,16 @@ namespace Kosmos;
 
 internal static class WanHeatmap
 {
+    private sealed record WanHourRow(
+        Guid AssetId,
+        DateTime HourUtc,
+        int Samples,
+        double? AvgLatency,
+        double? MaxLatency,
+        double? MinLatency,
+        double? MaxLoss,
+        double? AvgLoss);
+
     public static void Map(WebApplication app)
     {
         app.MapGet("/api/v1/noc/wan/heatmap", GetWanHeatmap).RequireAuthorization();
@@ -42,38 +52,28 @@ internal static class WanHeatmap
             .Select(i => startHour.AddHours(i))
             .ToArray();
 
+        var assetIdSet = assetIds.ToHashSet();
         var rawAgg = assetIds.Count == 0
-            ? []
-            : await db.Metrics.AsNoTracking()
-                .Where(m => assetIds.Contains(m.AssetId)
-                    && m.OccurredAt >= startHour
-                    && (m.LatencyMs != null || m.PacketLossPct != null))
-                .GroupBy(m => new
-                {
-                    m.AssetId,
-                    m.OccurredAt.UtcDateTime.Year,
-                    m.OccurredAt.UtcDateTime.Month,
-                    m.OccurredAt.UtcDateTime.Day,
-                    m.OccurredAt.UtcDateTime.Hour,
-                })
-                .Select(g => new
-                {
-                    g.Key.AssetId,
-                    g.Key.Year,
-                    g.Key.Month,
-                    g.Key.Day,
-                    g.Key.Hour,
-                    Samples = g.Count(),
-                    AvgLatency = g.Average(x => x.LatencyMs),
-                    MaxLatency = g.Max(x => x.LatencyMs),
-                    MinLatency = g.Min(x => x.LatencyMs),
-                    MaxLoss = g.Max(x => x.PacketLossPct),
-                    AvgLoss = g.Average(x => x.PacketLossPct),
-                })
-                .ToListAsync(ct);
+            ? new List<WanHourRow>()
+            : (await db.Database.SqlQuery<WanHourRow>($"""
+                SELECT "AssetId",
+                       date_trunc('hour', "OccurredAt" AT TIME ZONE 'UTC') AS "HourUtc",
+                       COUNT(*)::int AS "Samples",
+                       AVG("LatencyMs") AS "AvgLatency",
+                       MAX("LatencyMs") AS "MaxLatency",
+                       MIN("LatencyMs") AS "MinLatency",
+                       MAX("PacketLossPct") AS "MaxLoss",
+                       AVG("PacketLossPct") AS "AvgLoss"
+                FROM "Metrics"
+                WHERE "OccurredAt" >= {startHour}
+                  AND ("LatencyMs" IS NOT NULL OR "PacketLossPct" IS NOT NULL)
+                GROUP BY "AssetId", date_trunc('hour', "OccurredAt" AT TIME ZONE 'UTC')
+                """).ToListAsync(ct))
+                .Where(x => assetIdSet.Contains(x.AssetId))
+                .ToList();
 
         var aggLookup = rawAgg.ToDictionary(
-            x => (x.AssetId, new DateTimeOffset(x.Year, x.Month, x.Day, x.Hour, 0, 0, TimeSpan.Zero)));
+            x => (x.AssetId, new DateTimeOffset(DateTime.SpecifyKind(x.HourUtc, DateTimeKind.Utc))));
 
         static bool IsBackupName(string name) =>
             name.Contains("backup", StringComparison.OrdinalIgnoreCase)
