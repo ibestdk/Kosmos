@@ -724,6 +724,9 @@ const execOp = await operator.request("/noc/reports/executive?days=30");
 assert.equal(execOp.days, 30);
 assert(execOp.traffic !== null && typeof execOp.traffic.firewallObservations === "number");
 assert(Array.isArray(execOp.topCountries));
+const statusPageRes = await viewer.request("/noc/status-page");
+assert(typeof statusPageRes.overallState === "string" && Array.isArray(statusPageRes.groups));
+assert.equal(statusPageRes.groups.length, 5);
 await viewer.request("/noc/synthetic", { method: "POST", expected: 403, body: { title: "Viewer Denied", target: "https://example.com" } });
 await operator.request("/noc/synthetic", { method: "POST", expected: 400, body: { title: "Loopback SSRF", target: "https://127.0.0.1:443" } });
 const synthCreated = await operator.request("/noc/synthetic", { method: "POST", expected: 201,

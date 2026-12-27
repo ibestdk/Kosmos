@@ -416,6 +416,36 @@ html:has(.console) { scroll-padding-top: 66px; }
   .noc-exec-report { break-inside: avoid; page-break-inside: avoid; }
 }
 
+/* Live Service Status Page */
+.noc-status-hero {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem;
+  padding: .9rem 1.1rem; border-radius: .75rem; border: 1px solid var(--border);
+}
+.noc-status-hero-main { display: flex; align-items: center; gap: .7rem; }
+.noc-status-hero[data-tone="up"] { border-color: color-mix(in srgb, #10b981 48%, var(--border)); background: color-mix(in srgb, #10b981 12%, var(--card)); color: #10b981; }
+.noc-status-hero[data-tone="warn"] { border-color: color-mix(in srgb, #f59e0b 52%, var(--border)); background: color-mix(in srgb, #f59e0b 12%, var(--card)); color: #f59e0b; }
+.noc-status-hero[data-tone="down"] { border-color: color-mix(in srgb, #f43f5e 55%, var(--border)); background: color-mix(in srgb, #f43f5e 14%, var(--card)); color: #f43f5e; }
+.noc-status-hero strong { font-size: 1.05rem; color: var(--foreground); }
+.noc-status-banner {
+  display: flex; align-items: flex-start; gap: .6rem; padding: .65rem .85rem;
+  border-radius: .65rem; border: 1px solid var(--border); font-size: .82rem;
+}
+.noc-status-banner[data-tone="maint"] { border-color: color-mix(in srgb, #38bdf8 45%, var(--border)); background: color-mix(in srgb, #38bdf8 10%, var(--card)); }
+.noc-status-banner[data-tone="incident"] { border-color: color-mix(in srgb, #f43f5e 48%, var(--border)); background: color-mix(in srgb, #f43f5e 10%, var(--card)); }
+.noc-status-group {
+  border: 1px solid var(--border); border-radius: .7rem; padding: .8rem .95rem;
+  background: color-mix(in srgb, var(--card) 92%, var(--panel-shade)); display: flex; flex-direction: column; gap: .65rem;
+}
+.noc-status-group-head { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
+.noc-status-group-head h3 { margin: 0; font-size: .88rem; font-weight: 650; }
+.noc-status-comp { display: flex; flex-direction: column; gap: .35rem; padding-top: .45rem; border-top: 1px dashed var(--border); }
+.noc-status-comp-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .4rem; font-size: .82rem; }
+.noc-status-bars-30 { display: grid; grid-template-columns: repeat(30, minmax(0, 1fr)); gap: 3px; height: 22px; }
+.noc-status-day { border-radius: 3px; background: color-mix(in srgb, var(--border) 60%, transparent); }
+.noc-status-day[data-state="up"] { background: #10b981; }
+.noc-status-day[data-state="degraded"] { background: #f59e0b; }
+.noc-status-day[data-state="down"] { background: #f43f5e; }
+.noc-status-axis { display: flex; justify-content: space-between; font-size: .68rem; color: var(--muted-foreground); }
 /* Interactive Switch Port Faceplate Matrix & Clickable Rack Drill-Down */
 .noc-rack-slot-btn { width: 100%; text-align: left; cursor: pointer; color: inherit; transition: border-color 140ms ease, background 140ms ease; }
 .noc-rack-slot-btn:hover, .noc-rack-slot-btn.is-selected { border-color: #38bdf8; background: color-mix(in srgb, #38bdf8 12%, var(--card)); }
