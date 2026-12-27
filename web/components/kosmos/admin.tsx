@@ -26,10 +26,10 @@ type Setting = { key: string; value: string };
 
 type OpenVpnStatus = { state: string; sessions: number; usableSessions: number; checkedAt: string };
 
-function IntegrationStatus({ sources }: { sources: Integration[] | undefined }) {
+function IntegrationStatus({ sources }: { sources: ReturnType<typeof useRead<Integration[]>> }) {
   const vpn = useRead<OpenVpnStatus>("/integrations/openvpn-status");
   const syslog = useRead<{ enabled: boolean; lastReceived?: string }>("/integrations/syslog-status");
-  return <Panel title="Connection status" action={<Button size="sm" variant="outline" onClick={() => { vpn.refresh(); syslog.refresh(); }}>Refresh status</Button>}>
+  return <Panel title="Connection status" action={<Button size="sm" variant="outline" onClick={() => { vpn.refresh(); syslog.refresh(); sources.refresh(); }}>Refresh status</Button>}>
     <div className="table-wrap"><table><thead><tr><th>Connection</th><th>Status</th><th>Evidence</th></tr></thead><tbody>
       <tr><td>OPNsense OpenVPN</td><td><Pill>{vpn.value?.state || (vpn.error ? "Check failed" : "Checking")}</Pill></td>
         <td>{vpn.value?.state === "Connected" ? `${vpn.value.sessions} active client sessions · ${vpn.value.usableSessions} with a usable start time` : vpn.error}
@@ -37,10 +37,21 @@ function IntegrationStatus({ sources }: { sources: Integration[] | undefined }) 
       <tr><td>OPNsense Syslog</td><td><Pill>{syslog.error ? "Check failed" : !syslog.value ? "Checking" :
         !syslog.value.enabled ? "Disabled" : syslog.value.lastReceived ? "Data received" : "Awaiting data"}</Pill></td>
         <td>{syslog.value?.lastReceived ? "Last received " + date(syslog.value.lastReceived) : syslog.error}</td></tr>
-      {sources?.map(source => <tr key={source.id}><td>{source.name}<div className="muted">{source.source} / {source.instance}{source.demo && " · Demo"}</div></td>
-        <td><Pill>{!source.keyActive ? "Key revoked" : source.failures ? "Processing failures" : source.lastReceived ? "Data received" : "Awaiting data"}</Pill></td>
-        <td>{source.lastReceived ? "Last received " + date(source.lastReceived) : "No ingestion recorded"}</td></tr>)}
     </tbody></table></div>
+    <h3>Configured source evidence</h3>
+    {sources.error && <State error={sources.error} retry={sources.refresh} />}
+    {!sources.value && !sources.error && <State>Loading configured sources…</State>}
+    {sources.value?.length === 0 && <State>No configured ingestion sources.</State>}
+    {!!sources.value?.length && <div className="table-wrap"><table>
+      <thead><tr><th>Source</th><th>Site</th><th>Last received</th><th>Last processed</th><th>Failed deliveries</th></tr></thead>
+      <tbody>{sources.value.map(source => <tr key={source.id}>
+        <td>{source.name}<div className="muted">{source.source} / {source.instance}{source.demo && " · Demo"}</div></td>
+        <td>{source.site}</td>
+        <td>{source.lastReceived ? date(source.lastReceived) : "No receipt recorded"}</td>
+        <td>{source.lastProcessed ? date(source.lastProcessed) : "No processing recorded"}</td>
+        <td>{source.failures?.toLocaleString() ?? "Unavailable"}</td>
+      </tr>)}</tbody>
+    </table></div>}
   </Panel>;
 }
 
@@ -66,7 +77,7 @@ export function Integrations({ query, navigate, revision, title }: ViewProps) {
       <button aria-current={query.tab !== "status" ? "page" : undefined} onClick={() => navigate("integrations")}>Sources</button>
       <button aria-current={query.tab === "status" ? "page" : undefined} onClick={() => navigate("integrations", { tab: "status" })}>Connection status</button>
     </nav>
-    {query.tab === "status" ? <IntegrationStatus sources={data.value} /> : <div className="stack">
+    {query.tab === "status" ? <IntegrationStatus sources={data} /> : <div className="stack">
       {secret && <Panel title="Ingestion key" action={<Button size="sm" variant="ghost" onClick={() => setSecret(undefined)}>Dismiss</Button>}>
         <p>Copy this key to your n8n credential. Kosmos displays it once.</p><pre>{secret.key}</pre>
         <Button variant="outline" size="sm" onClick={async () => {
