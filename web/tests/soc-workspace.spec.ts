@@ -23,6 +23,8 @@ async function mockSoc(page: Page, role: "Admin" | "Operator" | "Viewer", empty 
         return route.fulfill({ json: { enabled: false, totals: [], items: [] } });
       case "/api/v1/threat-intelligence":
         return route.fulfill({ json: { indicators: [], limit: 1000 } });
+      case "/api/v1/noc/war-room":
+        return route.fulfill({ json: { queue: [], checklist: [], incident: null } });
       case "/api/v1/integrations":
       case "/api/v1/sites":
       case "/api/v1/operations/correlations":
