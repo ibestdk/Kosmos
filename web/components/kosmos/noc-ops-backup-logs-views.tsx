@@ -21,6 +21,20 @@ type UnifiedLogResponse = {
   items: { id: string; source: string; at: string; level: string; origin: string; message: string; requestId?: string | null }[];
 };
 type ActiveMaintenanceResponse = { checkedAt: string; count: number; items: NocRecordItem[] };
+type WorkersStatusResponse = {
+  enabled: boolean;
+  lastCycleAt?: string | null;
+  lastDnsSweepAt?: string | null;
+  lastReportSweepAt?: string | null;
+  lastExpirySweepAt?: string | null;
+  dnsCheckedLastCycle: number;
+  reportsGeneratedLastCycle: number;
+  expiryNoticesLastCycle: number;
+  lastError?: string | null;
+  activeDnsProbes: number;
+  activeScheduledReports: number;
+  expiringContracts: number;
+};
 type Job = { id: string; integrationId: string; externalEventId: string; eventType: string; state: string; receivedAt: string; attempts: number; error?: string };
 type NetworkRule = { id: string; name: string; kind: string; enabled: boolean; severity: number; windowMinutes: number; threshold: number };
 
@@ -451,6 +465,7 @@ export function NocOperationsGovernanceView({ query, navigate, revision, user, t
   const isAdmin = user.role === "Admin";
   const opLogs = useRead<UnifiedLogResponse>(section === "records" && canOperate ? "/noc/logs?source=system&limit=100" : null, revision);
   const activeMw = useRead<ActiveMaintenanceResponse>(section === "maintenance" ? "/noc/maintenance/active" : null, revision);
+  const workerStatus = useRead<WorkersStatusResponse>(section === "scheduled" && canOperate ? "/noc/workers/status" : null, revision);
 
   if (section === "records") {
     if (!canOperate) return <State error="Operator access required for Operation Records." />;
@@ -555,7 +570,46 @@ export function NocOperationsGovernanceView({ query, navigate, revision, user, t
   }
   return (
     <div className="stack">
-      <div className="page-heading"><div><h1>{title || "Scheduled Tasks"}</h1><p>Track recurring operational checks, certificate audits, and periodic maintenance jobs.</p></div></div>
+      <div className="page-heading">
+        <div>
+          <h1>{title || "Scheduled Tasks"}</h1>
+          <p>Live 24/7 NOC background automation workers (auto DNS probes, scheduled reports, warranty/license expiry) and recurring task registry.</p>
+        </div>
+        {canOperate && (
+          <div className="actions">
+            <Button type="button" size="sm" variant="outline" onClick={() => navigate("noc-automation", { section: "history" })}>
+              Execution History
+            </Button>
+          </div>
+        )}
+      </div>
+      {canOperate && workerStatus.value && (
+        <Panel title="24/7 Background Automation Workers">
+          <div className="health-grid" aria-label="Background worker status">
+            <div>
+              <span>Worker Status</span>
+              <strong>{workerStatus.value.enabled ? "Running" : "Disabled"}</strong>
+              <small>{workerStatus.value.lastCycleAt ? `Last tick ${date(workerStatus.value.lastCycleAt)}` : "Warming up"}</small>
+            </div>
+            <div>
+              <span>Auto DNS Probes (5m)</span>
+              <strong>{workerStatus.value.activeDnsProbes} active</strong>
+              <small>{workerStatus.value.lastDnsSweepAt ? `Checked ${workerStatus.value.dnsCheckedLastCycle} · ${date(workerStatus.value.lastDnsSweepAt)}` : "Pending first sweep"}</small>
+            </div>
+            <div>
+              <span>Auto Reports (hourly)</span>
+              <strong>{workerStatus.value.activeScheduledReports} active</strong>
+              <small>{workerStatus.value.lastReportSweepAt ? `Ran ${workerStatus.value.reportsGeneratedLastCycle} · ${date(workerStatus.value.lastReportSweepAt)}` : "Pending first sweep"}</small>
+            </div>
+            <div>
+              <span>Expiry Notifier (12h)</span>
+              <strong>{workerStatus.value.expiringContracts} due ≤30d</strong>
+              <small>{workerStatus.value.lastExpirySweepAt ? `Notified ${workerStatus.value.expiryNoticesLastCycle} · ${date(workerStatus.value.lastExpirySweepAt)}` : "Pending first sweep"}</small>
+            </div>
+          </div>
+          {workerStatus.value.lastError && <p className="error" role="alert">Last worker error: {workerStatus.value.lastError}</p>}
+        </Panel>
+      )}
       <NocRecordsPanel domain="scheduled-task" title="Recurring operational tasks" description="Catalog scheduled NOC operational routines and cadences." user={user} revision={revision} statusOptions={["Active", "Paused", "Completed"]} referenceLabel="Cadence / Cron" referencePlaceholder="e.g. Weekly Monday 03:00 UTC" emptyMessage="No scheduled tasks registered yet." />
     </div>
   );

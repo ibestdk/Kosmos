@@ -103,6 +103,8 @@ builder.Services.AddSingleton<UptimeProbe>();
 builder.Services.AddHostedService<UptimeWorker>();
 builder.Services.AddSingleton<Notifications>();
 builder.Services.AddHostedService<NotificationWorker>();
+builder.Services.AddSingleton<NocWorkerState>();
+builder.Services.AddHostedService<NocBackgroundWorker>();
 builder.Services.AddHttpClient("Notifications", c => c.Timeout = TimeSpan.FromSeconds(12))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
     .RemoveAllLoggers();

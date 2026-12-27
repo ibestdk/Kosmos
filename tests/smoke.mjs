@@ -669,6 +669,9 @@ await client.request("/noc/webhooks/" + hookRec.id + "/test", { method: "POST", 
 await client.request("/noc/records/webhook-endpoint/" + hookRec.id, { method: "DELETE", expected: 204 });
 await client.request("/noc/records/workflow/" + wfRec.id, { method: "DELETE", expected: 204 });
 await client.request("/noc/records/scheduled-report/" + repRec.id, { method: "DELETE", expected: 204 });
+await viewer.request("/noc/workers/status", { expected: 403 });
+const workerStatus = await operator.request("/noc/workers/status");
+assert(typeof workerStatus.enabled === "boolean" && typeof workerStatus.activeDnsProbes === "number");
 console.log("PASS NOC Platform APIs (records RBAC/CRUD, topology, unified logs, database health, capacity, AI insights)");
 
 await client.request("/integrations/" + integrations.zabbix.id + "/credential/revoke", { method: "POST", expected: 204 });

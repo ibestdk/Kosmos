@@ -81,6 +81,7 @@ internal static class NocPlatform
         noc.MapPost("/workflows/{id:guid}/run", RunWorkflow).RequireAuthorization("Operate");
         noc.MapPost("/reports/scheduled/{id:guid}/run", RunScheduledReport).RequireAuthorization("Operate");
         noc.MapPost("/webhooks/{id:guid}/test", TestWebhookEndpoint).RequireAuthorization("Admin");
+        noc.MapGet("/workers/status", GetWorkersStatus).RequireAuthorization("Operate");
     }
 
     private static bool CanOperate(HttpContext c) => c.User.IsInRole("Admin") || c.User.IsInRole("Operator");
@@ -699,7 +700,7 @@ internal static class NocPlatform
         return Results.Ok(new { checkedAt = now, count = items.Count, items = items.Select(ProjectRecord) });
     }
 
-    private static string? ExtractHostname(NocRecord record)
+    internal static string? ExtractHostname(NocRecord record)
     {
         if (!string.IsNullOrEmpty(record.MetadataJson))
         {
@@ -724,7 +725,7 @@ internal static class NocPlatform
         return record.Reference.Trim();
     }
 
-    private static bool IsValidHostname(string host)
+    internal static bool IsValidHostname(string host)
     {
         if (host.Length is < 1 or > 253) return false;
         foreach (var ch in host)
@@ -1205,5 +1206,35 @@ internal static class NocPlatform
         await db.SaveChangesAsync(ct);
 
         return Results.Ok(new { outcome, statusCode, durationMs = Math.Round(sw.Elapsed.TotalMilliseconds, 1), detail, signaturePrefix = "sha256=" + signature[..12] + "…" });
+    }
+
+    private static async Task<IResult> GetWorkersStatus(Store db, NocWorkerState state, CancellationToken ct)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var horizon = now.AddDays(30);
+        var activeDnsProbes = await db.NocRecords.AsNoTracking()
+            .CountAsync(x => x.Domain == "dns-probe" && x.Status != "Paused", ct);
+        var activeScheduledReports = await db.NocRecords.AsNoTracking()
+            .CountAsync(x => x.Domain == "scheduled-report" && x.Status == "Active", ct);
+        var expiringContracts = await db.NocRecords.AsNoTracking()
+            .CountAsync(x => (x.Domain == "warranty" || x.Domain == "license")
+                && x.Status != "Archived" && x.Status != "Decommissioned"
+                && x.ExpiresAt != null && x.ExpiresAt <= horizon, ct);
+
+        return Results.Ok(new
+        {
+            enabled = state.Enabled,
+            lastCycleAt = state.LastCycleAt,
+            lastDnsSweepAt = state.LastDnsSweepAt,
+            lastReportSweepAt = state.LastReportSweepAt,
+            lastExpirySweepAt = state.LastExpirySweepAt,
+            dnsCheckedLastCycle = state.DnsCheckedLastCycle,
+            reportsGeneratedLastCycle = state.ReportsGeneratedLastCycle,
+            expiryNoticesLastCycle = state.ExpiryNoticesLastCycle,
+            lastError = state.LastError,
+            activeDnsProbes,
+            activeScheduledReports,
+            expiringContracts,
+        });
     }
 }
