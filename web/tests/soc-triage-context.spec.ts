@@ -22,6 +22,8 @@ test("SOC triage shortcuts and detail Back preserve only allowed queue filters",
         return route.fulfill({ json: { items: [incident], page: 2, pageSize: 25, total: 40 } });
       case "/api/v1/incidents/inc-1":
         return route.fulfill({ json: { incident, alerts: [], assets: [], activity: [], services: [], checklistSteps: [] } });
+      case "/api/v1/noc/war-room":
+        return route.fulfill({ json: { queue: [], checklist: [], incident: null } });
       case "/api/v1/noc/records/knowledge":
       case "/api/v1/overview/source-widgets/wazuh-rules":
         return route.fulfill({ json: [] });
