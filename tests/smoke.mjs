@@ -685,6 +685,23 @@ assert(!JSON.stringify(nbSaved).includes("nbp_secret_never_echo"));
 const nbCleared = await client.request("/noc/netbird/config", { method: "PUT", expected: 200,
   body: { enabled: false, baseUrl: "", site: "HQ", sourceInstance: "nb-test", clearToken: true } });
 assert.equal(nbCleared.hasToken, false);
+for (const kind of ["proxmox", "k8s"]) {
+  await viewer.request(`/noc/connectors/${kind}/status`, { expected: 403 });
+  await operator.request(`/noc/connectors/${kind}/config`, { expected: 403 });
+  const st = await operator.request(`/noc/connectors/${kind}/status`);
+  assert.equal(st.configured, false);
+  await client.request(`/noc/connectors/${kind}/config`, { method: "PUT", expected: 400,
+    body: { enabled: true, baseUrl: "https://127.0.0.1:8006", site: "HQ", clusterName: `${kind}-test`, apiToken: "tok_ssrf" } });
+  await client.request(`/noc/connectors/${kind}/config`, { method: "PUT", expected: 400,
+    body: { enabled: true, baseUrl: "http://pve.example.test:8006", site: "HQ", clusterName: `${kind}-test`, apiToken: "tok_http" } });
+  const saved = await client.request(`/noc/connectors/${kind}/config`, { method: "PUT", expected: 200,
+    body: { enabled: false, baseUrl: "", site: "HQ", clusterName: `${kind}-test`, apiToken: "secret_never_echo_123" } });
+  assert.equal(saved.hasToken, true);
+  assert(!JSON.stringify(saved).includes("secret_never_echo_123"));
+  const cleared = await client.request(`/noc/connectors/${kind}/config`, { method: "PUT", expected: 200,
+    body: { enabled: false, baseUrl: "", site: "HQ", clusterName: `${kind}-test`, clearToken: true } });
+  assert.equal(cleared.hasToken, false);
+}
 const flowViewer = await viewer.request("/noc/ingress-flow?hours=24");
 assert.equal(flowViewer.sources.length, 5);
 assert(flowViewer.sources.some(s => s.id === "traefik") && flowViewer.sources.some(s => s.id === "npm") && flowViewer.sources.some(s => s.id === "k3s"));

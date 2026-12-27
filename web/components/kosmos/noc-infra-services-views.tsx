@@ -8,6 +8,7 @@ import { Fields, Panel, Pill, State } from "./shared";
 import type { ViewProps } from "./views";
 import { NocRecordsPanel, statusTone, type NocRecordItem } from "./noc-records-panel";
 import { NocMarkdown } from "./noc-markdown";
+import { NocConnectorCard } from "./noc-connector-card";
 import { cubicPath, FlowCanvas, FlowCard, flowColor, FlowEdge } from "./noc-flow-kit";
 
 type DbHealthResponse = {
@@ -423,6 +424,8 @@ export function NocInfrastructureView({ query, navigate, revision, user, title }
         </Panel>
       )}
 
+      <NocConnectorCard kind="proxmox" user={user} revision={revision} />
+
       <NocRecordsPanel
         domain="infra-item"
         categoryTag={section}
@@ -693,6 +696,8 @@ export function NocContainersView({ query, navigate, revision, user, title }: Vi
           </div>
         </Panel>
       )}
+
+      <NocConnectorCard kind="k8s" user={user} revision={revision} />
 
       <NocRecordsPanel
         domain="container-item"
