@@ -40,6 +40,18 @@ export function FirewallView({ query, navigate, title = "Firewall" }: { query: Q
     .reduce((sum, row) => sum + row.count, 0) ?? 0;
   const metrics = kind === "HAProxy" ? ["HAProxy"] : kind === "Suricata" ? ["Detected", "Dropped"] :
     kind === "all" ? ["Blocked", "Passed", "Detected", "Dropped", "HAProxy"] : ["Blocked", "Passed"];
+  const signatures = new Map<string, { detected: number; dropped: number; lastReceived: string }>();
+  if (kind === "Suricata") {
+    for (const row of value?.items ?? []) {
+      if (!row.signature || (row.action !== "Detected" && row.action !== "Dropped")) continue;
+      const group = signatures.get(row.signature) ?? { detected: 0, dropped: 0, lastReceived: row.receivedAt };
+      if (row.action === "Detected") group.detected++;
+      else group.dropped++;
+      signatures.set(row.signature, group);
+    }
+  }
+  const presets: { label: string; action: string; direction?: string }[] = kind === "Firewall" ? [{ label: "Inbound blocked", action: "Blocked", direction: "in" }] :
+    kind === "Suricata" ? [{ label: "Detected only", action: "Detected" }, { label: "Dropped only", action: "Dropped" }] : [];
   const reset = () => apply({ kind, hours });
   return <>
     <div className="page-heading"><div><h1>{title}</h1><p>Explore normalized events received from OPNsense</p></div></div>
@@ -53,6 +65,16 @@ export function FirewallView({ query, navigate, title = "Firewall" }: { query: Q
           return <Button key={source} type="button" size="sm" variant={kind === next ? "secondary" : "outline"}
             aria-pressed={kind === next} onClick={() => apply({ kind: next, hours, firewall: filters.firewall || "" })}>{source}</Button>;
         })}</div>
+        {presets.length > 0 && <div className="actions" aria-label="Quick evidence filters">
+          {presets.map(preset => {
+            const active = filters.action === preset.action && (!preset.direction || filters.direction === preset.direction);
+            return <Button key={preset.label} type="button" size="sm" variant={active ? "secondary" : "outline"}
+              aria-pressed={active} onClick={() => apply({
+                ...filters, kind, hours, action: active ? "" : preset.action,
+                ...(preset.direction ? { direction: active ? "" : preset.direction } : {}),
+              })}>{preset.label}</Button>;
+          })}
+        </div>}
         <form className="filters firewall-filters" key={searchString(filters)} onSubmit={submit}>
           {!filters.rangeFrom && <Choice name="hours" label="Firewall time window" options={periods} value={hours} />}
           <Field name="firewall" label="Firewall name" value={filters.firewall} />
@@ -87,17 +109,30 @@ export function FirewallView({ query, navigate, title = "Firewall" }: { query: Q
         else refresh();
       }}>Refresh latest</Button>}>
         {!value ? <State error={error} retry={refresh} /> : <>
-          {!value.enabled && <p className="muted">Direct syslog receiver is off. Showing any previously received records.</p>}
+          <p className="muted">{value.enabled
+            ? "Direct syslog receiver is enabled. This setting does not confirm that each source is sending events."
+            : "Direct syslog receiver is off. Showing any previously received records."}</p>
           <div className="health-grid firewall-summary">
             <div><span>Matching events</span><strong>{total.toLocaleString()}</strong></div>
             {metrics.map(name => <div key={name}><span>{name}</span><strong>{count(name).toLocaleString()}</strong></div>)}
           </div>
+          {signatures.size > 0 && <details>
+            <summary>Suricata signatures on this page ({signatures.size})</summary>
+            <div className="table-wrap"><table aria-label="Suricata signatures on this page">
+              <thead><tr><th>Signature</th><th>Detected</th><th>Dropped</th><th>Latest received on page</th></tr></thead>
+              <tbody>{Array.from(signatures, ([signature, group]) => <tr key={signature}>
+                <td><button type="button" className="link-button" onClick={() => apply({ ...filters, kind, hours, signature })}>{signature}</button></td>
+                <td>{group.detected}</td><td>{group.dropped}</td><td>{date(group.lastReceived)}</td>
+              </tr>)}</tbody>
+            </table></div>
+          </details>}
           {value.items.length ? <div className="table-wrap firewall-table"><table>
-            <thead><tr><th scope="col">Time (Bangkok)</th><th scope="col">Type</th><th scope="col">Result</th>
+            <thead><tr><th scope="col">Event time (Bangkok)</th><th scope="col">Type</th><th scope="col">Result</th>
               <th scope="col">Source IP</th><th scope="col">Destination / backend</th><th scope="col">Interface</th>
               <th scope="col">Protocol</th><th scope="col">Details</th></tr></thead>
             <tbody>{value.items.map(row => <Fragment key={row.id}><tr>
-              <td>{date(row.occurredAt || row.receivedAt)}</td><td>{row.kind}</td><td><Pill>{result(row)}</Pill></td>
+              <td>{row.occurredAt ? date(row.occurredAt) : "Not reported"}
+                <div className="muted">Received {date(row.receivedAt)}</div></td><td>{row.kind}</td><td><Pill>{result(row)}</Pill></td>
               <td><button type="button" className="ip-link" onClick={() => navigate("investigation", {
                 ip: row.sourceIp, firewall: row.firewall, hours: String(Math.min(168, Number(hours))),
               })}>{row.sourceIp}</button></td>
@@ -120,7 +155,7 @@ export function FirewallView({ query, navigate, title = "Firewall" }: { query: Q
                   onClick={() => apply({ ...filters, kind, rule: row.rule! })}>Filter this rule</Button>}
               </div>
             </td></tr>}</Fragment>)}</tbody>
-          </table></div> : <State>No events match these filters.</State>}
+          </table></div> : <State>No records matched this evidence window and filters.</State>}
           {(before || value.next) && <div className="pagination">
             <span>Ordered by receive time</span><div>{before && <Button size="sm" variant="outline" onClick={() => apply(filters)}>Back to latest</Button>}
               {value.next && <Button size="sm" variant="outline"
