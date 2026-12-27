@@ -118,25 +118,28 @@ export function IngressFlowWidget({
   const layout = useMemo(() => {
     const firewalls = (flow.value?.firewalls ?? []).slice(0, 4);
     const sources = flow.value?.sources ?? [];
-    const svgH = 420;
-    const internetCenterY = svgH / 2;
+    const topPad = 48;
+    const bottomPad = 24;
+    const srcCount = Math.max(1, sources.length);
+    const srcHeight = 62;
+    const srcGap = 16;
+    const srcTotalH = srcCount * srcHeight + (srcCount - 1) * srcGap;
+    const svgH = Math.max(456, topPad + srcTotalH + bottomPad);
+    const contentH = svgH - topPad - bottomPad;
+    const internetCenterY = topPad + contentH / 2;
 
     const fwCount = Math.max(1, firewalls.length);
     const fwHeight = fwCount === 1 ? 104 : fwCount === 2 ? 84 : 66;
     const fwGap = 18;
     const fwTotalH = fwCount * fwHeight + (fwCount - 1) * fwGap;
-    const fwStartY = (svgH - fwTotalH) / 2;
+    const fwStartY = topPad + (contentH - fwTotalH) / 2;
 
     const fwPositions = firewalls.map((fw, idx) => {
       const y = fwStartY + idx * (fwHeight + fwGap);
       return { fw, x: 356, y, w: 206, h: fwHeight, cy: y + fwHeight / 2 };
     });
 
-    const srcCount = Math.max(1, sources.length);
-    const srcHeight = 62;
-    const srcGap = 16;
-    const srcTotalH = srcCount * srcHeight + (srcCount - 1) * srcGap;
-    const srcStartY = (svgH - srcTotalH) / 2;
+    const srcStartY = topPad + (contentH - srcTotalH) / 2;
 
     const srcPositions = sources.map((src, idx) => {
       const y = srcStartY + idx * (srcHeight + srcGap);
@@ -227,9 +230,9 @@ export function IngressFlowWidget({
               <rect x="0" y="0" width="980" height={layout.svgH} rx="14" fill="url(#noc-flow-grid)" />
 
               {/* Column stage labels */}
-              <text x="117" y="24" textAnchor="middle" className="noc-flow-stage">INTERNET</text>
-              <text x="459" y="24" textAnchor="middle" className="noc-flow-stage">FIREWALL &amp; GATEWAY</text>
-              <text x="831" y="24" textAnchor="middle" className="noc-flow-stage">INGRESS SOURCES</text>
+              <text x="117" y="26" textAnchor="middle" className="noc-flow-stage">INTERNET</text>
+              <text x="459" y="26" textAnchor="middle" className="noc-flow-stage">FIREWALL &amp; GATEWAY</text>
+              <text x="831" y="26" textAnchor="middle" className="noc-flow-stage">INGRESS SOURCES</text>
 
               {/* Animated lines: Internet -> Firewall(s) */}
               {layout.fwPositions.map(({ fw, x, cy }, idx) => {
