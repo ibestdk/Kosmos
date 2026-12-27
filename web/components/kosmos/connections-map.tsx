@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
-import { geoContains, geoGraticule10, geoNaturalEarth1, geoPath, type GeoProjection } from "d3-geo";
+import { geoCentroid, geoContains, geoGraticule10, geoNaturalEarth1, geoPath, type GeoProjection } from "d3-geo";
 import { alpha2ToNumeric, numericToAlpha2 } from "i18n-iso-countries";
-import { Minus, Plus, RotateCcw } from "lucide-react";
+import { Minus, Pause, Play, Plus, RotateCcw } from "lucide-react";
 import { feature } from "topojson-client";
 import type { GeometryCollection, Topology } from "topojson-specification";
 import atlas from "world-atlas/countries-110m.json";
@@ -19,6 +19,13 @@ import {
   zoomMapAtPoint,
   type MapViewport,
 } from "./map-viewport";
+import {
+  COUNTRY_ANCHOR_OVERRIDES,
+  THAILAND_COORDS,
+  arcToneColor,
+  pointOnQuadratic,
+  quadraticControlPoint,
+} from "./map-arcs";
 
 const topology = atlas as unknown as Topology<{ countries: GeometryCollection<{ name: string }> }>;
 const world = feature(topology, topology.objects.countries);
@@ -149,6 +156,7 @@ export function WorldMap({ mapped, selected, onSelect, label = "World map of con
   const viewportRef = useRef<MapViewport>(viewport);
   const [hovered, setHovered] = useState<HoveredCountry | null>(null);
   const [dragging, setDragging] = useState(false);
+  const [arcsPaused, setArcsPaused] = useState(false);
   const drag = useRef<{ pointerId: number; startX: number; startY: number; origin: MapViewport; moved: boolean } | null>(null);
 
   useEffect(() => {
@@ -208,21 +216,188 @@ export function WorldMap({ mapped, selected, onSelect, label = "World map of con
     const context = canvas?.getContext("2d");
     if (!canvas || !context) return;
 
+    type RenderedArc = {
+      code: string;
+      x0: number;
+      y0: number;
+      cx: number;
+      cy: number;
+      x1: number;
+      y1: number;
+      ratio: number;
+      highlighted: boolean;
+      dimmed: boolean;
+      phase: number;
+      speed: number;
+    };
+
+    const baseCanvas = document.createElement("canvas");
+    const baseCtx = baseCanvas.getContext("2d");
+    let rafId = 0;
+    let arcs: RenderedArc[] = [];
+    let thPoint: [number, number] | null = null;
+    let currentScale = 1;
+    let currentTx = 0;
+    let currentTy = 0;
+    let currentRatio = 1;
+    let currentW = 0;
+    let currentH = 0;
+
+    const prefersReducedMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+
+    function paintFrame(nowMs: number) {
+      if (!canvas || !context || !baseCtx || currentW < 16 || currentH < 16) return;
+      context.setTransform(1, 0, 0, 1, 0, 0);
+      context.clearRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(baseCanvas, 0, 0);
+
+      if (!thPoint) return;
+      const strokeScale = 1 / Math.pow(currentScale, 0.72);
+      const [tx, ty] = thPoint;
+
+      context.save();
+      context.setTransform(currentRatio, 0, 0, currentRatio, 0, 0);
+      context.translate(currentTx, currentTy);
+      context.scale(currentScale, currentScale);
+
+      // Draw curved arcs from each origin country into Thailand
+      for (const arc of arcs) {
+        const col = arcToneColor(arc.ratio, arc.highlighted);
+        const alpha = arc.dimmed ? 0.16 : arc.highlighted ? 0.96 : 0.72;
+
+        // Soft outer glow
+        context.save();
+        context.beginPath();
+        context.moveTo(arc.x0, arc.y0);
+        context.quadraticCurveTo(arc.cx, arc.cy, arc.x1, arc.y1);
+        context.strokeStyle = col;
+        context.globalAlpha = alpha * 0.28;
+        context.lineWidth = (arc.highlighted ? 4.4 : 3.0) * strokeScale;
+        context.stroke();
+
+        // Crisp curved gradient arc
+        const grad = context.createLinearGradient(arc.x0, arc.y0, arc.x1, arc.y1);
+        grad.addColorStop(0, col);
+        grad.addColorStop(0.75, "#38bdf8");
+        grad.addColorStop(1, "#e0f2fe");
+        context.beginPath();
+        context.moveTo(arc.x0, arc.y0);
+        context.quadraticCurveTo(arc.cx, arc.cy, arc.x1, arc.y1);
+        context.strokeStyle = grad;
+        context.globalAlpha = alpha;
+        context.lineWidth = (arc.highlighted ? 1.9 : 1.15 + arc.ratio * 0.6) * strokeScale;
+        context.stroke();
+
+        // Origin beacon dot
+        context.beginPath();
+        context.arc(arc.x0, arc.y0, (arc.highlighted ? 3.2 : 2.2) * strokeScale, 0, Math.PI * 2);
+        context.fillStyle = col;
+        context.globalAlpha = alpha;
+        context.fill();
+
+        // Animated comet gliding from origin country -> Thailand
+        if (!arc.dimmed) {
+          const t = prefersReducedMotion || arcsPaused
+            ? 0.58
+            : (nowMs * arc.speed + arc.phase) % 1;
+          const tailSteps = 6;
+          for (let s = tailSteps; s >= 1; s--) {
+            const tt = t - s * 0.016;
+            if (tt < 0) continue;
+            const [px, py] = pointOnQuadratic(arc.x0, arc.y0, arc.cx, arc.cy, arc.x1, arc.y1, tt);
+            context.beginPath();
+            context.arc(px, py, (2.6 - s * 0.3) * strokeScale, 0, Math.PI * 2);
+            context.fillStyle = col;
+            context.globalAlpha = ((tailSteps - s + 1) / (tailSteps + 1)) * 0.65;
+            context.fill();
+          }
+          const [hx, hy] = pointOnQuadratic(arc.x0, arc.y0, arc.cx, arc.cy, arc.x1, arc.y1, t);
+          context.beginPath();
+          context.arc(hx, hy, (arc.highlighted ? 3.5 : 2.6) * strokeScale, 0, Math.PI * 2);
+          context.fillStyle = "#ffffff";
+          context.globalAlpha = 0.95;
+          context.fill();
+        }
+        context.restore();
+      }
+
+      // Pulsing destination hub beacon on Thailand (Bangkok)
+      const pulse = prefersReducedMotion || arcsPaused ? 0.35 : ((nowMs * 0.00055) % 1);
+      context.save();
+      context.beginPath();
+      context.arc(tx, ty, (5 + pulse * 13) * strokeScale, 0, Math.PI * 2);
+      context.strokeStyle = "#2dd4bf";
+      context.globalAlpha = (1 - pulse) * 0.72;
+      context.lineWidth = 1.4 * strokeScale;
+      context.stroke();
+
+      context.beginPath();
+      context.arc(tx, ty, 5.2 * strokeScale, 0, Math.PI * 2);
+      context.fillStyle = "rgba(45, 212, 191, 0.28)";
+      context.fill();
+
+      context.beginPath();
+      context.arc(tx, ty, 2.9 * strokeScale, 0, Math.PI * 2);
+      context.fillStyle = "#2dd4bf";
+      context.fill();
+
+      context.beginPath();
+      context.arc(tx, ty, 1.3 * strokeScale, 0, Math.PI * 2);
+      context.fillStyle = "#ffffff";
+      context.fill();
+      context.restore();
+
+      context.restore();
+    }
+
+    function stopLoop() {
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    }
+
+    function startLoop() {
+      stopLoop();
+      if (prefersReducedMotion || arcsPaused || !thPoint || arcs.length === 0) {
+        paintFrame(performance.now());
+        return;
+      }
+      const tick = (now: number) => {
+        paintFrame(now);
+        rafId = window.requestAnimationFrame(tick);
+      };
+      rafId = window.requestAnimationFrame(tick);
+    }
+
     function draw() {
-      if (!canvas || !context) return;
+      if (!canvas || !context || !baseCtx) return;
       const { width, height } = canvas.getBoundingClientRect();
       if (width < 16 || height < 16) return;
       const clamped = clampMapViewport(viewport, width, height);
       const ratio = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = Math.round(width * ratio);
-      canvas.height = Math.round(height * ratio);
+      const pxW = Math.round(width * ratio);
+      const pxH = Math.round(height * ratio);
+      canvas.width = pxW;
+      canvas.height = pxH;
+      baseCanvas.width = pxW;
+      baseCanvas.height = pxH;
 
-      context.setTransform(ratio, 0, 0, ratio, 0, 0);
-      context.clearRect(0, 0, width, height);
+      currentScale = clamped.scale;
+      currentTx = clamped.tx;
+      currentTy = clamped.ty;
+      currentRatio = ratio;
+      currentW = width;
+      currentH = height;
+
+      baseCtx.setTransform(ratio, 0, 0, ratio, 0, 0);
+      baseCtx.clearRect(0, 0, width, height);
 
       const projection = geoNaturalEarth1().fitExtent([[10, 10], [width - 10, height - 10]], sphere);
       projectionRef.current = projection;
-      const path = geoPath(projection, context);
+      const path = geoPath(projection, baseCtx);
 
       const computed = getComputedStyle(canvas);
       const color = (name: string) => computed.getPropertyValue("--map-" + name).trim();
@@ -233,32 +408,34 @@ export function WorldMap({ mapped, selected, onSelect, label = "World map of con
       const largest = Math.max(1, ...Array.from(mapped.values(), row => row.count));
       const strokeScale = 1 / Math.pow(clamped.scale, 0.72);
 
-      context.save();
-      context.translate(clamped.tx, clamped.ty);
-      context.scale(clamped.scale, clamped.scale);
+      baseCtx.save();
+      baseCtx.translate(clamped.tx, clamped.ty);
+      baseCtx.scale(clamped.scale, clamped.scale);
 
       // Ocean gradient inside Natural Earth sphere
-      context.save();
-      context.beginPath(); path(sphere);
-      const oceanGrad = context.createRadialGradient(width * 0.5, height * 0.44, width * 0.06, width * 0.5, height * 0.5, width * 0.62);
+      baseCtx.save();
+      baseCtx.beginPath(); path(sphere);
+      const oceanGrad = baseCtx.createRadialGradient(width * 0.5, height * 0.44, width * 0.06, width * 0.5, height * 0.5, width * 0.62);
       oceanGrad.addColorStop(0, palette.ocean);
       oceanGrad.addColorStop(1, palette.border);
-      context.fillStyle = oceanGrad;
-      context.fill();
-      context.clip();
+      baseCtx.fillStyle = oceanGrad;
+      baseCtx.fill();
+      baseCtx.clip();
 
-      context.beginPath(); path(graticule);
-      context.strokeStyle = palette.grid;
-      context.globalAlpha = 0.55;
-      context.lineWidth = 0.45 * strokeScale;
-      context.stroke();
-      context.globalAlpha = 1;
+      baseCtx.beginPath(); path(graticule);
+      baseCtx.strokeStyle = palette.grid;
+      baseCtx.globalAlpha = 0.55;
+      baseCtx.lineWidth = 0.45 * strokeScale;
+      baseCtx.stroke();
+      baseCtx.globalAlpha = 1;
 
       let hoveredFeature: (typeof world.features)[number] | null = null;
       let selectedFeature: (typeof world.features)[number] | null = null;
+      const featureById = new Map<string, (typeof world.features)[number]>();
 
       for (const country of world.features) {
         const id = String(country.id);
+        featureById.set(id, country);
         const row = mapped.get(id);
         const count = row?.count || 0;
         const isSelected = Boolean(selected && row?.country === selected);
@@ -266,49 +443,91 @@ export function WorldMap({ mapped, selected, onSelect, label = "World map of con
         if (isHovered) hoveredFeature = country;
         if (isSelected) selectedFeature = country;
 
-        context.beginPath(); path(country);
-        context.fillStyle = palette.land;
-        context.fill();
+        baseCtx.beginPath(); path(country);
+        baseCtx.fillStyle = palette.land;
+        baseCtx.fill();
 
         if (count) {
           const strength = 0.36 + Math.sqrt(count / largest) * 0.64;
-          context.fillStyle = isSelected ? palette.selected : palette.active;
-          context.globalAlpha = isSelected ? 1 : strength;
-          context.fill();
-          context.globalAlpha = 1;
+          baseCtx.fillStyle = isSelected ? palette.selected : palette.active;
+          baseCtx.globalAlpha = isSelected ? 1 : strength;
+          baseCtx.fill();
+          baseCtx.globalAlpha = 1;
         } else if (isHovered) {
-          context.fillStyle = palette.outline;
-          context.globalAlpha = 0.35;
-          context.fill();
-          context.globalAlpha = 1;
+          baseCtx.fillStyle = palette.outline;
+          baseCtx.globalAlpha = 0.35;
+          baseCtx.fill();
+          baseCtx.globalAlpha = 1;
         }
 
-        context.lineWidth = 0.55 * strokeScale;
-        context.strokeStyle = palette.border;
-        context.stroke();
+        baseCtx.lineWidth = 0.55 * strokeScale;
+        baseCtx.strokeStyle = palette.border;
+        baseCtx.stroke();
       }
 
       if (hoveredFeature) {
-        context.beginPath(); path(hoveredFeature);
-        context.strokeStyle = palette.selected;
-        context.lineWidth = 1.25 * strokeScale;
-        context.stroke();
+        baseCtx.beginPath(); path(hoveredFeature);
+        baseCtx.strokeStyle = palette.selected;
+        baseCtx.lineWidth = 1.25 * strokeScale;
+        baseCtx.stroke();
       }
 
       if (selectedFeature) {
-        context.beginPath(); path(selectedFeature);
-        context.strokeStyle = palette.selected;
-        context.lineWidth = 1.75 * strokeScale;
-        context.stroke();
+        baseCtx.beginPath(); path(selectedFeature);
+        baseCtx.strokeStyle = palette.selected;
+        baseCtx.lineWidth = 1.75 * strokeScale;
+        baseCtx.stroke();
       }
 
-      context.restore();
+      baseCtx.restore();
 
-      context.beginPath(); path(sphere);
-      context.strokeStyle = palette.outline;
-      context.lineWidth = 0.9 * strokeScale;
-      context.stroke();
-      context.restore();
+      baseCtx.beginPath(); path(sphere);
+      baseCtx.strokeStyle = palette.outline;
+      baseCtx.lineWidth = 0.9 * strokeScale;
+      baseCtx.stroke();
+      baseCtx.restore();
+
+      // Build origin-country -> Thailand arc geometry
+      thPoint = projection(THAILAND_COORDS) ?? null;
+      const focusCode = selected ?? (hovered && hovered.count > 0 ? hovered.code ?? null : null);
+      const nextArcs: RenderedArc[] = [];
+      if (thPoint) {
+        const [tx, ty] = thPoint;
+        const entries = [...mapped.entries()]
+          .filter(([, row]) => row.count > 0 && row.country !== "TH")
+          .sort((a, b) => b[1].count - a[1].count)
+          .slice(0, 24);
+
+        entries.forEach(([id, row], idx) => {
+          const code = row.country;
+          const override = COUNTRY_ANCHOR_OVERRIDES[code];
+          const feat = featureById.get(id);
+          const lonLat = override ?? (feat ? geoCentroid(feat) : null);
+          if (!lonLat || !Number.isFinite(lonLat[0]) || !Number.isFinite(lonLat[1])) return;
+          const originPt = projection(lonLat);
+          if (!originPt || !Number.isFinite(originPt[0]) || !Number.isFinite(originPt[1])) return;
+          const [x0, y0] = originPt;
+          const [cx, cy] = quadraticControlPoint(x0, y0, tx, ty, height);
+          const ratioVal = row.count / largest;
+          const isFocus = focusCode !== null && focusCode === code;
+          nextArcs.push({
+            code,
+            x0,
+            y0,
+            cx,
+            cy,
+            x1: tx,
+            y1: ty,
+            ratio: ratioVal,
+            highlighted: isFocus,
+            dimmed: focusCode !== null && focusCode !== "TH" && !isFocus,
+            phase: (idx * 0.173) % 1,
+            speed: 0.00024 + ratioVal * 0.00018,
+          });
+        });
+      }
+      arcs = nextArcs;
+      startLoop();
     }
 
     const resize = new ResizeObserver(draw);
@@ -316,8 +535,8 @@ export function WorldMap({ mapped, selected, onSelect, label = "World map of con
     const theme = new MutationObserver(draw);
     theme.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
     draw();
-    return () => { resize.disconnect(); theme.disconnect(); projectionRef.current = null; };
-  }, [mapped, selected, viewport, hovered]);
+    return () => { stopLoop(); resize.disconnect(); theme.disconnect(); projectionRef.current = null; };
+  }, [mapped, selected, viewport, hovered, arcsPaused]);
 
   function onPointerDown(event: PointerEvent<HTMLCanvasElement>) {
     if (event.button !== 0) return;
@@ -445,6 +664,16 @@ export function WorldMap({ mapped, selected, onSelect, label = "World map of con
           onClick={resetView}
         >
           <RotateCcw />
+        </Button>
+        <Button
+          type="button"
+          size="icon-xs"
+          variant="ghost"
+          aria-label={arcsPaused ? "Play arc animation" : "Pause arc animation"}
+          title={arcsPaused ? "Play flight arcs" : "Pause flight arcs"}
+          onClick={() => setArcsPaused(p => !p)}
+        >
+          {arcsPaused ? <Play /> : <Pause />}
         </Button>
       </div>
       {hovered && !dragging && (
