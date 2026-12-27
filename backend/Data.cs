@@ -27,6 +27,7 @@ public sealed partial class Store(DbContextOptions<Store> options) : IdentityDbC
     public DbSet<TrafficTraceEvent> TrafficTraceEvents => Set<TrafficTraceEvent>();
     public DbSet<FirewallEvent> FirewallEvents => Set<FirewallEvent>();
     public DbSet<ThreatIndicator> ThreatIndicators => Set<ThreatIndicator>();
+    public DbSet<NocRecord> NocRecords => Set<NocRecord>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -73,6 +74,8 @@ public sealed partial class Store(DbContextOptions<Store> options) : IdentityDbC
         b.Entity<DashboardPreference>().HasOne<IdentityUser>().WithOne()
             .HasForeignKey<DashboardPreference>(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         b.Entity<Alert>().HasIndex(x => new { x.Source, x.LastSeen });
+        b.Entity<NocRecord>().HasIndex(x => new { x.Domain, x.Site, x.UpdatedAt });
+        b.Entity<NocRecord>().HasIndex(x => new { x.Domain, x.Status });
     }
 }
 
@@ -279,4 +282,22 @@ public sealed class Setting
 {
     public string Key { get; set; } = "";
     public string Value { get; set; } = "";
+}
+
+public sealed class NocRecord
+{
+    public Guid Id { get; set; }
+    public string Domain { get; set; } = "";
+    public string Site { get; set; } = "";
+    public string Title { get; set; } = "";
+    public string Status { get; set; } = "Active";
+    public string? Owner { get; set; }
+    public string? Reference { get; set; }
+    public string? Summary { get; set; }
+    public DateTimeOffset? EffectiveAt { get; set; }
+    public DateTimeOffset? ExpiresAt { get; set; }
+    public string? MetadataJson { get; set; }
+    public string CreatedBy { get; set; } = "";
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
 }

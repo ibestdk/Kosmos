@@ -581,6 +581,37 @@ assert.equal(cpuOnlyRow.latencyMs, null);
 assert.equal(cpuOnlyRow.packetLossPct, null);
 console.log("PASS K2 latency/packet-loss ingestion, zero vs absent, bounded history, multi-loss unavailability, and cross-site isolation");
 
+// NOC Platform backend APIs (#101): records CRUD/RBAC, topology, unified logs, database health, capacity, AI insights
+await guest.request("/noc/records/knowledge", { expected: 401 });
+await viewer.request("/noc/records/invalid-domain", { expected: 400 });
+await viewer.request("/noc/records/backup-job", { expected: 403 });
+await viewer.request("/noc/records/knowledge", { method: "POST", body: { title: "Denied" }, expected: 403 });
+const kbCreated = await operator.request("/noc/records/knowledge", { method: "POST", expected: 201,
+  body: { title: "Core switch SOP", site, status: "Published", reference: "SOP-001", summary: "Verify uplink optics", metadata: { category: "sop" } } });
+assert.equal(kbCreated.domain, "knowledge");
+assert((await viewer.request("/noc/records/knowledge?q=Core")).some(x => x.id === kbCreated.id));
+await operator.request("/noc/records/knowledge/" + kbCreated.id, { method: "DELETE", expected: 403 });
+const appr = await operator.request("/noc/records/approval", { method: "POST", expected: 201,
+  body: { title: "Restart BGP peer", site, status: "Pending" } });
+await operator.request("/noc/records/approval/" + appr.id, { method: "PUT", expected: 403,
+  body: { title: "Restart BGP peer", site, status: "Approved" } });
+const approved = await client.request("/noc/records/approval/" + appr.id, { method: "PUT", expected: 200,
+  body: { title: "Restart BGP peer", site, status: "Approved" } });
+assert.equal(approved.status, "Approved");
+await client.request("/noc/records/knowledge/" + kbCreated.id, { method: "DELETE", expected: 204 });
+await client.request("/noc/records/approval/" + appr.id, { method: "DELETE", expected: 204 });
+const topoViewer = await viewer.request("/noc/topology?site=" + k2SiteA);
+assert.equal(topoViewer.proxyBindings.length, 0);
+assert(topoViewer.assets.length >= 1);
+await viewer.request("/noc/logs", { expected: 403 });
+await operator.request("/noc/logs?source=invalid", { expected: 400 });
+assert(Array.isArray((await operator.request("/noc/logs?source=all&limit=20")).items));
+await viewer.request("/noc/database-health", { expected: 403 });
+assert.equal((await operator.request("/noc/database-health")).status, "Healthy");
+assert.equal((await viewer.request("/noc/capacity?hours=24")).methodology, "deterministic-window-statistics");
+assert(Array.isArray((await viewer.request("/noc/ai-insights")).analyses));
+console.log("PASS NOC Platform APIs (records RBAC/CRUD, topology, unified logs, database health, capacity, AI insights)");
+
 await client.request("/integrations/" + integrations.zabbix.id + "/credential/revoke", { method: "POST", expected: 204 });
 await send("zabbix", "zabbix", "zabbix-problem", "revoked", -30, {}, 401);
 console.log("PASS credential revocation");
