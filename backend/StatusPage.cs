@@ -10,6 +10,7 @@ internal static class StatusPage
         app.MapGet("/api/v1/noc/status-page", GetStatusPage).RequireAuthorization();
     }
 
+    private sealed record ServiceDayRow(Guid ServiceId, DateTime DayUtc, long Total, long Healthy);
     private sealed record DayBucket(string Date, string State, double? UptimePct);
     private sealed record StatusComponent(
         string Id,
@@ -45,22 +46,26 @@ internal static class StatusPage
         var services = await servicesQ.OrderBy(s => s.Name).Take(40).ToListAsync(ct);
         var svcIds = services.Select(s => s.Id).ToList();
 
-        var minuteBySvcDay = svcIds.Count == 0
-            ? new Dictionary<(Guid, string), (long Total, long Healthy)>()
-            : (await db.ServiceMinutes.AsNoTracking()
-                .Where(m => svcIds.Contains(m.ServiceId) && m.At >= since30d)
-                .GroupBy(m => new { m.ServiceId, Day = m.At.UtcDateTime.Date })
-                .Select(g => new
-                {
-                    g.Key.ServiceId,
-                    g.Key.Day,
-                    Total = g.LongCount(),
-                    Healthy = g.LongCount(x => x.Status == "Healthy" || x.Status == "Up" || x.Status == "Operational"),
-                })
-                .ToListAsync(ct))
-                .ToDictionary(
-                    x => (x.ServiceId, x.Day.ToString("yyyy-MM-dd")),
-                    x => (x.Total, x.Healthy));
+        var minuteBySvcDay = new Dictionary<(Guid, string), (long Total, long Healthy)>();
+        if (svcIds.Count > 0)
+        {
+            var svcIdSet = svcIds.ToHashSet();
+            var rows = await db.Database.SqlQuery<ServiceDayRow>($"""
+                SELECT "ServiceId",
+                       date_trunc('day', "At" AT TIME ZONE 'UTC') AS "DayUtc",
+                       COUNT(*)::bigint AS "Total",
+                       SUM(CASE WHEN "Status" IN ('Healthy', 'Up', 'Operational') THEN 1 ELSE 0 END)::bigint AS "Healthy"
+                FROM "ServiceMinutes"
+                WHERE "At" >= {since30d}
+                GROUP BY "ServiceId", date_trunc('day', "At" AT TIME ZONE 'UTC')
+                """).ToListAsync(ct);
+
+            foreach (var r in rows)
+            {
+                if (!svcIdSet.Contains(r.ServiceId)) continue;
+                minuteBySvcDay[(r.ServiceId, r.DayUtc.ToString("yyyy-MM-dd"))] = (r.Total, r.Healthy);
+            }
+        }
 
         DayBucket[] BuildCurrentDayOnly(string state) => dayKeys.Select((k, idx) =>
             idx == dayKeys.Length - 1 ? new DayBucket(k, state, state == "up" ? 100.0 : state == "degraded" ? 95.0 : 0.0)
