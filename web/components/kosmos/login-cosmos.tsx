@@ -12,6 +12,10 @@ export function LoginCosmos({ paused }: { paused: boolean }) {
     const container = host.current;
     const surface = canvas.current;
     if (!container || !surface) return;
+    if (typeof WebGL2RenderingContext === "undefined") {
+      container.dataset.engine = "static";
+      return;
+    }
     void import("./cosmos-scene").then(({ createCosmos }) => {
       if (!active) return;
       scene.current = createCosmos(container, surface);

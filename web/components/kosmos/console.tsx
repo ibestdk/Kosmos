@@ -1,13 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useTransition, type CSSProperties, type FormEvent } from "react";
-import { Activity, Bell, ChevronDown, Clock3, Globe2, LayoutDashboard, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, RadioTower, Pause, Play, Plug, Search, ShieldCheck,
+import { Activity, Bell, ChevronDown, Clock3, Globe2, LayoutDashboard, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, RadioTower, Pause, Play, Plug, RefreshCw, Search, ShieldCheck,
   Server, Settings, Shield, Sun, TriangleAlert, X } from "lucide-react";
 import { HubConnectionBuilder, LogLevel } from "@microsoft/signalr";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ApiError, request, type Query, type User } from "./api";
 import { State } from "./shared";
+import { ConsoleErrorBoundary } from "./error-boundary";
 import { BootstrapForm } from "./setup";
 import { OperationsDesk } from "./operations";
 import { Overview } from "./overview";
@@ -19,8 +20,23 @@ import { TrafficTraceView } from "./traffic-trace";
 import { FirewallView } from "./firewall-view";
 import { SidebarResize, useSidebar } from "./sidebar";
 import { ThreatIntelligence } from "./threat-intelligence";
+import { ServiceDependencyMap } from "./service-dependency-map";
+import { ShiftHandoverView } from "./shift-handover";
+import { LatencyPacketLossView } from "./latency-loss-view";
+import { NocNetworkSectionView } from "./noc-network-views";
+import { NocContainersView, NocInfrastructureView, NocServicesExtraView } from "./noc-infra-services-views";
+import {
+  NocAssetLifecycleView,
+  NocAutomationView,
+  NocBackupView,
+  NocKnowledgeView,
+  NocLogsView,
+  NocOperationsGovernanceView,
+} from "./noc-ops-backup-logs-views";
+import { NocAiAssistantView, NocIntegrationsExtraView, NocReportsView } from "./noc-ai-reports-integrations-views";
 import { canOpenNoc, nocDetail, nocDevices, nocHome, nocPages, nocTarget, type NocPage } from "./noc-routes";
 import { NocSidebar } from "./noc-sidebar";
+import { NocCommandPalette } from "./noc-command-palette";
 import { LoginCosmos } from "./login-cosmos";
 
 const links = [
@@ -38,6 +54,8 @@ const links = [
   { title: "Integrations", view: "integrations", icon: Plug, admin: true },
   { title: "Settings", view: "settings", icon: Settings, admin: true },
 ];
+
+const timeRangeViews = new Set(["overview", "alerts", "soc", "investigation", "threat-intelligence"]);
 
 type Route = { view: string; query: Query; noc?: NocPage };
 
@@ -70,6 +88,8 @@ export function Console() {
   const [light, setLight] = useState(false);
   const [demo, setDemo] = useState(false);
   const [scope, setScope] = useState("24");
+  const [refreshSec, setRefreshSec] = useState("30");
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const [mobileMenu, setMobileMenu] = useState(false);
   const [pending, transition] = useTransition();
   const main = useRef<HTMLElement>(null);
@@ -129,9 +149,28 @@ export function Console() {
       void loadUser();
       setLight(localStorage.getItem("kosmos.theme") === "light");
       setScope(localStorage.getItem("kosmos.hours") || "24");
+      setRefreshSec(localStorage.getItem("kosmos.refreshSec") || "30");
     });
     return () => window.removeEventListener("popstate", update);
   }, [loadUser]);
+
+  useEffect(() => {
+    const onShortcut = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setPaletteOpen(open => !open);
+      }
+    };
+    window.addEventListener("keydown", onShortcut);
+    return () => window.removeEventListener("keydown", onShortcut);
+  }, []);
+
+  useEffect(() => {
+    const sec = Number(refreshSec);
+    if (!username || !Number.isFinite(sec) || sec <= 0 || sec === 30) return;
+    const timer = window.setInterval(() => bump(x => x + 1), sec * 1000);
+    return () => window.clearInterval(timer);
+  }, [username, refreshSec]);
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", !light);
@@ -198,7 +237,7 @@ export function Console() {
   function range(value: string) {
     setScope(value);
     localStorage.setItem("kosmos.hours", value);
-    if (["overview", "alerts", "soc", "investigation", "threat-intelligence"].includes(route.view)) navigate(route.view, { ...route.query, hours: value, page: "" });
+    if (timeRangeViews.has(route.view)) navigate(route.view, { ...route.query, hours: value, page: "" });
   }
 
   async function logout() {
@@ -233,6 +272,22 @@ export function Console() {
     case "soc": case "alerts": content = <AlertList key={view} {...props} source={view === "soc" ? "wazuh" : undefined} />; break;
     case "alert": content = <AlertDetail {...props} />; break;
     case "operations": content = <OperationsDesk {...props} />; break;
+    case "service-dependency-map": content = <ServiceDependencyMap {...props} />; break;
+    case "shift-handover": content = <ShiftHandoverView {...props} />; break;
+    case "latency-packet-loss": content = <LatencyPacketLossView {...props} />; break;
+    case "noc-network": content = <NocNetworkSectionView {...props} />; break;
+    case "noc-infra": content = <NocInfrastructureView {...props} />; break;
+    case "noc-containers": content = <NocContainersView {...props} />; break;
+    case "noc-services": content = <NocServicesExtraView {...props} />; break;
+    case "noc-backup": content = <NocBackupView {...props} />; break;
+    case "noc-logs": content = <NocLogsView {...props} />; break;
+    case "noc-assets": content = <NocAssetLifecycleView {...props} />; break;
+    case "noc-ops": content = <NocOperationsGovernanceView {...props} />; break;
+    case "noc-automation": content = <NocAutomationView {...props} />; break;
+    case "noc-knowledge": content = <NocKnowledgeView {...props} />; break;
+    case "noc-ai": content = <NocAiAssistantView {...props} />; break;
+    case "noc-reports": content = <NocReportsView {...props} />; break;
+    case "noc-integrations": content = <NocIntegrationsExtraView {...props} />; break;
     case "incidents": content = <Incidents {...props} />; break;
     case "incident": content = <IncidentDetail {...props} />; break;
     case "firewall": content = user.role === "Viewer" ? <State error="Operator access required." /> :
@@ -261,7 +316,7 @@ export function Console() {
           aria-expanded={!sidebar.collapsed} aria-label={sidebar.collapsed ? "Expand sidebar" : "Collapse sidebar"}
           onClick={sidebar.toggle}>{sidebar.collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}</Button>
       </div>
-      {noc ? <NocSidebar active={noc} role={user.role} openPage={page => changeRoute(page.path)} exit={() => changeRoute("/")}
+      {noc ? <NocSidebar active={noc} role={user.role} revision={realtime} openPage={page => changeRoute(page.path)} exit={() => changeRoute("/")}
         expand={() => sidebar.collapsed && window.matchMedia("(min-width: 911px)").matches ? sidebar.toggle() : setMobileMenu(true)} /> :
       <nav aria-label="Main navigation">{links.filter(x => (!x.admin || user.role === "Admin") &&
         (!x.operate || user.role !== "Viewer")).map(({ title, view, icon: Icon }) =>
@@ -279,19 +334,51 @@ export function Console() {
             onClick={() => setMobileMenu(x => !x)}><Menu /></Button>
           <Activity size={16} /><span>{noc && "NOC / "}{page?.title || "Overview"}</span>{demo && <span className="demo">Demo data</span>}</div>
         <div className="toolbar-actions">
+          <Button type="button" size="sm" variant="outline" className="toolbar-kbd" aria-label="Quick navigation" onClick={() => setPaletteOpen(true)}>
+            <Search size={14} aria-hidden="true" /><span>Jump…</span><kbd>Ctrl+K</kbd>
+          </Button>
           <form className="global-search" onSubmit={search}><Search size={15} /><Input aria-label="Search alerts" name="q" placeholder="Search alerts…" maxLength={200} /></form>
-          {view !== "firewall" && <label className="range"><Clock3 size={15} /><select aria-label="Time range" value={query.hours || scope} onChange={e => range(e.target.value)}>
+          {timeRangeViews.has(view) && <label className="range"><Clock3 size={15} /><select aria-label="Time range" value={query.hours || scope} onChange={e => range(e.target.value)}>
             <option value="1">Last hour</option><option value="24">Last 24 hours</option><option value="72">Last 3 days</option><option value="168">Last 7 days</option>
           </select><ChevronDown size={13} /></label>}
+          <label className="range" title="Auto-refresh interval">
+            <RefreshCw size={14} aria-hidden="true" />
+            <select
+              aria-label="Auto-refresh interval"
+              value={refreshSec}
+              onChange={e => {
+                setRefreshSec(e.target.value);
+                try { localStorage.setItem("kosmos.refreshSec", e.target.value); } catch { /* ignore */ }
+              }}
+            >
+              <option value="0">Manual</option>
+              <option value="15">15s</option>
+              <option value="30">30s</option>
+              <option value="60">60s</option>
+            </select>
+            <ChevronDown size={13} />
+          </label>
+          <Button type="button" size="icon-sm" variant="outline" aria-label="Refresh now" title="Refresh now" onClick={() => bump(x => x + 1)}>
+            <RefreshCw size={14} />
+          </Button>
           <AppearanceToggle light={light} onToggle={theme} />
         </div>
       </header>
       <main className="workspace-body" id="console-main" tabIndex={-1} ref={main} aria-busy={pending}>
         <div className="connection" title="Live updates over SignalR"><span className={online ? "online" : ""} /><span role="status">{online ? "Live updates" : "Disconnected · polling"}</span><span className="timezone">Asia/Bangkok</span></div>
         {failed && <State error={failed} retry={loadUser} />}
-        <div className="console-page" key={(noc?.path ?? "/") + ":" + view}>{content}</div>
+        <div className="console-page" key={(noc?.path ?? "/") + ":" + view}>
+          <ConsoleErrorBoundary resetKey={(noc?.path ?? "/") + ":" + view}>{content}</ConsoleErrorBoundary>
+        </div>
       </main>
     </div>
+    <NocCommandPalette
+      open={paletteOpen}
+      onClose={() => setPaletteOpen(false)}
+      role={user.role}
+      openPage={p => changeRoute(p.path)}
+      navigate={navigate}
+    />
   </div>;
 }
 

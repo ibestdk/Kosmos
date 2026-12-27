@@ -1,5 +1,6 @@
 import { type FormEvent, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { date, levels, type Navigate, request, useRead } from "./api";
 import { Choice, Field, Panel, Pill, State, field, optional } from "./shared";
 
@@ -93,12 +94,12 @@ function RuleEditor({ rule, navigate, onClose, onSaved }: {
       <Choice label="Evaluation window" name="window" options={windows} value={String(rule?.windowMinutes ?? 5)} />
       <Choice label="Severity" name="severity" options={levels.slice(1).map((level, i) => [String(i + 1), level])}
         value={String(rule?.severity ?? 3)} />
-      <label className="field"><span>{spec.unit}</span><input key={kind} name="threshold" type="number" required
+      <label className="field"><span>{spec.unit}</span><Input key={kind} name="threshold" type="number" required
         min={kind === "proxy-5xx" ? 0.01 : 2} max={kind === "proxy-5xx" ? 100 : kind === "firewall-ports" ? 65535 : 1_000_000}
         step={kind === "proxy-5xx" ? 0.01 : 1} defaultValue={kind === rule?.kind ? rule.threshold : spec.threshold} /></label>
-      {kind === "proxy-5xx" && <label className="field"><span>Minimum requests per backend</span><input name="minimum" type="number"
+      {kind === "proxy-5xx" && <label className="field"><span>Minimum requests per backend</span><Input name="minimum" type="number"
         min={1} max={1_000_000} defaultValue={rule?.kind === kind ? rule.minRequests : 100} required /></label>}
-      <label className="field"><span>Cooldown per matching group (minutes)</span><input name="cooldown" type="number"
+      <label className="field"><span>Cooldown per matching group (minutes)</span><Input name="cooldown" type="number"
         min={0} max={1440} defaultValue={rule?.cooldownMinutes ?? 30} required /></label>
       <Field label="Firewall name (optional)" name="firewall" value={rule?.firewall} />
       <Field key={kind} label={spec.target + " (optional)"} name="target" value={kind === rule?.kind ? rule.target : undefined} />

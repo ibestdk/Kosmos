@@ -1,0 +1,6 @@
+{
+  "timestamp": "2026-12-20T17:03:01.250+0700",
+  "id": "1797760981.42001",
+  "agent": { "id": "012", "name": "test-agent.example.invalid" },
+  "rule": { "id": "5710", "level": 5, "description": "Example SSH authentication event" }
+}

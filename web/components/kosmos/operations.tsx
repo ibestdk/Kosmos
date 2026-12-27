@@ -7,6 +7,9 @@ import { ActionForm, Choice, Field, Fields, Panel, Pill, State, field, optional 
 import type { ViewProps } from "./views";
 import { openNetworkEvidence } from "./network-rules";
 import { ServiceImpactView } from "./service-impact";
+import { ServiceDependencyMap } from "./service-dependency-map";
+import { SslUptimeOverview } from "./ssl-uptime-overview";
+import { TransportDiagnostics } from "./transport-diagnostics";
 
 type Correlation = {
   id: string; zabbixTitle: string; zabbixAt: string; wazuhId: string; wazuhTitle: string;
@@ -36,7 +39,7 @@ export function OperationsDesk(props: ViewProps) {
     {tab === "Triage" && <Triage {...props} />}
     {tab === "Service health" && <Services {...props} />}
     {tab === "On call" && <DutySchedule admin={user.role === "Admin"} revision={revision} />}
-    {tab === "Pipeline health" && <Pipeline admin={user.role === "Admin"} revision={revision} />}
+    {tab === "Pipeline health" && <Pipeline admin={user.role === "Admin"} revision={revision} navigate={navigate} />}
   </>;
 }
 
@@ -108,18 +111,31 @@ function DutySchedule({ admin, revision }: { admin: boolean; revision: number })
 const percent = (number: number | null, precision = 3) => number == null ? "Unknown" : number.toFixed(precision) + "%";
 const burn = (number: number | null) => number == null ? "Insufficient data" : number.toFixed(1) + "×";
 
-function Services({ query, navigate, revision, user }: ViewProps) {
+function Services(props: ViewProps) {
+  const { query, navigate, revision, user } = props;
   const data = useRead<Service[]>("/operations/services", revision);
   const selected = data.value?.find(x => x.service.id === query.service);
   const [editing, setEditing] = useState<string | null>(null);
   const subject = data.value?.find(x => x.service.id === editing);
   const canEdit = user.role === "Admin";
+  if (query.display === "map" && !selected) {
+    return <ServiceDependencyMap {...props} embedded />;
+  }
+  if (query.display === "uptime" && !selected) {
+    return <SslUptimeOverview {...props} />;
+  }
   const impact = selected && user.role !== "Viewer" &&
     <ServiceImpactView id={selected.service.id} query={query} navigate={navigate} user={user} />;
   return <div className="stack">
     {query.from && impact}
     <Panel title={selected ? selected.service.name : "Monitored services"} action={<div className="actions">
-    {selected && <Button size="sm" variant="outline" onClick={() => navigate("operations", { tab: "Service health" })}>All services</Button>}
+    {selected ? <>
+      <Button size="sm" variant="outline" onClick={() => navigate("operations", { tab: "Service health" })}>All services</Button>
+      <Button size="sm" variant="outline" onClick={() => navigate("service-dependency-map", { site: selected.service.site, service: selected.service.id })}>Dependency map</Button>
+    </> : <>
+      <Button size="sm" variant="outline" onClick={() => navigate("operations", { tab: "Service health", display: "map" })}>Dependency map</Button>
+      {user.role !== "Viewer" && <Button size="sm" variant="outline" onClick={() => navigate("operations", { tab: "Service health", display: "uptime" })}>Uptime &amp; SSL</Button>}
+    </>}
     {canEdit && <Button size="sm" onClick={() => setEditing(selected?.service.id ?? "new")}>{selected ? "Edit service" : "Add service"}</Button>}
   </div>}>
     <p className="description">Availability uses fresh dependency heartbeats sampled each minute. Telemetry gaps reduce coverage.</p>
@@ -177,9 +193,9 @@ function ServiceEditor({ data, onSaved, onClose }: { data?: Service; onSaved: ()
   </Panel>;
 }
 
-function Pipeline({ admin, revision }: { admin: boolean; revision: number }) {
+function Pipeline({ admin, revision, navigate }: { admin: boolean; revision: number; navigate: Navigate }) {
   const health = useRead<Health>("/operations/health", revision);
-  return <div className="detail-grid"><Panel title="Monitoring pipeline">
+  return <div className="stack"><div className="detail-grid"><Panel title="Monitoring pipeline">
     {!health.value ? <State error={health.error} retry={health.refresh} /> : <>
       <Fields entries={[["Audit collector", health.value.auditForwarding ? "Configured" : "Off"],
         ["Notification webhook", health.value.notificationForwarding ? "Configured" : "Off"],
@@ -195,7 +211,8 @@ function Pipeline({ admin, revision }: { admin: boolean; revision: number }) {
       request("/operations/restore-drills", "POST", { reference: field(f, "reference") })}>
       <Field label="Verification evidence reference" name="reference" required />
     </ActionForm>
-  </Panel>}</div>;
+  </Panel>}</div>
+  {admin && <TransportDiagnostics revision={revision} navigate={navigate} />}</div>;
 }
 
 export function IncidentWorkflow({ incident, steps, canEdit, refresh }: {

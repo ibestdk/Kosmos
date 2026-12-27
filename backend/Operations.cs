@@ -27,6 +27,8 @@ public static partial class Operations
         api.MapPost("/alerts/edit", EditAlerts).RequireAuthorization("Operate");
         api.MapGet("/assets", Assets);
         api.MapGet("/assets/{id:guid}", AssetDetail);
+        NetworkTelemetry.Map(api);
+        NocPlatform.Map(api);
         api.MapPost("/identities/{id:guid}/link", LinkIdentity).RequireAuthorization("Admin");
         api.MapGet("/incidents", Incidents);
         api.MapPost("/incidents", CreateIncident).RequireAuthorization("Operate");

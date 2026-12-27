@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
+import { runInNewContext } from "node:vm";
 import { Client, eventually } from "../scripts/client.mjs";
 
 const origin = process.env.KOSMOS_URL || "http://localhost:8080";
@@ -250,8 +251,24 @@ if (process.env.KOSMOS_COMPOSE_PROJECT) {
     .some(x => x.incidentId === incident.id && x.kind === "Incident acknowledgement overdue" && x.recipient === user), 40_000);
 }
 await viewer.request("/operations/health", { expected: 403 });
-await client.request("/operations/restore-drills", { method: "POST", body: { reference: "CI restore evidence" }, expected: 204 });
-assert((await operator.request("/operations/health")).lastRestore);
+const restoreDrillsPath = "/operations/restore-drills";
+await guest.request(restoreDrillsPath, { expected: 401 });
+await viewer.request(restoreDrillsPath, { expected: 403 });
+assert.deepEqual(await operator.request(restoreDrillsPath), []);
+await operator.request(restoreDrillsPath, { method: "POST", body: { reference: "Denied" }, expected: 403 });
+const drillNotes = Array.from({ length: 51 }, (_, index) => `CI restore evidence ${index + 1}`);
+for (const reference of drillNotes)
+  await client.request(restoreDrillsPath, { method: "POST", body: { reference }, expected: 204 });
+const restoreHistory = await operator.request(restoreDrillsPath);
+assert.deepEqual(await client.request(restoreDrillsPath), restoreHistory);
+assert.deepEqual(restoreHistory.map(drill => drill.notes), drillNotes.slice(1).reverse());
+assert.equal(new Set(restoreHistory.map(drill => drill.id)).size, 50);
+assert(restoreHistory.every(drill => drill.actor === user && drill.outcome === "Restore verified"));
+assert(restoreHistory.every((drill, index) => index === 0 ||
+  drill.verifiedAt < restoreHistory[index - 1].verifiedAt ||
+  (drill.verifiedAt === restoreHistory[index - 1].verifiedAt && drill.id < restoreHistory[index - 1].id)));
+assert.equal((await operator.request("/operations/health")).lastRestore, restoreHistory[0].verifiedAt);
+console.log("PASS restore-drill history authorization, empty state, ordering and 50-record cap");
 const workflow = "/incidents/" + incident.id + "/workflow";
 await viewer.request(workflow, { method: "POST", body: { acknowledge: true }, expected: 403 });
 await operator.request(workflow, { method: "POST", body: { acknowledge: true, checklist: ["Triage evidence"] }, expected: 204 });
@@ -273,6 +290,20 @@ assert(incidentDetail.incident.acknowledgedAt && incidentDetail.incident.checkli
 assert(incidentDetail.services.some(x => x.id === service.id));
 assert(incidentDetail.incident.closedAt && incidentDetail.activity.some(x => x.action === "Resolution updated"));
 const servicePath = "/operations/services/" + service.id;
+const bindingsPath = servicePath + "/bindings";
+await guest.request(bindingsPath, { expected: 401 });
+await viewer.request(bindingsPath, { expected: 403 });
+await operator.request("/operations/services/" + randomUUID() + "/bindings", { expected: 404 });
+assert.deepEqual(await operator.request(bindingsPath), { serviceId: service.id, bindings: [] });
+const bindings = [
+  { firewall: "edge-a", backend: "api" },
+  { firewall: "edge-a", backend: "web" },
+  { firewall: "edge-z", backend: "api" },
+];
+await client.request(bindingsPath, { method: "PUT", body: { backends: bindings.toReversed() }, expected: 204 });
+assert.deepEqual(await operator.request(bindingsPath), { serviceId: service.id, bindings });
+assert.deepEqual(await client.request(bindingsPath), { serviceId: service.id, bindings });
+console.log("PASS bindings-only service read authorization, not found, empty response and ordering");
 await viewer.request(servicePath + "/impact", { expected: 403 });
 await viewer.request(servicePath + "/uptime", { expected: 403 });
 await operator.request(servicePath + "/uptime", { method: "POST", body: {}, expected: 403 });
@@ -374,6 +405,271 @@ if (process.env.KOSMOS_MOCK_AI === "1") {
   await operator.request(analysisPath, { method: "POST", expected: 409 });
   console.log("PASS incidents, comments, assignments and core operations with AI disabled");
 }
+
+const readExample = async name => JSON.parse(await readFile(new URL("../examples/" + name + ".json", import.meta.url), "utf8"));
+const zabbixWorkflow = await readExample("n8n-zabbix-7.0");
+const wazuhWorkflow = await readExample("n8n-wazuh-4.12");
+function normalize(workflow, body) {
+  const { jsCode } = workflow.nodes.find(node => node.type === "n8n-nodes-base.code").parameters;
+  const $input = { first: () => ({ json: { body } }) };
+  return runInNewContext(`(() => { ${jsCode} })()`, { $input }, { timeout: 1000 })[0].json;
+}
+const problemInput = await readExample("zabbix-7.0-problem-input");
+const recoveryInput = await readExample("zabbix-7.0-recovery-input");
+const wazuhInput = await readExample("wazuh-4.12-alert-input");
+assert.throws(() => normalize(zabbixWorkflow, { ...problemInput, eventType: "update" }), /Unsupported Zabbix event/);
+assert.throws(() => normalize(wazuhWorkflow, { ...wazuhInput, rule: undefined }), /Unsupported Wazuh alert/);
+const exampleProblem = normalize(zabbixWorkflow, problemInput);
+const exampleRecovery = normalize(zabbixWorkflow, recoveryInput);
+const exampleWazuh = normalize(wazuhWorkflow, wazuhInput);
+assert.equal(exampleProblem.externalEventId, problemInput.problemId);
+assert.equal(exampleRecovery.externalEventId, recoveryInput.recoveryId);
+assert.equal(exampleRecovery.correlationKey, exampleProblem.correlationKey);
+assert.equal(exampleWazuh.externalEventId, wazuhInput.id);
+assert.equal(exampleWazuh.occurredAt, "2026-12-20T10:03:01.250Z");
+
+function postExample(source, envelope, seconds, expected) {
+  const { instance, key } = integrations[source];
+  return guest.request("/ingest/" + source, { method: "POST", key, expected,
+    body: { ...envelope, sourceInstance: instance, occurredAt: new Date(clock + seconds * 1000).toISOString() } });
+}
+const importedProblem = await postExample("zabbix", exampleProblem, -60, 202);
+await postExample("zabbix", exampleRecovery, -55, 202);
+const replayedProblem = await postExample("zabbix", exampleProblem, -60, 200);
+assert.equal(replayedProblem.duplicate, true);
+assert.equal(replayedProblem.deliveryId, importedProblem.deliveryId);
+const importedWazuh = await postExample("wazuh", exampleWazuh, -50, 202);
+const replayedWazuh = await postExample("wazuh", exampleWazuh, -50, 200);
+assert.equal(replayedWazuh.duplicate, true);
+assert.equal(replayedWazuh.deliveryId, importedWazuh.deliveryId);
+await eventually(async () => {
+  const { items } = await viewer.request("/alerts?site=" + site);
+  return items.some(item => item.title === exampleProblem.title && item.sourceStatus === "Recovered") &&
+    items.some(item => item.title === exampleWazuh.title && item.source === "wazuh");
+});
+console.log("PASS source workflow output, unsupported input rejection, recovery, Wazuh delivery and duplicate replay");
+
+// K2 latency & packet-loss ingestion and bounded per-asset history replay (#60)
+const icmpFixture = await readExample("zabbix-7.0-icmp-mapping");
+const k2SiteA = "k2-bkk-" + suffix;
+const k2SiteB = "k2-cnx-" + suffix;
+for (const name of [k2SiteA, k2SiteB])
+  await client.request("/sites", { method: "POST", body: { name, environment: "Test" }, expected: 204 });
+const k2Integrations = {
+  "fixture-bangkok": {
+    site: k2SiteA,
+    instance: "zabbix-bkk-" + suffix,
+    ...await client.request("/integrations", { method: "POST", body: {
+      name: "zabbix-bkk-" + suffix, source: "zabbix", instance: "zabbix-bkk-" + suffix,
+      site: k2SiteA, demo: false, sourceBaseUrl: "https://monitor.example.invalid",
+    } }),
+  },
+  "fixture-chiang-mai": {
+    site: k2SiteB,
+    instance: "zabbix-cnx-" + suffix,
+    ...await client.request("/integrations", { method: "POST", body: {
+      name: "zabbix-cnx-" + suffix, source: "zabbix", instance: "zabbix-cnx-" + suffix,
+      site: k2SiteB, demo: false, sourceBaseUrl: "https://monitor.example.invalid",
+    } }),
+  },
+};
+const k2BaseMs = Math.floor((clock - 15 * 60_000) / 300_000) * 300_000;
+const k2FirstFixtureAt = Date.parse(icmpFixture.cases[0].observedAt);
+const postK2Metric = (targetSiteKey, externalEventId, occurredAt, hostId, metrics, expected = 202) => {
+  const integ = k2Integrations[targetSiteKey];
+  return guest.request("/ingest/metrics", {
+    method: "POST",
+    key: integ.key,
+    expected,
+    body: {
+      schemaVersion: 1,
+      externalEventId,
+      sourceInstance: integ.instance,
+      eventType: "metrics",
+      occurredAt,
+      asset: { id: hostId, name: "icmp-router-" + targetSiteKey },
+      metrics,
+    },
+  });
+};
+
+// Old v1 payload (CPU only) remains accepted and keeps latency/loss null
+await postK2Metric("fixture-bangkok", "k2-v1-cpu-" + suffix, new Date(k2BaseMs - 120_000).toISOString(), "10201", { cpu: 31.5 }, 202);
+// Validation rejects out-of-range and empty metrics
+await postK2Metric("fixture-bangkok", "k2-bad-lat-" + suffix, new Date(k2BaseMs).toISOString(), "10201", { latencyMs: 600001 }, 400);
+await postK2Metric("fixture-bangkok", "k2-bad-loss-" + suffix, new Date(k2BaseMs).toISOString(), "10201", { packetLossPct: 101 }, 400);
+
+// Replay all 5 fixture cases across both sites (preserving offset relative to k2BaseMs)
+let firstDelivery = null;
+for (let i = 0; i < icmpFixture.cases.length; i++) {
+  const row = icmpFixture.cases[i];
+  const offsetMs = Date.parse(row.observedAt) - k2FirstFixtureAt;
+  const occurredAt = new Date(k2BaseMs + offsetMs).toISOString();
+  const hasMetric = Object.keys(row.expectedMetrics).length > 0;
+  const eventId = `k2-${row.itemId}-${i}-${suffix}`;
+  const payload = { ...row.expectedMetrics, probe: row.probe, target: row.itemKey.match(/\[([^,\]]+)/)?.[1], sourceKey: row.itemKey };
+  if (!hasMetric) {
+    // Zabbix timeout 0 -> omitted -> empty metrics must be rejected (400), never stored as 0ms
+    await postK2Metric(row.site, eventId, occurredAt, row.hostId, payload, 400);
+  } else {
+    const res = await postK2Metric(row.site, eventId, occurredAt, row.hostId, payload, 202);
+    if (i === 0) {
+      firstDelivery = res;
+      const dup = await postK2Metric(row.site, eventId, occurredAt, row.hostId, payload, 200);
+      assert.equal(dup.duplicate, true);
+      assert.equal(dup.deliveryId, firstDelivery.deliveryId);
+    }
+  }
+}
+// Second loss observation in a 5-minute bucket to verify loss unavailability (never averaged without counts)
+await postK2Metric("fixture-bangkok", "k2-multi-loss-" + suffix, new Date(k2BaseMs + 120_000).toISOString(), "10201",
+  { packetLossPct: 50, probe: "proxy-bkk", target: "192.0.2.10", sourceKey: "icmppingloss[192.0.2.10,4,1000,56,500]" }, 202);
+
+const k2Assets = await eventually(async () => {
+  const a = (await viewer.request("/assets?site=" + k2SiteA)).items.find(x => x.name === "icmp-router-fixture-bangkok");
+  const b = (await viewer.request("/assets?site=" + k2SiteB)).items.find(x => x.name === "icmp-router-fixture-chiang-mai");
+  if (!a || !b) return null;
+  const fromIso = new Date(k2BaseMs - 60_000).toISOString();
+  const untilIso = new Date(k2BaseMs + 5 * 60_000).toISOString();
+  const histA = await viewer.request(`/assets/${a.id}/telemetry?site=${k2SiteA}&from=${encodeURIComponent(fromIso)}&until=${encodeURIComponent(untilIso)}&bucketMinutes=1`);
+  const histB = await viewer.request(`/assets/${b.id}/telemetry?site=${k2SiteB}&from=${encodeURIComponent(fromIso)}&until=${encodeURIComponent(untilIso)}&bucketMinutes=1`);
+  if (histA.series[0]?.totalPacketLossSamples === 3 && histB.series[0]?.totalPacketLossSamples === 1) return { a, b, histA, histB };
+  return null;
+});
+assert.notEqual(k2Assets.a.id, k2Assets.b.id, "Reused hostId across two sites must produce distinct assets");
+await guest.request(`/assets/${k2Assets.a.id}/telemetry`, { expected: 401 });
+await viewer.request(`/assets/${k2Assets.a.id}/telemetry?site=${k2SiteB}`, { expected: 404 });
+await viewer.request(`/assets/${k2Assets.a.id}/telemetry?from=${encodeURIComponent(new Date(k2BaseMs).toISOString())}&until=${encodeURIComponent(new Date(k2BaseMs - 60_000).toISOString())}`, { expected: 400 });
+await viewer.request(`/assets/${k2Assets.a.id}/telemetry?from=${encodeURIComponent(new Date(k2BaseMs - 8 * 86400_000).toISOString())}&until=${encodeURIComponent(new Date(k2BaseMs).toISOString())}`, { expected: 400 });
+await viewer.request(`/assets/${k2Assets.a.id}/telemetry?from=${encodeURIComponent(new Date(k2BaseMs - 10 * 3600_000).toISOString())}&until=${encodeURIComponent(new Date(k2BaseMs).toISOString())}&bucketMinutes=1`, { expected: 400 });
+
+assert.equal(k2Assets.histA.latencyAggregation, "mean-of-window-averages");
+assert.equal(k2Assets.histA.packetLossAggregation, "raw-single-sample-only");
+const bkkSeries = k2Assets.histA.series[0];
+assert.equal(bkkSeries.probe, "proxy-bkk");
+assert.equal(bkkSeries.target, "192.0.2.10");
+const b0 = bkkSeries.buckets.find(x => Date.parse(x.start) === k2BaseMs);
+const b1 = bkkSeries.buckets.find(x => Date.parse(x.start) === k2BaseMs + 60_000);
+const bGap = bkkSeries.buckets.find(x => Date.parse(x.start) === k2BaseMs + 180_000);
+assert.equal(b0.latencyMs, 12.5);
+assert.equal(b0.latencySamples, 1);
+assert.equal(b0.packetLossPct, 0);
+assert.equal(b0.packetLossSamples, 1);
+assert.equal(b0.packetLossUnavailable, false);
+assert.equal(b1.latencyMs, null);
+assert.equal(b1.latencySamples, 0);
+assert.equal(b1.packetLossPct, 100);
+assert.equal(b1.packetLossSamples, 1);
+assert.equal(bGap.latencyMs, null);
+assert.equal(bGap.packetLossPct, null);
+assert.equal(bGap.latencySamples, 0);
+assert.equal(bGap.packetLossSamples, 0);
+
+// 5-minute bucket combining 0%, 100%, and 50% loss must report packetLossUnavailable=true and packetLossPct=null
+const wideFrom = new Date(Math.floor(k2BaseMs / 300_000) * 300_000).toISOString();
+const wideUntil = new Date(Math.floor(k2BaseMs / 300_000) * 300_000 + 600_000).toISOString();
+const wideHist = await viewer.request(`/assets/${k2Assets.a.id}/telemetry?site=${k2SiteA}&from=${encodeURIComponent(wideFrom)}&until=${encodeURIComponent(wideUntil)}&bucketMinutes=5`);
+const multiLossBucket = wideHist.series[0].buckets.find(x => x.packetLossSamples > 1);
+assert(multiLossBucket, "Expected a 5-minute bucket with multiple loss samples");
+assert.equal(multiLossBucket.packetLossPct, null);
+assert.equal(multiLossBucket.packetLossUnavailable, true);
+assert.equal(k2Assets.histB.series[0].latestPacketLossPct, 25);
+const k2DetailA = await viewer.request("/assets/" + k2Assets.a.id);
+const cpuOnlyRow = k2DetailA.metrics.find(x => x.cpu === 31.5);
+assert(cpuOnlyRow, "Old v1 CPU-only metric row must remain present in Asset Detail");
+assert.equal(cpuOnlyRow.latencyMs, null);
+assert.equal(cpuOnlyRow.packetLossPct, null);
+console.log("PASS K2 latency/packet-loss ingestion, zero vs absent, bounded history, multi-loss unavailability, and cross-site isolation");
+
+// NOC Platform backend APIs (#101): records CRUD/RBAC, topology, unified logs, database health, capacity, AI insights
+await guest.request("/noc/records/knowledge", { expected: 401 });
+await viewer.request("/noc/records/invalid-domain", { expected: 400 });
+await viewer.request("/noc/records/backup-job", { expected: 403 });
+await viewer.request("/noc/records/knowledge", { method: "POST", body: { title: "Denied" }, expected: 403 });
+const kbCreated = await operator.request("/noc/records/knowledge", { method: "POST", expected: 201,
+  body: { title: "Core switch SOP", site, status: "Published", reference: "SOP-001", summary: "Verify uplink optics", metadata: { category: "sop" } } });
+assert.equal(kbCreated.domain, "knowledge");
+assert((await viewer.request("/noc/records/knowledge?q=Core")).some(x => x.id === kbCreated.id));
+await operator.request("/noc/records/knowledge/" + kbCreated.id, { method: "DELETE", expected: 403 });
+const appr = await operator.request("/noc/records/approval", { method: "POST", expected: 201,
+  body: { title: "Restart BGP peer", site, status: "Pending" } });
+await operator.request("/noc/records/approval/" + appr.id, { method: "PUT", expected: 403,
+  body: { title: "Restart BGP peer", site, status: "Approved" } });
+const approved = await client.request("/noc/records/approval/" + appr.id, { method: "PUT", expected: 200,
+  body: { title: "Restart BGP peer", site, status: "Approved" } });
+assert.equal(approved.status, "Approved");
+await client.request("/noc/records/knowledge/" + kbCreated.id, { method: "DELETE", expected: 204 });
+await client.request("/noc/records/approval/" + appr.id, { method: "DELETE", expected: 204 });
+const topoViewer = await viewer.request("/noc/topology?site=" + k2SiteA);
+assert.equal(topoViewer.proxyBindings.length, 0);
+assert(topoViewer.assets.length >= 1);
+await viewer.request("/noc/logs", { expected: 403 });
+await operator.request("/noc/logs?source=invalid", { expected: 400 });
+assert(Array.isArray((await operator.request("/noc/logs?source=all&limit=20")).items));
+await viewer.request("/noc/database-health", { expected: 403 });
+assert.equal((await operator.request("/noc/database-health")).status, "Healthy");
+assert.equal((await viewer.request("/noc/capacity?hours=24")).methodology, "deterministic-window-statistics");
+assert(Array.isArray((await viewer.request("/noc/ai-insights")).analyses));
+const navViewer = await viewer.request("/noc/nav-counts");
+assert(typeof navViewer.activeAlerts === "number" && navViewer.pendingApprovals === null);
+const navOp = await operator.request("/noc/nav-counts");
+assert(typeof navOp.openIncidents === "number" && typeof navOp.pendingApprovals === "number");
+const activeMw = await viewer.request("/noc/maintenance/active");
+assert(typeof activeMw.count === "number" && Array.isArray(activeMw.items));
+const dnsRec = await operator.request("/noc/records/dns-probe", { method: "POST", expected: 201,
+  body: { title: "Localhost probe", site: "HQ", status: "Healthy", reference: "localhost", metadata: { hostname: "localhost" } } });
+const dnsCheck = await operator.request("/noc/dns/" + dnsRec.id + "/check", { method: "POST", expected: 200 });
+assert.equal(dnsCheck.hostname, "localhost");
+assert(dnsCheck.latencyMs >= 0);
+await client.request("/noc/records/dns-probe/" + dnsRec.id, { method: "DELETE", expected: 204 });
+const unifiedLogs = await operator.request("/noc/logs?source=all&hours=24&limit=20");
+assert(Array.isArray(unifiedLogs.buckets) && unifiedLogs.buckets.length === 12);
+await guest.request("/ingest/noc-snapshot", { method: "POST", expected: 401,
+  body: { schemaVersion: 1, collector: "interfaces", items: [{ externalKey: "eth0", title: "eth0" }] } });
+const k2SnapInt = k2Integrations["fixture-bangkok"];
+const snapBody = await guest.request("/ingest/noc-snapshot", {
+  method: "POST",
+  key: k2SnapInt.key,
+  expected: 200,
+  body: {
+    schemaVersion: 1,
+    collector: "interfaces",
+    items: [{ externalKey: "core-sw-01::eth0", title: "core-sw-01 eth0", status: "Online", summary: "Uplink 10G", metadata: { device: "core-sw-01", ifName: "eth0", speedMbps: 10000, inMbps: 420.5, outMbps: 310.2, errors: 0, vlan: "100" } }],
+  },
+});
+assert.equal(snapBody.upserted, 1);
+assert.equal(snapBody.site, k2SiteA);
+const snapRes2 = await guest.request("/ingest/noc-snapshot", {
+  method: "POST",
+  key: k2SnapInt.key,
+  expected: 200,
+  body: {
+    schemaVersion: 1,
+    collector: "interfaces",
+    items: [{ externalKey: "core-sw-01::eth0", title: "core-sw-01 eth0", status: "Degraded", summary: "CRC errors observed", metadata: { device: "core-sw-01", ifName: "eth0", speedMbps: 10000, inMbps: 450.0, outMbps: 320.0, errors: 12, vlan: "100" } }],
+  },
+});
+assert.equal(snapRes2.upserted, 1);
+const ifaces = await viewer.request("/noc/records/net-interface?site=" + encodeURIComponent(k2SiteA));
+assert.equal(ifaces.filter(x => x.reference === "core-sw-01::eth0").length, 1);
+assert.equal(ifaces.find(x => x.reference === "core-sw-01::eth0").status, "Degraded");
+const colSummary = await viewer.request("/noc/collectors/summary");
+assert(Array.isArray(colSummary.collectors) && colSummary.collectors.some(c => c.domain === "net-interface" && c.total >= 1));
+const wfRec = await operator.request("/noc/records/workflow", { method: "POST", expected: 201,
+  body: { title: "Shift Diagnostic Snapshot", site: k2SiteA, status: "Active", reference: "kosmos-builtin", metadata: { category: "workflow", actionType: "diagnostic-snapshot" } } });
+const wfRun = await operator.request("/noc/workflows/" + wfRec.id + "/run", { method: "POST", expected: 200 });
+assert(wfRun.outputSummary.includes("Diagnostic snapshot:"));
+const repRec = await operator.request("/noc/records/scheduled-report", { method: "POST", expected: 201,
+  body: { title: "Daily Executive Digest", site: k2SiteA, status: "Active", reference: "Daily 08:00" } });
+const repRun = await operator.request("/noc/reports/scheduled/" + repRec.id + "/run", { method: "POST", expected: 200 });
+assert(repRun.metrics.totalAssets >= 0);
+const hookRec = await client.request("/noc/records/webhook-endpoint", { method: "POST", expected: 201,
+  body: { title: "Loopback SSRF test", site: "", status: "Testing", reference: "http://127.0.0.1:8080/hook", metadata: { url: "http://127.0.0.1:8080/hook" } } });
+await client.request("/noc/webhooks/" + hookRec.id + "/test", { method: "POST", expected: 400 });
+await client.request("/noc/records/webhook-endpoint/" + hookRec.id, { method: "DELETE", expected: 204 });
+await client.request("/noc/records/workflow/" + wfRec.id, { method: "DELETE", expected: 204 });
+await client.request("/noc/records/scheduled-report/" + repRec.id, { method: "DELETE", expected: 204 });
+console.log("PASS NOC Platform APIs (records RBAC/CRUD, topology, unified logs, database health, capacity, AI insights)");
 
 await client.request("/integrations/" + integrations.zabbix.id + "/credential/revoke", { method: "POST", expected: 204 });
 await send("zabbix", "zabbix", "zabbix-problem", "revoked", -30, {}, 401);

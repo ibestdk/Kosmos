@@ -5,6 +5,8 @@ namespace Kosmos;
 public static partial class Operations
 {
     internal const string MonitorLock = "SELECT pg_advisory_xact_lock(712904023)";
+    private const string RestoreDrillEntity = "RestoreDrill";
+    private const string RestoreVerifiedAction = "Restore verified";
     public sealed record ServiceInput(string Name, string Site, decimal Target, Guid[] AssetIds);
     public sealed record RestoreInput(string Reference);
 
@@ -16,6 +18,7 @@ public static partial class Operations
         api.MapPut("/operations/services/{id:guid}", SaveService).RequireAuthorization("Admin");
         api.MapDelete("/operations/services/{id:guid}", DeleteService).RequireAuthorization("Admin");
         api.MapGet("/operations/health", GetPipelineHealth).RequireAuthorization("Operate");
+        api.MapGet("/operations/restore-drills", GetRestoreDrills).RequireAuthorization("Operate");
         api.MapPost("/operations/restore-drills", RecordRestore).RequireAuthorization("Admin");
     }
 
@@ -126,16 +129,25 @@ public static partial class Operations
         return Results.NoContent();
     }
 
+    private static async Task<IResult> GetRestoreDrills(Store db, CancellationToken ct) =>
+        Results.Ok(await RestoreDrillRecords(db).AsNoTracking()
+            .OrderByDescending(x => x.At).ThenByDescending(x => x.Id).Take(50)
+            .Select(x => new { x.Id, VerifiedAt = x.At, Outcome = x.Action, Notes = x.Detail, x.Actor })
+            .ToListAsync(ct));
+
+    private static IQueryable<Activity> RestoreDrillRecords(Store db) =>
+        db.Activities.Where(x => x.Entity == RestoreDrillEntity && x.Action == RestoreVerifiedAction);
+
     private static async Task<IResult> RecordRestore(RestoreInput input, HttpContext c, Store db, CancellationToken ct)
     {
         if (!Ingestion.Required(input.Reference, 500)) return Results.BadRequest();
-        Record(db, c, "RestoreDrill", "database", "Restore verified", SafeData.Text(input.Reference));
+        Record(db, c, RestoreDrillEntity, "database", RestoreVerifiedAction, SafeData.Text(input.Reference));
         await db.SaveChangesAsync(ct);
         return Results.NoContent();
     }
 
     internal static async Task<DateTimeOffset?> LastRestore(Store db, CancellationToken ct) =>
-        await db.Activities.Where(x => x.Entity == "RestoreDrill" && x.Action == "Restore verified").MaxAsync(x => (DateTimeOffset?)x.At, ct);
+        await RestoreDrillRecords(db).MaxAsync(x => (DateTimeOffset?)x.At, ct);
 
     internal static async Task<List<PipelineIssue>> PipelineIssues(Store db, IConfiguration config, DateTimeOffset now, CancellationToken ct)
     {

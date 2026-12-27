@@ -1,12 +1,24 @@
+import dynamic from "next/dynamic";
 import { useEffect, useMemo, useState } from "react";
 import { alpha2ToNumeric } from "i18n-iso-countries";
 import { Country } from "./country";
 import { Button } from "@/components/ui/button";
 import { date, request, useRead, type Navigate, type Query, type User } from "./api";
-import { countryName, WorldMap } from "./connections-map";
-import { ActionForm, field, Panel, Pill, State } from "./shared";
+import { ActionForm, field, Panel, State } from "./shared";
 
-const sources = [["firewall", "OPNsense"], ["suricata", "Suricata"], ["haProxy", "HAProxy"], ["wazuh", "Wazuh"]] as const;
+const WorldMap = dynamic(() => import("./connections-map").then(mod => mod.WorldMap), {
+  ssr: false,
+  loading: () => <State>Loading world map…</State>,
+});
+const regionNames = new Intl.DisplayNames(["en"], { type: "region" });
+const countryName = (code: string) => regionNames.of(code) || code;
+
+const sources = [
+  { key: "firewall", label: "OPNsense", filter: "Firewall" },
+  { key: "suricata", label: "Suricata", filter: "Suricata" },
+  { key: "haProxy", label: "HAProxy", filter: "HAProxy" },
+  { key: "wazuh", label: "Wazuh", filter: "Wazuh" },
+] as const;
 const pageSize = 25;
 type Indicator = {
   id: string; ip: string; label: string; source: string; country?: string;
@@ -55,7 +67,7 @@ export function ThreatIntelligence({ query, navigate, user }: { query: Query; na
 
   const scoped = (value?.indicators ?? []).filter(row => !country || (row.country || "unknown") === country);
   const matches = scoped.filter(row => row.lastSeen).length;
-  const totals = sources.map(([key, title]) => ({ title, count: scoped.reduce((sum, row) => sum + row[key], 0) }));
+  const totals = sources.map(({ key, label }) => ({ label, count: scoped.reduce((sum, row) => sum + row[key], 0) }));
   const needle = search.trim().toLowerCase();
   const filtered = scoped.filter(row => (!onlyMatches || row.lastSeen) &&
     [row.ip, row.label, row.source].some(part => part.toLowerCase().includes(needle)));
@@ -88,7 +100,7 @@ export function ThreatIntelligence({ query, navigate, user }: { query: Query; na
       <div className="health-grid">
         <div><span>Watchlist IPs</span><strong>{number(scoped.length)}</strong></div>
         <div><span>Matched IPs</span><strong>{number(matches)}</strong></div>
-        {totals.map(row => <div key={row.title}><span>{row.title}{row.title === "Wazuh" ? " alert groups" : " records"}</span>
+        {totals.map(row => <div key={row.label}><span>{row.label}{row.label === "Wazuh" ? " alert groups" : " records"}</span>
           <strong>{number(row.count)}</strong></div>)}
       </div>
       <Panel title="Matched IP origins" action={<span className="muted">Last {hours}h</span>}>
@@ -120,6 +132,7 @@ export function ThreatIntelligence({ query, navigate, user }: { query: Query; na
       </Panel>
       <Panel title="IP watchlist" action={<span className="muted">{number(value.indicators.length)} / {number(value.limit)}</span>}>
         {error && <State error={error} retry={refresh} />}
+        <p className="muted">Select an IP for all evidence, or a nonzero count for one source. Matches are observations and do not indicate a blocking decision.</p>
         <div className="actions">
           <label className="field"><span>Search indicators</span>
             <input type="search" value={search} placeholder="IP, label or source" onChange={event => { setSearch(event.target.value); setPage(0); }} /></label>
@@ -129,19 +142,26 @@ export function ThreatIntelligence({ query, navigate, user }: { query: Query; na
         {filtered.length ? <>
           <div className="table-wrap"><table>
             <thead><tr><th>Source IP</th><th>Indicator</th><th>Country</th><th>Local matches</th><th>Last seen</th>{admin && <th>Manage</th>}</tr></thead>
-            <tbody>{filtered.slice(current * pageSize, (current + 1) * pageSize).map(row => <tr key={row.id}>
-              <td><Button size="sm" variant="ghost" onClick={() => navigate("investigation", { ip: row.ip, hours })}>{row.ip}</Button></td>
-              <td>{row.label}<div className="muted">{row.source}</div></td>
-              <td>{<Country code={row.country} />}</td>
-              <td>{row.lastSeen ? sources.filter(([key]) => row[key] > 0).map(([key, label]) =>
-                <Pill key={key}>{label} {number(row[key])}</Pill>) : "—"}</td>
-              <td>{date(row.lastSeen)}</td>
-              {admin && <td>{remove === row.id ? <div className="actions">
-                <ActionForm submit="Confirm removal" onSubmit={() => request(endpoint + "/indicators/" + row.id, "DELETE")}
-                  onSaved={() => { setRemove(null); refresh(); }} />
-                <Button size="sm" variant="ghost" onClick={() => setRemove(null)}>Cancel</Button>
-              </div> : <Button size="sm" variant="ghost" onClick={() => setRemove(row.id)} aria-label={"Remove " + row.ip}>Remove</Button>}</td>}
-            </tr>)}</tbody>
+            <tbody>{filtered.slice(current * pageSize, (current + 1) * pageSize).map(row => {
+              const matchingSources = sources.filter(({ key }) => row[key] > 0);
+              return <tr key={row.id}>
+                <td><Button size="sm" variant="ghost" onClick={() => navigate("investigation", { ip: row.ip, hours })}>{row.ip}</Button></td>
+                <td>{row.label}<div className="muted">{row.source}</div></td>
+                <td><Country code={row.country} /></td>
+                <td>{matchingSources.length ? <div className="actions">{matchingSources.map(({ key, label, filter }) =>
+                  <Button key={key} type="button" size="sm" variant="outline"
+                    aria-label={`${label}: ${number(row[key])} matches for ${row.ip}`}
+                    onClick={() => navigate("investigation", { ip: row.ip, hours, source: filter })}>
+                    {label} {number(row[key])}
+                  </Button>)}</div> : "—"}</td>
+                <td>{date(row.lastSeen)}</td>
+                {admin && <td>{remove === row.id ? <div className="actions">
+                  <ActionForm submit="Confirm removal" onSubmit={() => request(endpoint + "/indicators/" + row.id, "DELETE")}
+                    onSaved={() => { setRemove(null); refresh(); }} />
+                  <Button size="sm" variant="ghost" onClick={() => setRemove(null)}>Cancel</Button>
+                </div> : <Button size="sm" variant="ghost" onClick={() => setRemove(row.id)} aria-label={"Remove " + row.ip}>Remove</Button>}</td>}
+              </tr>;
+            })}</tbody>
           </table></div>
           {pages > 1 && <div className="actions" aria-label="Watchlist pages">
             <Button size="sm" variant="outline" disabled={current === 0} onClick={() => setPage(current - 1)}>Previous</Button>

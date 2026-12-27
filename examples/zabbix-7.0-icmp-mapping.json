@@ -1,0 +1,60 @@
+{
+  "source": "Zabbix 7.0",
+  "cases": [
+    {
+      "site": "fixture-bangkok",
+      "sourceInstance": "zabbix-bkk",
+      "hostId": "10201",
+      "itemId": "45001",
+      "probe": "proxy-bkk",
+      "itemKey": "icmppingsec[192.0.2.10,4,1000,56,500,avg]",
+      "observedAt": "2026-12-20T10:00:00.100Z",
+      "sourceValue": 0.0125,
+      "expectedMetrics": { "latencyMs": 12.5 }
+    },
+    {
+      "site": "fixture-bangkok",
+      "sourceInstance": "zabbix-bkk",
+      "hostId": "10201",
+      "itemId": "45002",
+      "probe": "proxy-bkk",
+      "itemKey": "icmppingloss[192.0.2.10,4,1000,56,500]",
+      "observedAt": "2026-12-20T10:00:00.200Z",
+      "sourceValue": 0,
+      "expectedMetrics": { "packetLossPct": 0 }
+    },
+    {
+      "site": "fixture-bangkok",
+      "sourceInstance": "zabbix-bkk",
+      "hostId": "10201",
+      "itemId": "45001",
+      "probe": "proxy-bkk",
+      "itemKey": "icmppingsec[192.0.2.10,4,1000,56,500,avg]",
+      "observedAt": "2026-12-20T10:01:00.100Z",
+      "sourceValue": 0,
+      "expectedMetrics": {}
+    },
+    {
+      "site": "fixture-bangkok",
+      "sourceInstance": "zabbix-bkk",
+      "hostId": "10201",
+      "itemId": "45002",
+      "probe": "proxy-bkk",
+      "itemKey": "icmppingloss[192.0.2.10,4,1000,56,500]",
+      "observedAt": "2026-12-20T10:01:00.200Z",
+      "sourceValue": 100,
+      "expectedMetrics": { "packetLossPct": 100 }
+    },
+    {
+      "site": "fixture-chiang-mai",
+      "sourceInstance": "zabbix-cnx",
+      "hostId": "10201",
+      "itemId": "45002",
+      "probe": "proxy-cnx",
+      "itemKey": "icmppingloss[198.51.100.10,4,1000,56,500]",
+      "observedAt": "2026-12-20T10:00:00.200Z",
+      "sourceValue": 25,
+      "expectedMetrics": { "packetLossPct": 25 }
+    }
+  ]
+}
