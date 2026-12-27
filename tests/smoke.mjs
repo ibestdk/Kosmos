@@ -68,6 +68,16 @@ await client.request(dashboardPath, { method: "PUT", body: {
 await viewer.request("/overview/connections?source=sign-ins", { expected: 403 });
 await viewer.request("/overview/connections?source=opnsense", { expected: 403 });
 assert.equal(typeof (await operator.request("/overview/connections?source=opnsense")).total, "number");
+await viewer.request("/overview/connections/country-ips?source=opnsense&country=US", { expected: 403 });
+await viewer.request("/overview/connections/country-ips?source=sign-ins&country=US", { expected: 403 });
+await operator.request("/overview/connections/country-ips?source=sign-ins&country=US", { expected: 403 });
+await operator.request("/overview/connections/country-ips?source=wazuh&country=INVALID", { expected: 400 });
+const countryIpsOp = await operator.request("/overview/connections/country-ips?source=opnsense&country=US&hours=24");
+assert.equal(countryIpsOp.country, "US");
+assert(Array.isArray(countryIpsOp.items));
+const countryIpsWazuh = await viewer.request("/overview/connections/country-ips?source=wazuh&country=TH&hours=24");
+assert.equal(countryIpsWazuh.country, "TH");
+assert(Array.isArray(countryIpsWazuh.items));
 await viewer.request("/overview/firewall", { expected: 403 });
 await viewer.request("/overview/connections/opnsense", { expected: 403 });
 await viewer.request("/overview/haproxy", { expected: 403 });
@@ -685,6 +695,55 @@ assert(!JSON.stringify(nbSaved).includes("nbp_secret_never_echo"));
 const nbCleared = await client.request("/noc/netbird/config", { method: "PUT", expected: 200,
   body: { enabled: false, baseUrl: "", site: "HQ", sourceInstance: "nb-test", clearToken: true } });
 assert.equal(nbCleared.hasToken, false);
+for (const kind of ["proxmox", "k8s"]) {
+  await viewer.request(`/noc/connectors/${kind}/status`, { expected: 403 });
+  await operator.request(`/noc/connectors/${kind}/config`, { expected: 403 });
+  const st = await operator.request(`/noc/connectors/${kind}/status`);
+  assert.equal(st.configured, false);
+  await client.request(`/noc/connectors/${kind}/config`, { method: "PUT", expected: 400,
+    body: { enabled: true, baseUrl: "https://127.0.0.1:8006", site: "HQ", clusterName: `${kind}-test`, apiToken: "tok_ssrf" } });
+  await client.request(`/noc/connectors/${kind}/config`, { method: "PUT", expected: 400,
+    body: { enabled: true, baseUrl: "http://pve.example.test:8006", site: "HQ", clusterName: `${kind}-test`, apiToken: "tok_http" } });
+  const saved = await client.request(`/noc/connectors/${kind}/config`, { method: "PUT", expected: 200,
+    body: { enabled: false, baseUrl: "", site: "HQ", clusterName: `${kind}-test`, apiToken: "secret_never_echo_123" } });
+  assert.equal(saved.hasToken, true);
+  assert(!JSON.stringify(saved).includes("secret_never_echo_123"));
+  const cleared = await client.request(`/noc/connectors/${kind}/config`, { method: "PUT", expected: 200,
+    body: { enabled: false, baseUrl: "", site: "HQ", clusterName: `${kind}-test`, clearToken: true } });
+  assert.equal(cleared.hasToken, false);
+}
+const flowViewer = await viewer.request("/noc/ingress-flow?hours=24");
+assert.equal(flowViewer.sources.length, 5);
+assert(flowViewer.sources.some(s => s.id === "traefik") && flowViewer.sources.some(s => s.id === "npm") && flowViewer.sources.some(s => s.id === "k3s"));
+const flowOp = await operator.request("/noc/ingress-flow?hours=24");
+assert(Array.isArray(flowOp.firewalls) && flowOp.firewalls.length >= 1);
+const execViewer = await viewer.request("/noc/reports/executive?days=30");
+assert.equal(execViewer.days, 30);
+assert.equal(execViewer.traffic, null);
+const execOp = await operator.request("/noc/reports/executive?days=30");
+assert.equal(execOp.days, 30);
+assert(execOp.traffic !== null && typeof execOp.traffic.firewallObservations === "number");
+assert(Array.isArray(execOp.topCountries));
+const wanHm = await viewer.request("/noc/wan/heatmap?hours=24");
+assert.equal(wanHm.hours, 24);
+assert(Array.isArray(wanHm.buckets) && wanHm.buckets.length === 24);
+assert(Array.isArray(wanHm.links));
+const wrViewer = await viewer.request("/noc/war-room");
+assert(Array.isArray(wrViewer.checklist) && wrViewer.checklist.length >= 5);
+if (wrViewer.correlated) assert.equal(wrViewer.correlated.firewallBlocks, null);
+const wrOp = await operator.request("/noc/war-room");
+assert(Array.isArray(wrOp.queue));
+const statusPageRes = await viewer.request("/noc/status-page");
+assert(typeof statusPageRes.overallState === "string" && Array.isArray(statusPageRes.groups));
+assert.equal(statusPageRes.groups.length, 5);
+await viewer.request("/noc/synthetic", { method: "POST", expected: 403, body: { title: "Viewer Denied", target: "https://example.com" } });
+await operator.request("/noc/synthetic", { method: "POST", expected: 400, body: { title: "Loopback SSRF", target: "https://127.0.0.1:443" } });
+const synthCreated = await operator.request("/noc/synthetic", { method: "POST", expected: 201,
+  body: { title: "Edge Health Smoke", target: "https://example.com", kind: "https", site: "HQ", expectedStatus: 200, intervalSeconds: 300 } });
+assert.equal(synthCreated.title, "Edge Health Smoke");
+const synthList = await viewer.request("/noc/synthetic");
+assert(synthList.some(p => p.id === synthCreated.id));
+await operator.request("/noc/synthetic/" + synthCreated.id, { method: "DELETE", expected: 204 });
 console.log("PASS NOC Platform APIs (records RBAC/CRUD, topology, unified logs, database health, capacity, AI insights)");
 
 await client.request("/integrations/" + integrations.zabbix.id + "/credential/revoke", { method: "POST", expected: 204 });

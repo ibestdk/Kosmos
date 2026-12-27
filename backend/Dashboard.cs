@@ -19,6 +19,7 @@ internal static class Dashboard
     private static readonly HashSet<string> WidgetIds = new(new[]
     {
         "incidents", "active-alerts", "assets", "availability", "security-alerts", "map",
+        "map-wazuh", "map-opnsense", "map-haproxy", "map-suricata", "map-sign-ins", "map-other", "ingress-flow",
         "trend", "severity", "health", "affected-assets", "recent-incidents", "integrations", "ai", "firewall", "haproxy",
         "firewall-ports", "ids-signatures", "proxy-errors", "proxy-latency", "wazuh-rules", "zabbix-sites",
         "incident-queue", "sign-in-outcomes"
@@ -27,6 +28,7 @@ internal static class Dashboard
     internal sealed record Widget(string Id, int X, int Y, int W, int H);
     internal sealed record Layout(Widget[] Desktop, Widget[] Mobile);
     private sealed record AddressCount(string? Ip, long Count, long Total);
+    private sealed record AddressDetail(string? Ip, long Count, long Blocked, long Errors, DateTimeOffset LastSeen);
     private sealed record CountryCount(string Country, long Count);
 
     public static void Map(RouteGroupBuilder api)
@@ -35,6 +37,7 @@ internal static class Dashboard
         api.MapPut("/overview/layout", SaveLayout);
         api.MapDelete("/overview/layout", ResetLayout);
         api.MapGet("/overview/connections", GetConnections);
+        api.MapGet("/overview/connections/country-ips", GetCountryIps);
         ConnectionInsights.Map(api);
         api.MapGet("/overview/firewall", FirewallDashboard.Get).RequireAuthorization("Operate");
         api.MapGet("/overview/haproxy", FirewallDashboard.GetProxy).RequireAuthorization("Operate");
@@ -89,7 +92,7 @@ internal static class Dashboard
                 return false;
             var (minWidth, minHeight) = w.Id switch
             {
-                "map" => (6, 10),
+                "map" or "map-wazuh" or "map-opnsense" or "map-haproxy" or "map-suricata" or "map-sign-ins" or "map-other" => (6, 10),
                 "incidents" or "active-alerts" or "assets" or "availability" or "security-alerts" => (3, 3),
                 _ => (5, 5)
             };
@@ -119,20 +122,54 @@ internal static class Dashboard
             return MapResult(countries, loginStats.Sum(x => x.Count), geo);
         }
 
-        if (source is not (null or "wazuh" or "opnsense")) return Results.BadRequest();
-        var opnsense = source == "opnsense";
-        if (opnsense && !c.User.IsInRole("Admin") && !c.User.IsInRole("Operator")) return Results.Forbid();
+        var normalized = string.IsNullOrWhiteSpace(source) ? "wazuh" : source;
+        if (normalized is not ("wazuh" or "opnsense" or "haproxy" or "suricata" or "other")) return Results.BadRequest();
+        var operate = c.User.IsInRole("Admin") || c.User.IsInRole("Operator");
+        if (normalized is "opnsense" or "haproxy" or "suricata" && !operate) return Results.Forbid();
+
+        var isWazuh = normalized == "wazuh";
+        var isOpnsense = normalized == "opnsense";
+        var isHaproxy = normalized == "haproxy";
+        var isSuricata = normalized == "suricata";
+        var isOther = normalized == "other";
+        var includeFirewallOther = isOther && operate;
+
         var origins = await db.Database.SqlQuery<AddressCount>($"""
-            WITH origins AS (
-                SELECT "SourceIp" AS "Ip", COUNT(*) AS "Count"
+            WITH raw_origins AS (
+                SELECT "SourceIp" AS "Ip", COUNT(*)::bigint AS "Count"
                 FROM "Alerts"
-                WHERE NOT {opnsense} AND "Source" = 'wazuh' AND "LastSeen" >= {start}
+                WHERE {isWazuh} AND "Source" = 'wazuh' AND "LastSeen" >= {start}
                 GROUP BY "SourceIp"
                 UNION ALL
-                SELECT "SourceIp" AS "Ip", COUNT(*) AS "Count"
+                SELECT "SourceIp" AS "Ip", COUNT(*)::bigint AS "Count"
                 FROM "FirewallEvents"
-                WHERE {opnsense} AND "Kind" = 'Firewall' AND "Direction" = 'in' AND "ReceivedAt" >= {start}
+                WHERE {isOpnsense} AND "Kind" = 'Firewall' AND "Direction" = 'in' AND "ReceivedAt" >= {start}
                 GROUP BY "SourceIp"
+                UNION ALL
+                SELECT "SourceIp" AS "Ip", COUNT(*)::bigint AS "Count"
+                FROM "FirewallEvents"
+                WHERE {isHaproxy} AND "Kind" = 'HAProxy' AND "ReceivedAt" >= {start}
+                GROUP BY "SourceIp"
+                UNION ALL
+                SELECT "SourceIp" AS "Ip", COUNT(*)::bigint AS "Count"
+                FROM "FirewallEvents"
+                WHERE {isSuricata} AND "Kind" = 'Suricata' AND "ReceivedAt" >= {start}
+                GROUP BY "SourceIp"
+                UNION ALL
+                SELECT "SourceIp" AS "Ip", COUNT(*)::bigint AS "Count"
+                FROM "Alerts"
+                WHERE {isOther} AND "Source" <> 'wazuh' AND "SourceIp" IS NOT NULL AND "SourceIp" <> '' AND "LastSeen" >= {start}
+                GROUP BY "SourceIp"
+                UNION ALL
+                SELECT "SourceIp" AS "Ip", COUNT(*)::bigint AS "Count"
+                FROM "FirewallEvents"
+                WHERE {includeFirewallOther} AND "Kind" NOT IN ('Firewall', 'HAProxy', 'Suricata') AND "SourceIp" IS NOT NULL AND "SourceIp" <> '' AND "ReceivedAt" >= {start}
+                GROUP BY "SourceIp"
+            ),
+            origins AS (
+                SELECT "Ip", SUM("Count")::bigint AS "Count"
+                FROM raw_origins
+                GROUP BY "Ip"
             )
             SELECT "Ip", "Count", SUM("Count") OVER ()::bigint AS "Total"
             FROM origins ORDER BY "Count" DESC, "Ip" NULLS LAST LIMIT {MaxOriginAddresses}
@@ -144,6 +181,159 @@ internal static class Dashboard
                 Add(sourceCountries, geo.CountryCode(address), row.Count);
         }
         return MapResult(sourceCountries, origins.FirstOrDefault()?.Total ?? 0, geo);
+    }
+
+    private static async Task<IResult> GetCountryIps(
+        string? source,
+        string? country,
+        int? hours,
+        int? limit,
+        HttpContext c,
+        Store db,
+        GeoIp geo,
+        CancellationToken ct)
+    {
+        var code = country?.Trim().ToUpperInvariant();
+        if (code is not { Length: 2 } || !code.All(char.IsAsciiLetterUpper))
+            return Results.BadRequest(new { error = "Country must be a valid 2-letter ISO code." });
+
+        var windowHours = Math.Clamp(hours ?? 24, 1, 168);
+        var maxItems = Math.Clamp(limit ?? 10, 1, 50);
+        var start = DateTimeOffset.UtcNow.AddHours(-windowHours);
+        var normalized = string.IsNullOrWhiteSpace(source) ? "wazuh" : source.Trim().ToLowerInvariant();
+
+        if (normalized == "sign-ins")
+        {
+            if (!c.User.IsInRole("Admin")) return Results.Forbid();
+            var logins = await db.Activities.AsNoTracking()
+                .Where(x => x.Entity == "Authentication" && x.Action == "Login" && x.Country == code && x.IpAddress != null && x.IpAddress != "" && x.At >= start)
+                .GroupBy(x => x.IpAddress!)
+                .Select(g => new
+                {
+                    ip = g.Key,
+                    count = g.LongCount(),
+                    blocked = g.LongCount(x => x.Outcome == "Failed" || x.Outcome == "Denied"),
+                    errors = 0L,
+                    lastSeen = g.Max(x => x.At),
+                })
+                .OrderByDescending(x => x.count)
+                .ThenByDescending(x => x.lastSeen)
+                .Take(maxItems)
+                .ToListAsync(ct);
+
+            return Results.Ok(new
+            {
+                source = normalized,
+                country = code,
+                hours = windowHours,
+                totalMatchedIps = logins.Count,
+                items = logins,
+            });
+        }
+
+        if (normalized is not ("wazuh" or "opnsense" or "haproxy" or "suricata" or "other"))
+            return Results.BadRequest(new { error = "Unsupported connection source." });
+
+        var operate = c.User.IsInRole("Admin") || c.User.IsInRole("Operator");
+        if (normalized is "opnsense" or "haproxy" or "suricata" && !operate)
+            return Results.Forbid();
+
+        var isWazuh = normalized == "wazuh";
+        var isOpnsense = normalized == "opnsense";
+        var isHaproxy = normalized == "haproxy";
+        var isSuricata = normalized == "suricata";
+        var isOther = normalized == "other";
+        var includeFirewallOther = isOther && operate;
+
+        var candidates = await db.Database.SqlQuery<AddressDetail>($"""
+            WITH raw_ips AS (
+                SELECT "SourceIp" AS "Ip", COUNT(*)::bigint AS "Count",
+                       0::bigint AS "Blocked",
+                       SUM(CASE WHEN "Severity" >= 3 THEN 1 ELSE 0 END)::bigint AS "Errors",
+                       MAX("LastSeen") AS "LastSeen"
+                FROM "Alerts"
+                WHERE {isWazuh} AND "Source" = 'wazuh' AND "SourceIp" IS NOT NULL AND "SourceIp" <> '' AND "LastSeen" >= {start}
+                GROUP BY "SourceIp"
+                UNION ALL
+                SELECT "SourceIp" AS "Ip", COUNT(*)::bigint AS "Count",
+                       SUM(CASE WHEN "Action" = 'Blocked' THEN 1 ELSE 0 END)::bigint AS "Blocked",
+                       0::bigint AS "Errors",
+                       MAX("ReceivedAt") AS "LastSeen"
+                FROM "FirewallEvents"
+                WHERE {isOpnsense} AND "Kind" = 'Firewall' AND "Direction" = 'in' AND "SourceIp" IS NOT NULL AND "SourceIp" <> '' AND "ReceivedAt" >= {start}
+                GROUP BY "SourceIp"
+                UNION ALL
+                SELECT "SourceIp" AS "Ip", COUNT(*)::bigint AS "Count",
+                       0::bigint AS "Blocked",
+                       SUM(CASE WHEN "HttpStatus" >= 500 THEN 1 ELSE 0 END)::bigint AS "Errors",
+                       MAX("ReceivedAt") AS "LastSeen"
+                FROM "FirewallEvents"
+                WHERE {isHaproxy} AND "Kind" = 'HAProxy' AND "SourceIp" IS NOT NULL AND "SourceIp" <> '' AND "ReceivedAt" >= {start}
+                GROUP BY "SourceIp"
+                UNION ALL
+                SELECT "SourceIp" AS "Ip", COUNT(*)::bigint AS "Count",
+                       SUM(CASE WHEN "Action" = 'Blocked' THEN 1 ELSE 0 END)::bigint AS "Blocked",
+                       COUNT(*)::bigint AS "Errors",
+                       MAX("ReceivedAt") AS "LastSeen"
+                FROM "FirewallEvents"
+                WHERE {isSuricata} AND "Kind" = 'Suricata' AND "SourceIp" IS NOT NULL AND "SourceIp" <> '' AND "ReceivedAt" >= {start}
+                GROUP BY "SourceIp"
+                UNION ALL
+                SELECT "SourceIp" AS "Ip", COUNT(*)::bigint AS "Count",
+                       0::bigint AS "Blocked",
+                       SUM(CASE WHEN "Severity" >= 3 THEN 1 ELSE 0 END)::bigint AS "Errors",
+                       MAX("LastSeen") AS "LastSeen"
+                FROM "Alerts"
+                WHERE {isOther} AND "Source" <> 'wazuh' AND "SourceIp" IS NOT NULL AND "SourceIp" <> '' AND "LastSeen" >= {start}
+                GROUP BY "SourceIp"
+                UNION ALL
+                SELECT "SourceIp" AS "Ip", COUNT(*)::bigint AS "Count",
+                       SUM(CASE WHEN "Action" = 'Blocked' THEN 1 ELSE 0 END)::bigint AS "Blocked",
+                       SUM(CASE WHEN "HttpStatus" >= 500 THEN 1 ELSE 0 END)::bigint AS "Errors",
+                       MAX("ReceivedAt") AS "LastSeen"
+                FROM "FirewallEvents"
+                WHERE {includeFirewallOther} AND "Kind" NOT IN ('Firewall', 'HAProxy', 'Suricata') AND "SourceIp" IS NOT NULL AND "SourceIp" <> '' AND "ReceivedAt" >= {start}
+                GROUP BY "SourceIp"
+            )
+            SELECT "Ip",
+                   SUM("Count")::bigint AS "Count",
+                   SUM("Blocked")::bigint AS "Blocked",
+                   SUM("Errors")::bigint AS "Errors",
+                   MAX("LastSeen") AS "LastSeen"
+            FROM raw_ips
+            GROUP BY "Ip"
+            ORDER BY SUM("Count") DESC, "Ip" ASC
+            LIMIT {MaxOriginAddresses}
+            """).ToListAsync(ct);
+
+        var matched = new List<object>(maxItems);
+        var totalMatched = 0;
+        foreach (var row in candidates)
+        {
+            if (!IPAddress.TryParse(row.Ip, out var address)) continue;
+            if (!string.Equals(geo.CountryCode(address), code, StringComparison.Ordinal)) continue;
+            totalMatched++;
+            if (matched.Count < maxItems)
+            {
+                matched.Add(new
+                {
+                    ip = address.ToString(),
+                    count = row.Count,
+                    blocked = row.Blocked,
+                    errors = row.Errors,
+                    lastSeen = row.LastSeen,
+                });
+            }
+        }
+
+        return Results.Ok(new
+        {
+            source = normalized,
+            country = code,
+            hours = windowHours,
+            totalMatchedIps = totalMatched,
+            items = matched,
+        });
     }
 
     private static void Add(Dictionary<string, long> countries, string? country, long count)

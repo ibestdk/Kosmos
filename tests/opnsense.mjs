@@ -202,6 +202,109 @@ export async function verifySyslog(fixture, origin, username, password) {
     } finally {
       sql(`DELETE FROM "FirewallEvents" WHERE "Rule" = 'geo-pagination-test'`);
     }
+
+    // Issue #131: Verify Ingress Traffic Flow site scope, per-hop counter semantics, HTTP 5xx/4xx outcomes,
+    // mixed firewall/HAProxy/Suricata kinds, and full-window aggregation above the previous 10,000-row cap.
+    const siteA = "FlowSiteA";
+    const siteB = "FlowSiteB";
+    const fwIntA = await admin.request("/integrations", { method: "POST", expected: 201,
+      body: { name: "fw-flow-a", source: "opnsense", instance: "fw-flow-a", site: siteA, environment: "prod" } });
+    const fwIntB = await admin.request("/integrations", { method: "POST", expected: 201,
+      body: { name: "fw-flow-b", source: "opnsense", instance: "fw-flow-b", site: siteB, environment: "prod" } });
+    const trIntA = await admin.request("/integrations", { method: "POST", expected: 201,
+      body: { name: "tr-flow-a", source: "traefik", instance: "tr-flow-a", site: siteA, environment: "prod" } });
+    const trIntB = await admin.request("/integrations", { method: "POST", expected: 201,
+      body: { name: "tr-flow-b", source: "traefik", instance: "tr-flow-b", site: siteB, environment: "prod" } });
+    const trIntUnassigned = await admin.request("/integrations", { method: "POST", expected: 201,
+      body: { name: "tr-flow-unassigned", source: "traefik", instance: "tr-flow-unassigned", site: "", environment: "prod" } });
+    const svcA = await admin.request("/operations/services", { method: "POST", expected: 201,
+      body: { name: "flow-svc-a", site: siteA, target: 99.9 } });
+    await admin.request("/operations/services/" + svcA.id + "/proxy-backends", { method: "POST", expected: 201,
+      body: { firewall: "fw-flow-a", backend: "flow-be-a" } });
+
+    const nowIso = new Date().toISOString();
+    const sendTrace = (key, eventId, requestId, status) =>
+      fetch(process.env.KOSMOS_URL + "/api/v1/ingest/traefik", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Ingestion-Key": key },
+        body: JSON.stringify({
+          eventId, occurredAt: nowIso, requestId, clientIp: "198.51.100.42",
+          host: "app.example.test", router: "app@file", service: "svc-a",
+          backendAddress: "10.10.0.5:8080", status, durationMs: 22.5,
+        }),
+      }).then(res => { assert(res.status === 202 || res.status === 200, `traefik ingest failed: ${res.status}`); });
+
+    await sendTrace(trIntA.key, "flow-131-a-1", "req-multihop-131", 200);
+    await sendTrace(trIntA.key, "flow-131-a-2", "req-flow-a-500", 502);
+    await sendTrace(trIntB.key, "flow-131-b-1", "req-flow-b-200", 200);
+    await sendTrace(trIntUnassigned.key, "flow-131-u-1", "req-flow-u-404", 404);
+
+    // Insert 10,200 Passed + 3 Blocked + 2 Rejected Firewall events on fw-flow-a (proving >10k full-window aggregation),
+    // plus HAProxy (200/404/503) + Suricata (excluded from Firewall counts) + Site B + Unassigned firewall events.
+    sql(`
+      INSERT INTO "FirewallEvents" ("Id", "ReceivedAt", "Firewall", "Kind", "Action", "SourceIp", "DestinationIp", "Interface", "Direction", "Protocol", "Rule", "RequestId", "HttpStatus", "DurationMs")
+      SELECT gen_random_uuid(), now(), 'fw-flow-a', 'Firewall', 'Passed', '198.51.100.10', '10.0.0.1', 'wan', 'in', 'TCP', 'flow-131-test', CASE WHEN n = 1 THEN 'req-multihop-131' ELSE NULL END, NULL, NULL
+      FROM generate_series(1, 10200) n
+      UNION ALL
+      SELECT gen_random_uuid(), now(), 'fw-flow-a', 'Firewall', 'Blocked', '198.51.100.11', '10.0.0.1', 'wan', 'in', 'TCP', 'flow-131-test', NULL, NULL, NULL FROM generate_series(1, 3) n
+      UNION ALL
+      SELECT gen_random_uuid(), now(), 'fw-flow-a', 'Firewall', 'Rejected', '198.51.100.12', '10.0.0.1', 'wan', 'in', 'TCP', 'flow-131-test', NULL, NULL, NULL FROM generate_series(1, 2) n
+      UNION ALL
+      SELECT gen_random_uuid(), now(), 'fw-flow-a', 'Suricata', 'Alert', '198.51.100.13', '10.0.0.1', 'wan', 'in', 'TCP', 'flow-131-test', NULL, NULL, NULL FROM generate_series(1, 4) n
+      UNION ALL
+      SELECT gen_random_uuid(), now(), 'fw-flow-a', 'HAProxy', 'Allowed', '198.51.100.42', '10.0.0.2', 'wan', 'in', 'TCP', 'flow-131-test', 'req-multihop-131', 200, 12
+      UNION ALL
+      SELECT gen_random_uuid(), now(), 'fw-flow-a', 'HAProxy', 'Allowed', '198.51.100.42', '10.0.0.2', 'wan', 'in', 'TCP', 'flow-131-test', NULL, 404, 18
+      UNION ALL
+      SELECT gen_random_uuid(), now(), 'fw-flow-a', 'HAProxy', 'Allowed', '198.51.100.42', '10.0.0.2', 'wan', 'in', 'TCP', 'flow-131-test', NULL, 503, 30
+      UNION ALL
+      SELECT gen_random_uuid(), now(), 'fw-flow-b', 'Firewall', 'Passed', '198.51.100.20', '10.0.1.1', 'wan', 'in', 'TCP', 'flow-131-test', NULL, NULL, NULL FROM generate_series(1, 7) n
+      UNION ALL
+      SELECT gen_random_uuid(), now(), 'fw-flow-unassigned', 'Firewall', 'Blocked', '198.51.100.30', '10.0.2.1', 'wan', 'in', 'TCP', 'flow-131-test', NULL, NULL, NULL FROM generate_series(1, 5) n
+      UNION ALL
+      SELECT gen_random_uuid(), now(), 'fw-flow-unassigned', 'HAProxy', 'Allowed', '198.51.100.31', '10.0.2.2', 'wan', 'in', 'TCP', 'flow-131-test', NULL, 502, 25
+    `);
+
+    try {
+      const flowA = await admin.request("/noc/ingress-flow?hours=1&site=" + encodeURIComponent(siteA));
+      assert.equal(flowA.coverage.mode, "full-window-aggregate");
+      assert.equal(flowA.coverage.hopSemantics, "per-hop-observations");
+      // Site A Firewall: 10200 Passed + 3 Blocked + 2 Rejected = 10205 (excludes Suricata, excludes HAProxy, excludes Traefik, excludes Site B & Unassigned)
+      assert.equal(flowA.internet.totalEvents, 10205);
+      assert.equal(flowA.internet.passedEvents, 10200);
+      assert.equal(flowA.internet.blockedEvents, 3);
+      assert.equal(flowA.internet.otherActionEvents, 2);
+      // Multi-hop check: request req-multihop-131 observed at Firewall, HAProxy, and Traefik is NOT summed into internet.totalEvents
+      const trA = flowA.sources.find(s => s.id === "traefik");
+      const hpA = flowA.sources.find(s => s.id === "haproxy");
+      assert.equal(trA.events, 2);
+      assert.equal(trA.errors, 1);
+      assert.equal(trA.metricKind, "observations");
+      assert.equal(hpA.events, 3);
+      assert.equal(hpA.errors, 1, "HAProxy 5xx must come from HttpStatus >= 500, not Firewall Action");
+      assert.equal(hpA.warnings, 1, "HAProxy 4xx must come from HttpStatus 400..499");
+      assert.equal(hpA.objects, 1, "Site A proxy bindings must be scoped to Site A");
+      assert(flowA.coverage.unassignedFirewallObservations >= 5, "Unassigned firewall observations must be surfaced explicitly");
+      assert(flowA.coverage.unassignedHaproxyObservations >= 1, "Unassigned HAProxy observations must be surfaced explicitly");
+      assert(flowA.coverage.unassignedTraefikObservations >= 1, "Unassigned Traefik observations must be surfaced explicitly");
+
+      const flowB = await admin.request("/noc/ingress-flow?hours=1&site=" + encodeURIComponent(siteB));
+      assert.equal(flowB.internet.totalEvents, 7);
+      assert.equal(flowB.internet.passedEvents, 7);
+      assert.equal(flowB.internet.blockedEvents, 0);
+      assert.equal(flowB.sources.find(s => s.id === "traefik").events, 1);
+      assert.equal(flowB.sources.find(s => s.id === "haproxy").objects, 0);
+      assert.equal(flowB.sources.find(s => s.id === "npm").metricKind, "inventory");
+      assert.equal(flowB.sources.find(s => s.id === "npm").events, 0);
+      console.log("PASS Issue #131 Ingress Flow site scope, >10k SQL aggregate, HTTP 5xx/4xx, and per-hop separation");
+    } finally {
+      sql(`DELETE FROM "FirewallEvents" WHERE "Rule" = 'flow-131-test'`);
+      sql(`DELETE FROM "TrafficTraceEvents" WHERE "EventId" LIKE 'flow-131-%'`);
+      await admin.request("/operations/services/" + svcA.id, { method: "DELETE", expected: 204 });
+      for (const id of [fwIntA.id, fwIntB.id, trIntA.id, trIntB.id, trIntUnassigned.id]) {
+        await admin.request("/integrations/" + id, { method: "DELETE", expected: 204 });
+      }
+    }
   }
   console.log("PASS direct OPNsense mutual TLS, IPv4/IPv6 filterlog, EVE framing, source rankings and IP filter");
   console.log("PASS HAProxy status, IPv6 peer, p95, backend filter and request redaction");

@@ -93,7 +93,7 @@ test("renders newly wired NOC routes across Network, Backup, Logs, Automation, A
 
   // Database Monitoring
   await page.goto("/noc/services/database-monitoring");
-  await expect(page.getByText("1.4 ms")).toBeVisible();
+  await expect(page.getByLabel("Database health summary").getByText("1.4 ms")).toBeVisible();
 
   // Backup & Restore Verification
   await page.goto("/noc/backup-and-recovery/restore-verification");

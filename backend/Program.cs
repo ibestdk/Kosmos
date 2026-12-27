@@ -111,6 +111,14 @@ builder.Services.AddHttpClient("NetBird", c =>
     .RemoveAllLoggers();
 builder.Services.AddSingleton<NetBirdLiveStore>();
 builder.Services.AddHostedService<NetBirdPollerWorker>();
+builder.Services.AddHttpClient("InfraConnector", c =>
+    { c.Timeout = TimeSpan.FromSeconds(10); c.MaxResponseContentBufferSize = 4 * 1024 * 1024; })
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
+    .RemoveAllLoggers();
+builder.Services.AddSingleton<InfraLivePollerStore>();
+builder.Services.AddHostedService<InfraLivePollerWorker>();
+builder.Services.AddSingleton<NocSyntheticProbeService>();
+builder.Services.AddHostedService<NocSyntheticProbeWorker>();
 builder.Services.AddHttpClient("Notifications", c => c.Timeout = TimeSpan.FromSeconds(12))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
     .RemoveAllLoggers();
@@ -180,6 +188,12 @@ TrafficTrace.Map(app);
 TrafficEvidence.Map(app);
 Ingestion.Map(app);
 Operations.Map(app);
+InfraLivePollers.Map(app);
+ExecutiveReport.Map(app);
+WanHeatmap.Map(app);
+IncidentWarRoom.Map(app);
+StatusPage.Map(app);
+NocSyntheticProber.Map(app);
 UptimeAgents.Map(app);
 AiApi.Map(app);
 await app.RunAsync();

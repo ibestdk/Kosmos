@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { RefreshCw } from "lucide-react";
+import { Pause, Play, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { date, request, searchString, useRead, type Activity, type Asset, type Page } from "./api";
@@ -10,6 +10,9 @@ import type { ViewProps } from "./views";
 import { formatLatencyMs, formatPacketLossPct } from "./latency-loss-model";
 import { NocRecordsPanel, statusTone, type NocRecordItem } from "./noc-records-panel";
 import { NocMarkdown } from "./noc-markdown";
+import { NocWanHeatmapPanel } from "./noc-wan-heatmap";
+import { NocSwitchPortMatrix } from "./noc-switch-matrix";
+import { cubicPath, FlowCanvas, FlowCard, flowColor, FlowEdge } from "./noc-flow-kit";
 
 type TopologyResponse = {
   site: string | null;
@@ -86,6 +89,8 @@ const formatMbps = (bps?: number | null) => (bps == null ? "—" : `${(bps / 1_0
 export function NetworkTopologyView({ query, navigate, revision, title }: ViewProps) {
   const activeSite = (query.site ?? "").trim();
   const [selectedAssetId, setSelectedAssetId] = useState<string | null>(null);
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [paused, setPaused] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [showGateways, setShowGateways] = useState(true);
   const [showServices, setShowServices] = useState(true);
@@ -95,7 +100,8 @@ export function NetworkTopologyView({ query, navigate, revision, title }: ViewPr
     const assets = topo.value?.assets ?? [];
     const services = topo.value?.services ?? [];
     const gateways = [...new Set((topo.value?.proxyBindings ?? []).map(b => b.firewall))];
-    return { assets, services, gateways };
+    const gwToSvc = topo.value?.proxyBindings ?? [];
+    return { assets, services, gateways, gwToSvc };
   }, [topo.value]);
 
   const selectedAsset = useMemo(
@@ -103,21 +109,66 @@ export function NetworkTopologyView({ query, navigate, revision, title }: ViewPr
     [grouped.assets, selectedAssetId],
   );
 
-  const edges = useMemo(() => {
-    const list: { id: string; x1: number; y1: number; x2: number; y2: number }[] = [];
-    const assetIndex = new Map(grouped.assets.slice(0, 12).map((a, i) => [a.id, i]));
-    grouped.services.slice(0, 10).forEach((svc, si) => {
-      svc.dependencyAssetIds.forEach(aid => {
-        const ai = assetIndex.get(aid);
-        if (ai !== undefined) {
-          list.push({ id: `${svc.id}-${aid}`, x1: 310, y1: 58 + si * 54, x2: 520, y2: 58 + ai * 54 });
-        }
-      });
-    });
-    return list;
-  }, [grouped]);
+  const topoLayout = useMemo(() => {
+    const topPad = 48;
+    const bottomPad = 24;
+    const cardH = 62;
+    const gap = 14;
+    const gws = grouped.gateways.slice(0, 8);
+    const svcs = grouped.services.slice(0, 8);
+    const asts = grouped.assets.slice(0, 10);
+    const maxCount = Math.max(1, gws.length, svcs.length, asts.length);
+    const colH = maxCount * cardH + (maxCount - 1) * gap;
+    const svgH = Math.max(360, topPad + colH + bottomPad);
+    const innerH = svgH - topPad - bottomPad;
 
-  const svgHeight = Math.max(240, Math.max(grouped.gateways.length, grouped.services.slice(0, 10).length, grouped.assets.slice(0, 12).length) * 54 + 60);
+    const place = <T,>(items: T[], x: number, w: number) => {
+      const total = items.length * cardH + Math.max(0, items.length - 1) * gap;
+      const startY = topPad + (innerH - total) / 2;
+      return items.map((item, i) => {
+        const y = startY + i * (cardH + gap);
+        return { item, x, y, w, h: cardH, cy: y + cardH / 2 };
+      });
+    };
+
+    const gwPos = place(gws, 24, 210);
+    const svcPos = place(svcs, 344, 232);
+    const astPos = place(asts, 692, 264);
+
+    const svcById = new Map(svcPos.map(p => [p.item.id, p]));
+    const astById = new Map(astPos.map(p => [p.item.id, p]));
+    const gwByName = new Map(gwPos.map(p => [p.item, p]));
+
+    const gwEdges: { id: string; gw: string; svcId: string; d: string }[] = [];
+    const seenGw = new Set<string>();
+    for (const b of grouped.gwToSvc) {
+      const g = gwByName.get(b.firewall);
+      const s = svcById.get(b.serviceId);
+      const key = `${b.firewall}::${b.serviceId}`;
+      if (g && s && !seenGw.has(key)) {
+        seenGw.add(key);
+        gwEdges.push({ id: key, gw: b.firewall, svcId: b.serviceId, d: cubicPath(g.x + g.w, g.cy, s.x, s.cy) });
+      }
+    }
+
+    const svcEdges: { id: string; svcId: string; assetId: string; status: string; d: string }[] = [];
+    for (const sp of svcPos) {
+      for (const aid of sp.item.dependencyAssetIds) {
+        const ap = astById.get(aid);
+        if (ap) {
+          svcEdges.push({
+            id: `${sp.item.id}-${aid}`,
+            svcId: sp.item.id,
+            assetId: aid,
+            status: ap.item.status,
+            d: cubicPath(sp.x + sp.w, sp.cy, ap.x, ap.cy),
+          });
+        }
+      }
+    }
+
+    return { svgH, gwPos, svcPos, astPos, gwEdges, svcEdges };
+  }, [grouped]);
 
   return (
     <div className="stack">
@@ -159,6 +210,10 @@ export function NetworkTopologyView({ query, navigate, revision, title }: ViewPr
             <Button type="button" size="xs" variant="ghost" onClick={() => setZoom(1)}>Reset</Button>
             <Button type="button" size="xs" variant={showGateways ? "secondary" : "outline"} onClick={() => setShowGateways(v => !v)}>Gateways</Button>
             <Button type="button" size="xs" variant={showServices ? "secondary" : "outline"} onClick={() => setShowServices(v => !v)}>Services</Button>
+            <Button type="button" size="xs" variant="outline" aria-label={paused ? "Play topology flow" : "Pause topology flow"} onClick={() => setPaused(p => !p)}>
+              {paused ? <Play size={12} aria-hidden="true" /> : <Pause size={12} aria-hidden="true" />}
+              {paused ? "Play" : "Pause"}
+            </Button>
           </div>
         </div>
       </Panel>
@@ -180,61 +235,113 @@ export function NetworkTopologyView({ query, navigate, revision, title }: ViewPr
 
           <div className="detail-grid">
             <Panel title={activeSite ? `Live topology · ${activeSite}` : "Live topology · All sites"}>
-              <div className="table-wrap">
-                <svg
-                  role="img"
-                  aria-label="Network topology graph"
-                  viewBox={`0 0 760 ${svgHeight}`}
-                  style={{ width: `${Math.round(zoom * 100)}%`, height: "auto", minHeight: 220 }}
-                >
-                  {showGateways && <text x="20" y="24" fill="currentColor" fontSize="12" opacity="0.7">Ingress / Gateways</text>}
-                  {showServices && <text x="220" y="24" fill="currentColor" fontSize="12" opacity="0.7">Services</text>}
-                  <text x="520" y="24" fill="currentColor" fontSize="12" opacity="0.7">Network Assets</text>
-                  {showServices && edges.map(edge => (
-                    <line
+              <FlowCanvas
+                ariaLabel="Network topology graph"
+                width={980}
+                height={topoLayout.svgH}
+                idPrefix="noc-topo"
+                paused={paused}
+                zoom={zoom}
+                stages={[
+                  ...(showGateways ? [{ x: 129, label: "INGRESS / GATEWAYS" }] : []),
+                  ...(showServices ? [{ x: 460, label: "MONITORED SERVICES" }] : []),
+                  { x: 824, label: "NETWORK ASSETS" },
+                ]}
+              >
+                {showGateways && showServices && topoLayout.gwEdges.map((edge, idx) => {
+                  const hi = hoveredId === `gw:${edge.gw}` || hoveredId === `svc:${edge.svcId}`;
+                  return (
+                    <FlowEdge
                       key={edge.id}
-                      x1={edge.x1}
-                      y1={edge.y1}
-                      x2={edge.x2}
-                      y2={edge.y2}
-                      stroke="currentColor"
-                      strokeOpacity="0.35"
-                      strokeWidth="1.5"
+                      d={edge.d}
+                      color="#38bdf8"
+                      glowId="noc-topo-glow"
+                      active
+                      paused={paused}
+                      highlighted={hi}
+                      dimmed={hoveredId !== null && !hi}
+                      dur={`${(2.2 + (idx % 3) * 0.3).toFixed(1)}s`}
                     />
-                  ))}
-                  {showGateways && grouped.gateways.slice(0, 10).map((gw, idx) => (
-                    <g key={gw} transform={`translate(20, ${40 + idx * 54})`}>
-                      <rect width="160" height="36" rx="8" fill="currentColor" fillOpacity="0.08" stroke="currentColor" strokeOpacity="0.3" />
-                      <text x="12" y="22" fill="currentColor" fontSize="12">{gw.slice(0, 20)}</text>
-                    </g>
-                  ))}
-                  {showServices && grouped.services.slice(0, 10).map((svc, idx) => (
-                    <g key={svc.id} transform={`translate(220, ${40 + idx * 54})`}>
-                      <rect width="180" height="36" rx="8" fill="currentColor" fillOpacity="0.08" stroke="currentColor" strokeOpacity="0.3" />
-                      <text x="12" y="22" fill="currentColor" fontSize="12">{svc.name.slice(0, 22)}</text>
-                    </g>
-                  ))}
-                  {grouped.assets.slice(0, 12).map((asset, idx) => (
-                    <g
+                  );
+                })}
+                {showServices && topoLayout.svcEdges.map((edge, idx) => {
+                  const hi = hoveredId === `svc:${edge.svcId}` || hoveredId === `ast:${edge.assetId}`;
+                  return (
+                    <FlowEdge
+                      key={edge.id}
+                      d={edge.d}
+                      color={flowColor(edge.status, "#2dd4bf")}
+                      glowId="noc-topo-glow"
+                      active={edge.status !== "Unknown"}
+                      paused={paused}
+                      highlighted={hi}
+                      dimmed={hoveredId !== null && !hi}
+                      dur={`${(2.0 + (idx % 4) * 0.25).toFixed(1)}s`}
+                    />
+                  );
+                })}
+                {showGateways && topoLayout.gwPos.map(({ item: gw, x, y, w, h }) => (
+                  <FlowCard
+                    key={gw}
+                    x={x}
+                    y={y}
+                    w={w}
+                    h={h}
+                    title={gw}
+                    subtitle="Edge Firewall / Proxy"
+                    badge="FW"
+                    accent="#38bdf8"
+                    statusColor="#38bdf8"
+                    glowId="noc-topo-glow"
+                    selected={hoveredId === `gw:${gw}`}
+                    onHover={on => setHoveredId(on ? `gw:${gw}` : null)}
+                    onClick={() => navigate("firewall")}
+                  />
+                ))}
+                {showServices && topoLayout.svcPos.map(({ item: svc, x, y, w, h }) => (
+                  <FlowCard
+                    key={svc.id}
+                    x={x}
+                    y={y}
+                    w={w}
+                    h={h}
+                    title={svc.name}
+                    subtitle={`${svc.site} · ${svc.dependencyAssetIds.length} deps`}
+                    badge="SV"
+                    accent="#a78bfa"
+                    statusColor="#2dd4bf"
+                    glowId="noc-topo-glow"
+                    selected={hoveredId === `svc:${svc.id}`}
+                    onHover={on => setHoveredId(on ? `svc:${svc.id}` : null)}
+                    onClick={() => navigate("operations", { tab: "Service health", service: svc.id })}
+                  />
+                ))}
+                {topoLayout.astPos.map(({ item: asset, x, y, w, h }) => {
+                  const sc = flowColor(asset.status, "#2dd4bf");
+                  const sub = asset.latestMetric?.latencyMs != null
+                    ? `${asset.site} · ${formatLatencyMs(asset.latestMetric.latencyMs)} · ${formatPacketLossPct(asset.latestMetric.packetLossPct)}`
+                    : `${asset.site} · ${formatMbps(asset.latestMetric?.networkBps)}`;
+                  return (
+                    <FlowCard
                       key={asset.id}
-                      transform={`translate(520, ${40 + idx * 54})`}
-                      style={{ cursor: "pointer" }}
+                      x={x}
+                      y={y}
+                      w={w}
+                      h={h}
+                      title={asset.name}
+                      subtitle={sub}
+                      badge="AS"
+                      accent="#2dd4bf"
+                      statusColor={sc}
+                      glowId="noc-topo-glow"
+                      selected={selectedAsset?.id === asset.id}
+                      pulse={asset.status === "Problem"}
+                      onHover={on => setHoveredId(on ? `ast:${asset.id}` : null)}
                       onClick={() => setSelectedAssetId(asset.id)}
-                    >
-                      <rect
-                        width="210"
-                        height="36"
-                        rx="8"
-                        fill="currentColor"
-                        fillOpacity={selectedAsset?.id === asset.id ? "0.18" : "0.08"}
-                        stroke="currentColor"
-                        strokeOpacity={selectedAsset?.id === asset.id ? "0.8" : "0.3"}
-                      />
-                      <text x="12" y="22" fill="currentColor" fontSize="12">{asset.name.slice(0, 24)}</text>
-                    </g>
-                  ))}
-                </svg>
-              </div>
+                    />
+                  );
+                })}
+              </FlowCanvas>
             </Panel>
 
             <Panel title={selectedAsset ? `Node inspector · ${selectedAsset.name}` : "Node inspector"}>
@@ -419,6 +526,7 @@ export function NocNetworkSectionView(props: ViewProps) {
             )}
           </div>
         </div>
+        <NocSwitchPortMatrix records={netInterfaces.value ?? []} />
         <div className="detail-grid">
           <Panel title="Asset interface throughput & link quality">
             {!assets.value ? (
@@ -530,6 +638,13 @@ export function NocNetworkSectionView(props: ViewProps) {
   }
 
   if (section === "wan") {
+    const wanAssets = (assets.value?.items ?? []).slice(0, 5);
+    const wanProbes = (probes.value ?? []).slice(0, 5);
+    const wanRows = Math.max(1, wanAssets.length, wanProbes.length);
+    const wanH = Math.max(300, 48 + wanRows * 62 + Math.max(0, wanRows - 1) * 14 + 24);
+    const wanInner = wanH - 72;
+    const wanMidY = 48 + wanInner / 2;
+
     return (
       <div className="stack">
         <div className="page-heading">
@@ -548,6 +663,98 @@ export function NocNetworkSectionView(props: ViewProps) {
             )}
           </div>
         </div>
+        <NocWanHeatmapPanel revision={revision} navigate={navigate} />
+        <Panel title="Live WAN & ISP Uplink Flow">
+          <FlowCanvas
+            ariaLabel="Animated WAN and ISP uplink quality flow"
+            width={980}
+            height={wanH}
+            idPrefix="noc-wan"
+            stages={[
+              { x: 117, label: "GLOBAL ISP / WAN" },
+              { x: 468, label: "SITE WAN GATEWAYS" },
+              { x: 830, label: "UPTIME PROBES" },
+            ]}
+          >
+            {wanAssets.map((a, idx) => {
+              const total = wanAssets.length * 62 + (wanAssets.length - 1) * 14;
+              const y = 48 + (wanInner - total) / 2 + idx * 76;
+              const cy = y + 31;
+              const lat = a.metrics?.latencyMs;
+              const loss = a.metrics?.packetLossPct;
+              const linkStatus = (loss != null && loss >= 5) || (lat != null && lat > 150) || a.status === "Problem"
+                ? "Degraded"
+                : (loss != null && loss > 0) || (lat != null && lat > 50)
+                  ? "Warning"
+                  : a.status === "Healthy" ? "Healthy" : "Idle";
+              const col = flowColor(linkStatus, "#2dd4bf");
+              const pill = lat != null || loss != null ? `${formatLatencyMs(lat)} · ${formatPacketLossPct(loss)}` : undefined;
+              const d = cubicPath(210, wanMidY, 354, cy);
+              return (
+                <g key={a.id}>
+                  <FlowEdge d={d} color={col} glowId="noc-wan-glow" active={linkStatus !== "Idle"} dur={linkStatus === "Degraded" ? "3.4s" : "2.0s"} label={pill} midX={282} midY={(wanMidY + cy) / 2} />
+                  <FlowCard
+                    x={354}
+                    y={y}
+                    w={228}
+                    h={62}
+                    title={a.name}
+                    subtitle={`${a.site} · ${formatMbps(a.metrics?.networkBps)}`}
+                    badge="GW"
+                    accent="#38bdf8"
+                    statusColor={col}
+                    glowId="noc-wan-glow"
+                    pulse={linkStatus === "Degraded"}
+                    onClick={() => navigate("latency-packet-loss", { site: a.site, asset: a.id })}
+                  />
+                </g>
+              );
+            })}
+            {wanProbes.map((p, idx) => {
+              const total = wanProbes.length * 62 + (wanProbes.length - 1) * 14;
+              const y = 48 + (wanInner - total) / 2 + idx * 76;
+              const cy = y + 31;
+              const srcIdx = wanAssets.length ? idx % wanAssets.length : 0;
+              const srcTotal = wanAssets.length * 62 + Math.max(0, wanAssets.length - 1) * 14;
+              const srcCy = wanAssets.length ? 48 + (wanInner - srcTotal) / 2 + srcIdx * 76 + 31 : wanMidY;
+              const col = flowColor(p.enabled ? "Healthy" : "Paused", "#34d399");
+              const d = cubicPath(wanAssets.length ? 582 : 210, srcCy, 706, cy);
+              return (
+                <g key={p.id}>
+                  <FlowEdge d={d} color={col} glowId="noc-wan-glow" active={p.enabled} dur="2.3s" />
+                  <FlowCard
+                    x={706}
+                    y={y}
+                    w={250}
+                    h={62}
+                    title={p.name}
+                    subtitle={`${p.site} · ${p.enabled ? "Active probe" : "Paused"}`}
+                    badge="PR"
+                    accent="#34d399"
+                    statusColor={col}
+                    glowId="noc-wan-glow"
+                    onClick={() => navigate("operations", { tab: "Service health", display: "uptime" })}
+                  />
+                </g>
+              );
+            })}
+            <FlowCard
+              x={24}
+              y={wanMidY - 52}
+              w={186}
+              h={104}
+              title="ISP Uplinks"
+              subtitle={`${wanAssets.length} WAN gateways`}
+              metric={`${wanProbes.length} external probes`}
+              badge="ISP"
+              accent="#38bdf8"
+              statusColor="#38bdf8"
+              glowId="noc-wan-glow"
+              pulse
+              onClick={() => navigate("latency-packet-loss")}
+            />
+          </FlowCanvas>
+        </Panel>
         <div className="detail-grid">
           {canOperate && (
             <Panel title="External WAN uptime probes">
@@ -731,6 +938,86 @@ export function NocNetworkSectionView(props: ViewProps) {
                 )}
               </div>
             </form>
+          </Panel>
+        )}
+
+        {canOperate && nbPeers.value && (
+          <Panel title="Animated VPN & NetBird Mesh Hub">
+            {(() => {
+              const livePeers = nbPeers.value.peers.slice(0, 6);
+              const count = Math.max(1, livePeers.length);
+              const meshH = Math.max(280, 48 + count * 62 + Math.max(0, count - 1) * 14 + 24);
+              const inner = meshH - 72;
+              const hubY = 48 + inner / 2;
+              return (
+                <FlowCanvas
+                  ariaLabel="Animated NetBird and VPN mesh tunnel topology"
+                  width={980}
+                  height={meshH}
+                  idPrefix="noc-vpn"
+                  stages={[
+                    { x: 130, label: "CONTROL & GATEWAY" },
+                    { x: 468, label: "ENCRYPTED TUNNELS" },
+                    { x: 820, label: "MESH PEERS" },
+                  ]}
+                >
+                  {livePeers.length === 0 ? (
+                    <FlowEdge d={cubicPath(246, hubY, 680, hubY)} color="#64748b" glowId="noc-vpn-glow" active={false} dur="4.0s" label="Awaiting peers" midX={468} midY={hubY} />
+                  ) : (
+                    livePeers.map((peer, idx) => {
+                      const total = livePeers.length * 62 + (livePeers.length - 1) * 14;
+                      const y = 48 + (inner - total) / 2 + idx * 76;
+                      const cy = y + 31;
+                      const col = flowColor(peer.availabilityState, "#34d399");
+                      const broken = peer.availabilityState === "disconnected";
+                      const d = cubicPath(246, hubY, 680, cy);
+                      return (
+                        <g key={peer.peerKey}>
+                          <FlowEdge
+                            d={d}
+                            color={col}
+                            glowId="noc-vpn-glow"
+                            active={peer.availabilityState === "connected"}
+                            dashedBroken={broken}
+                            dur={peer.availabilityState === "connected" ? "1.9s" : "3.6s"}
+                            label={peer.overlayIp || peer.availabilityState}
+                            midX={468}
+                            midY={(hubY + cy) / 2}
+                          />
+                          <FlowCard
+                            x={680}
+                            y={y}
+                            w={276}
+                            h={62}
+                            title={peer.displayName}
+                            subtitle={`${peer.availabilityState} · ${peer.freshness}${peer.ageSeconds != null ? ` (${peer.ageSeconds}s)` : ""}`}
+                            badge="NB"
+                            accent="#34d399"
+                            statusColor={col}
+                            glowId="noc-vpn-glow"
+                            pulse={broken}
+                          />
+                        </g>
+                      );
+                    })
+                  )}
+                  <FlowCard
+                    x={24}
+                    y={hubY - 52}
+                    w={222}
+                    h={104}
+                    title="NetBird Mesh Hub"
+                    subtitle={`${nbPeers.value.site} · ${nbPeers.value.sourceInstance}`}
+                    metric={`${nbPeers.value.summary.connected} up · ${nbPeers.value.summary.disconnected} down · ${nbPeers.value.summary.stale} stale`}
+                    badge="VPN"
+                    accent="#22d3ee"
+                    statusColor={nbPeers.value.summary.disconnected > 0 ? "#f43f5e" : nbPeers.value.configured ? "#2dd4bf" : "#64748b"}
+                    glowId="noc-vpn-glow"
+                    pulse={nbPeers.value.configured}
+                  />
+                </FlowCanvas>
+              );
+            })()}
           </Panel>
         )}
 

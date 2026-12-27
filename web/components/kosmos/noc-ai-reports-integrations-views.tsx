@@ -7,6 +7,7 @@ import { date, levels, request, useRead, type Integration } from "./api";
 import { Fields, Panel, Pill, State } from "./shared";
 import type { ViewProps } from "./views";
 import { downloadCsv, NocRecordsPanel, statusTone } from "./noc-records-panel";
+import { NocExecutiveReportPanel } from "./noc-executive-report";
 
 type AiInsightsResponse = {
   aiEnabled: boolean;
@@ -263,6 +264,7 @@ export function NocReportsView({ query, navigate, revision, user, title }: ViewP
           <div><span>Meeting SLO</span><strong>{healthySloCount}</strong></div>
           <div><span>At risk / breached</span><strong>{atRiskCount}</strong></div>
         </div>
+        <NocExecutiveReportPanel revision={revision} user={user} />
         <Panel title="Service SLO & error budget ledger">
           {!services.value ? <State error={services.error} retry={services.refresh}>Loading SLO data…</State> : !rows.length ? (
             <State>No monitored services configured yet.</State>
@@ -410,6 +412,8 @@ export function NocReportsView({ query, navigate, revision, user, title }: ViewP
           )}
         </div>
       </div>
+
+      {section === "performance" && <NocExecutiveReportPanel revision={revision} user={user} />}
 
       {section === "performance" && (
         <Panel title="Service SLA & availability report">

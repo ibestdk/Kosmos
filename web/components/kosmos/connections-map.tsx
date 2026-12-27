@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
-import { geoContains, geoGraticule10, geoNaturalEarth1, geoPath, type GeoProjection } from "d3-geo";
+import { geoCentroid, geoContains, geoGraticule10, geoNaturalEarth1, geoPath, type GeoProjection } from "d3-geo";
 import { alpha2ToNumeric, numericToAlpha2 } from "i18n-iso-countries";
-import { Minus, Plus, RotateCcw } from "lucide-react";
+import { Check, Copy, Minus, Pause, Play, Plus, RotateCcw, Search, ShieldAlert, X } from "lucide-react";
 import { feature } from "topojson-client";
 import type { GeometryCollection, Topology } from "topojson-specification";
 import atlas from "world-atlas/countries-110m.json";
@@ -19,6 +19,17 @@ import {
   zoomMapAtPoint,
   type MapViewport,
 } from "./map-viewport";
+import {
+  COUNTRY_ANCHOR_OVERRIDES,
+  THAILAND_COORDS,
+  arcToneColor,
+  pointOnQuadratic,
+  quadraticControlPoint,
+} from "./map-arcs";
+import { MAP_SOURCES, type MapSource } from "./map-sources";
+import { computeSurgeIntensity, useLivePulse } from "./use-live-pulse";
+
+export type { MapSource };
 
 const topology = atlas as unknown as Topology<{ countries: GeometryCollection<{ name: string }> }>;
 const world = feature(topology, topology.objects.countries);
@@ -31,28 +42,64 @@ type Insight = { unique: number; geoRulesConfigured: boolean; mappedAddressLimit
   comparison?: { beforeFrom: string; beforeUntil: string; afterFrom: string; afterUntil: string;
     before: { action: string; count: number }[]; after: { action: string; count: number }[] } };
 type Origins = Partial<Insight> & { countries: CountryRow[]; total: number; unknown: number; geoIpConfigured: boolean; maxMindAttribution: boolean; dbIpAttribution: boolean };
-type Source = "wazuh" | "sign-ins" | "opnsense";
+type CountryIpItem = { ip: string; count: number; blocked: number; errors: number; lastSeen: string };
+type CountryIpsResponse = { source: string; country: string; hours: number; totalMatchedIps: number; items: CountryIpItem[] };
 type HoveredCountry = { id: string; code?: string; name: string; count: number; x: number; y: number };
 
-export function ConnectionsMap({ hours, revision, admin, operate }: { hours: string; revision: number; admin: boolean; operate: boolean }) {
-  const [source, setSource] = useState<Source>("wazuh");
+export function ConnectionsMap({
+  hours,
+  revision,
+  admin,
+  operate,
+  lockedSource,
+  title,
+  investigate,
+  openFirewallIp,
+}: {
+  hours: string;
+  revision: number;
+  admin: boolean;
+  operate: boolean;
+  lockedSource?: MapSource;
+  title?: string;
+  investigate?: (ip: string) => void;
+  openFirewallIp?: (ip: string) => void;
+}) {
+  const [source, setSource] = useState<MapSource>(lockedSource ?? "wazuh");
   const [action, setAction] = useState("all");
   const [category, setCategory] = useState("all");
   const [policyInput, setPolicyInput] = useState("");
   const [policyAt, setPolicyAt] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
-  const tabs: { id: Source; label: string; noun: string }[] = [
-    { id: "wazuh", label: "Wazuh", noun: "Wazuh alert groups" },
-  ];
-  if (operate) tabs.push({ id: "opnsense", label: "OPNsense", noun: "inbound firewall records" });
-  if (admin) tabs.push({ id: "sign-ins", label: "Sign-ins", noun: "sign-in attempts" });
-  const active = tabs.find(tab => tab.id === source) ?? tabs[0];
+  const [copiedIp, setCopiedIp] = useState<string | null>(null);
+  const { surging, pulseCount } = useLivePulse(revision);
+  const tabs = [MAP_SOURCES.wazuh];
+  if (operate) {
+    tabs.push(MAP_SOURCES.opnsense, MAP_SOURCES.haproxy, MAP_SOURCES.suricata);
+  }
+  if (admin) tabs.push(MAP_SOURCES["sign-ins"]);
+  tabs.push(MAP_SOURCES.other);
+
+  const effectiveSource = lockedSource ?? source;
+  const active = tabs.find(tab => tab.id === effectiveSource) ?? MAP_SOURCES[effectiveSource];
   const { value, error, refresh } = useRead<Origins>(
     (active.id === "opnsense" ? "/overview/connections/opnsense?" + new URLSearchParams({
       hours, action, category, ...(policyAt ? { policyAt } : {}),
-    }) : "/overview/connections?" + new URLSearchParams({ source: active.id, hours })), active.id === "opnsense" ? 0 : revision,
+    }) : "/overview/connections?" + new URLSearchParams({ source: active.id, hours })), revision,
   );
-  const countries = value?.countries;
+  const drilldown = useRead<CountryIpsResponse>(
+    selected ? "/overview/connections/country-ips?" + new URLSearchParams({ source: active.id, country: selected, hours, limit: "8" }) : null,
+    revision,
+  );
+  const drilldownItems = Array.isArray(drilldown.value?.items) ? drilldown.value.items : null;
+  const copyIp = useCallback((ip: string) => {
+    void navigator.clipboard?.writeText(ip).catch(() => undefined);
+    setCopiedIp(ip);
+    window.setTimeout(() => setCopiedIp(cur => (cur === ip ? null : cur)), 1600);
+  }, []);
+  const countries = Array.isArray(value?.countries) ? value.countries : undefined;
+  const totalCount = typeof value?.total === "number" ? value.total : null;
+  const unknownCount = typeof value?.unknown === "number" ? value.unknown : 0;
   const mapped = useMemo(() => new Map((countries ?? []).flatMap(country => {
     const id = alpha2ToNumeric(country.country);
     return id ? [[id, country] as const] : [];
@@ -60,23 +107,50 @@ export function ConnectionsMap({ hours, revision, admin, operate }: { hours: str
   const current = countries?.find(row => row.country === selected);
   const largest = countries?.[0]?.count || 1;
 
-  function changeSource(next: Source) {
+  function changeSource(next: MapSource) {
     setSource(next);
     setSelected(null);
   }
 
-  return <Panel title="Connection origins" action={<span className="muted">Last {hours}h</span>}>
-    <div className="connections-map">
+  const panelTitle = title ?? "Connection origins";
+  const mapAriaLabel = lockedSource
+    ? `World map of ${active.label} connection origins by country`
+    : "World map of connection origins by country";
+
+  const opnsensePolicyForm = (
+    <>
+      <form className="actions" onSubmit={event => { event.preventDefault(); const parsed = new Date(policyInput);
+        if (!Number.isNaN(parsed.valueOf())) setPolicyAt(parsed.toISOString()); }}>
+        <label>Policy enabled at (browser local time) <input type="datetime-local" value={policyInput} onChange={event => setPolicyInput(event.target.value)} required /></label>
+        <Button size="sm" type="submit">Compare before / after</Button>
+        {policyAt && <Button size="sm" variant="ghost" type="button" onClick={() => setPolicyAt("")}>Clear</Button>}
+      </form>
+      {value?.comparison && <p className="muted">All inbound events; the policy time is supplied by you and is not independently verified. Results depend on retained logs.<br />Before {new Date(value.comparison.beforeFrom).toLocaleString()} – {new Date(value.comparison.beforeUntil).toLocaleString()} · {value.comparison.before.map(x => x.action + " " + x.count.toLocaleString()).join(", ") || "No events"}<br />
+        After {new Date(value.comparison.afterFrom).toLocaleString()} – {new Date(value.comparison.afterUntil).toLocaleString()} · {value.comparison.after.map(x => x.action + " " + x.count.toLocaleString()).join(", ") || "No events"}</p>}
+    </>
+  );
+
+  return <Panel title={panelTitle} action={<span className="muted">Last {hours}h</span>}>
+    <div className="connections-map" data-map-source={active.id}>
       <div className="connection-map-toolbar">
-        <div className="connection-map-filters" aria-label="Connection data sources">
-          {tabs.length > 1 ? tabs.map(tab =>
+        <div className="connection-map-filters" aria-label={lockedSource ? `${active.label} data source` : "Connection data sources"}>
+          {lockedSource ? (
+            <span className="connection-source-badge" data-tone={active.tone}>{active.badge}</span>
+          ) : tabs.length > 1 ? tabs.map(tab =>
             <Button key={tab.id} size="sm" variant={active.id === tab.id ? "secondary" : "ghost"}
               aria-pressed={active.id === tab.id} onClick={() => changeSource(tab.id)}>{tab.label}</Button>
           ) : <span className="muted">Wazuh source IPs</span>}
         </div>
         <div className="connection-map-meta">
+          <span
+            className={`noc-live-pill${surging ? " is-surging" : ""}`}
+            title={pulseCount > 0 ? `${pulseCount} live SignalR updates received` : "Live SignalR telemetry stream"}
+          >
+            <i aria-hidden="true" />
+            {surging ? "Live · Surge" : "Live"}
+          </span>
           {active.id === "opnsense" && <Button size="sm" variant="outline" onClick={refresh}>Refresh</Button>}
-          {value && <span className="connection-map-total"><strong>{value.total.toLocaleString()}</strong> {active.noun}</span>}
+          {totalCount !== null && <span className="connection-map-total"><strong>{totalCount.toLocaleString()}</strong> {active.noun}</span>}
         </div>
       </div>
       {active.id === "opnsense" && <div className="stack">
@@ -90,21 +164,19 @@ export function ConnectionsMap({ hours, revision, admin, operate }: { hours: str
         </div>
         {category === "geoip" && !value?.geoRulesConfigured && <p className="muted">Configure OPNsense GeoIP blocking rule IDs to use this filter.</p>}
         {category === "ioc" && <p className="muted">Blocked source IPs matched against the current KOSMOS indicator list. A match does not identify the blocking rule.</p>}
-        {value && <div className="health-grid"><div><span>Unique source IPs</span><strong>{value.unique?.toLocaleString()}</strong></div>
+        {value && typeof value.unique === "number" && <div className="health-grid"><div><span>Unique source IPs</span><strong>{value.unique.toLocaleString()}</strong></div>
           <div><span>Top destination ports</span><strong>{value.ports?.map(row => row.port + " · " + row.count.toLocaleString()).join(", ") || "—"}</strong></div>
           <div><span>Top destination hosts (IP)</span><strong>{value.hosts?.length ? value.hosts.map((row, index) => <span key={row.key}>{index > 0 && ", "}<Country code={row.country} flagOnly unknown="" /> {row.key} · {row.count.toLocaleString()}</span>) : "—"}</strong></div></div>}
-        <form className="actions" onSubmit={event => { event.preventDefault(); const parsed = new Date(policyInput);
-          if (!Number.isNaN(parsed.valueOf())) setPolicyAt(parsed.toISOString()); }}>
-          <label>Policy enabled at (browser local time) <input type="datetime-local" value={policyInput} onChange={event => setPolicyInput(event.target.value)} required /></label>
-          <Button size="sm" type="submit">Compare before / after</Button>
-          {policyAt && <Button size="sm" variant="ghost" type="button" onClick={() => setPolicyAt("")}>Clear</Button>}
-        </form>
-        {value?.comparison && <p className="muted">All inbound events; the policy time is supplied by you and is not independently verified. Results depend on retained logs.<br />Before {new Date(value.comparison.beforeFrom).toLocaleString()} – {new Date(value.comparison.beforeUntil).toLocaleString()} · {value.comparison.before.map(x => x.action + " " + x.count.toLocaleString()).join(", ") || "No events"}<br />
-          After {new Date(value.comparison.afterFrom).toLocaleString()} – {new Date(value.comparison.afterUntil).toLocaleString()} · {value.comparison.after.map(x => x.action + " " + x.count.toLocaleString()).join(", ") || "No events"}</p>}
+        {lockedSource ? (
+          <details className="connection-policy-details">
+            <summary>Policy before / after comparison</summary>
+            {opnsensePolicyForm}
+          </details>
+        ) : opnsensePolicyForm}
       </div>}
       {error ? <State error={error} retry={refresh} /> : <div className="connection-map-grid">
-        <div className="connection-map-visual">
-          <WorldMap mapped={mapped} selected={selected} onSelect={setSelected} />
+        <div className={`connection-map-visual${surging ? " is-surging" : ""}`}>
+          <WorldMap mapped={mapped} selected={selected} onSelect={setSelected} label={mapAriaLabel} surgeSignal={revision} />
           <div className="connection-map-caption">
             <span className="connection-map-selection">{current ? <><Country code={current.country} /> · <strong>{current.count.toLocaleString()}</strong></> : "Drag to pan · scroll or use controls to zoom"}</span>
             <span className="connection-map-legend-wrap">
@@ -125,13 +197,67 @@ export function ConnectionsMap({ hours, revision, admin, operate }: { hours: str
                   <span className="connection-country-bar" style={{ width: (row.count / largest * 100) + "%" }} />
                 </span>
               </button>
-            </li>)}</ul> : <p className="muted">{value.total ? "No country information available." : "No events in this time range."}</p>}
-          {value && <div className="connection-map-unknown">
-            <div><span>{active.id === "sign-ins" ? "Unknown origin" : "Unknown or beyond top 1,000 IPs"}</span><strong>{value.unknown.toLocaleString()}</strong></div>
-            {!value.geoIpConfigured && <p>Configure GeoIP to locate source IPs.</p>}
+            </li>)}</ul> : <p className="muted">{totalCount ? "No country information available." : "No events in this time range."}</p>}
+          {totalCount !== null && <div className="connection-map-unknown">
+            <div><span>{active.id === "sign-ins" ? "Unknown origin" : "Unknown or beyond top 1,000 IPs"}</span><strong>{unknownCount.toLocaleString()}</strong></div>
+            {value?.geoIpConfigured === false && <p>Configure GeoIP to locate source IPs.</p>}
           </div>}
         </div>
       </div>}
+      {selected && (
+        <div className="connection-country-drilldown" role="region" aria-label={`Top source IPs in ${countryName(selected)}`}>
+          <div className="connection-drilldown-head">
+            <div className="connection-drilldown-title">
+              <Country code={selected} />
+              <span className="muted">
+                · Top source IPs ({active.label})
+                {typeof drilldown.value?.totalMatchedIps === "number" ? ` · ${drilldown.value.totalMatchedIps.toLocaleString()} matched` : ""}
+              </span>
+            </div>
+            <Button type="button" size="icon-xs" variant="ghost" aria-label="Close country IP drill-down" onClick={() => setSelected(null)}>
+              <X size={13} />
+            </Button>
+          </div>
+          {drilldown.error ? (
+            <p className="muted">{drilldown.error}</p>
+          ) : !drilldownItems ? (
+            <p className="muted" role="status">Loading top source IPs for {countryName(selected)}…</p>
+          ) : drilldownItems.length === 0 ? (
+            <p className="muted">No source IPs matched {countryName(selected)} in this window.</p>
+          ) : (
+            <ul className="connection-ip-list">
+              {drilldownItems.map(item => (
+                <li key={item.ip} className="connection-ip-row">
+                  <div className="connection-ip-main">
+                    <code className="connection-ip-addr">{item.ip}</code>
+                    <span className="connection-ip-count"><strong>{item.count.toLocaleString()}</strong> events</span>
+                    {item.blocked > 0 && <span className="connection-ip-tag" data-tone="warn">{item.blocked.toLocaleString()} blocked</span>}
+                    {item.errors > 0 && <span className="connection-ip-tag" data-tone="err">{item.errors.toLocaleString()} {active.id === "haproxy" ? "5xx" : "high/err"}</span>}
+                  </div>
+                  <div className="connection-ip-actions">
+                    <Button type="button" size="xs" variant="ghost" aria-label={`Copy ${item.ip}`} onClick={() => copyIp(item.ip)}>
+                      {copiedIp === item.ip ? <Check size={12} /> : <Copy size={12} />}
+                      {copiedIp === item.ip ? "Copied" : "Copy"}
+                    </Button>
+                    {operate && openFirewallIp && (active.id === "opnsense" || active.id === "haproxy" || active.id === "suricata") && (
+                      <Button type="button" size="xs" variant="outline" onClick={() => openFirewallIp(item.ip)}>
+                        <ShieldAlert size={12} />
+                        Firewall
+                      </Button>
+                    )}
+                    {operate && investigate && (
+                      <Button type="button" size="xs" variant="secondary" onClick={() => investigate(item.ip)}>
+                        <Search size={12} />
+                        Investigate
+                      </Button>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
     </div>
   </Panel>;
 }
@@ -140,8 +266,8 @@ export function countryName(code: string) {
   return countryNames.of(code) || code;
 }
 
-export function WorldMap({ mapped, selected, onSelect, label = "World map of connection origins by country" }: {
-  mapped: Map<string, CountryRow>; selected: string | null; onSelect: (country: string | null) => void; label?: string;
+export function WorldMap({ mapped, selected, onSelect, label = "World map of connection origins by country", surgeSignal = 0 }: {
+  mapped: Map<string, CountryRow>; selected: string | null; onSelect: (country: string | null) => void; label?: string; surgeSignal?: number;
 }) {
   const element = useRef<HTMLCanvasElement>(null);
   const projectionRef = useRef<GeoProjection | null>(null);
@@ -149,7 +275,17 @@ export function WorldMap({ mapped, selected, onSelect, label = "World map of con
   const viewportRef = useRef<MapViewport>(viewport);
   const [hovered, setHovered] = useState<HoveredCountry | null>(null);
   const [dragging, setDragging] = useState(false);
+  const [arcsPaused, setArcsPaused] = useState(false);
+  const surgeUntilRef = useRef(0);
+  const prevSurgeRef = useRef(surgeSignal);
   const drag = useRef<{ pointerId: number; startX: number; startY: number; origin: MapViewport; moved: boolean } | null>(null);
+
+  useEffect(() => {
+    if (surgeSignal > prevSurgeRef.current) {
+      surgeUntilRef.current = performance.now() + 2400;
+    }
+    prevSurgeRef.current = surgeSignal;
+  }, [surgeSignal]);
 
   useEffect(() => {
     viewportRef.current = viewport;
@@ -208,21 +344,198 @@ export function WorldMap({ mapped, selected, onSelect, label = "World map of con
     const context = canvas?.getContext("2d");
     if (!canvas || !context) return;
 
+    type RenderedArc = {
+      code: string;
+      x0: number;
+      y0: number;
+      cx: number;
+      cy: number;
+      x1: number;
+      y1: number;
+      ratio: number;
+      highlighted: boolean;
+      dimmed: boolean;
+      phase: number;
+      speed: number;
+    };
+
+    const baseCanvas = document.createElement("canvas");
+    const baseCtx = baseCanvas.getContext("2d");
+    let rafId = 0;
+    let arcs: RenderedArc[] = [];
+    let thPoint: [number, number] | null = null;
+    let currentScale = 1;
+    let currentTx = 0;
+    let currentTy = 0;
+    let currentRatio = 1;
+    let currentW = 0;
+    let currentH = 0;
+
+    const prefersReducedMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+
+    function paintFrame(nowMs: number) {
+      if (!canvas || !context || !baseCtx || currentW < 16 || currentH < 16) return;
+      context.setTransform(1, 0, 0, 1, 0, 0);
+      context.clearRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(baseCanvas, 0, 0);
+
+      if (!thPoint) return;
+      const strokeScale = 1 / Math.pow(currentScale, 0.72);
+      const [tx, ty] = thPoint;
+
+      context.save();
+      context.setTransform(currentRatio, 0, 0, currentRatio, 0, 0);
+      context.translate(currentTx, currentTy);
+      context.scale(currentScale, currentScale);
+
+      // Draw curved arcs from each origin country into Thailand
+      for (const arc of arcs) {
+        const col = arcToneColor(arc.ratio, arc.highlighted);
+        const alpha = arc.dimmed ? 0.16 : arc.highlighted ? 0.96 : 0.72;
+
+        // Soft outer glow
+        context.save();
+        context.beginPath();
+        context.moveTo(arc.x0, arc.y0);
+        context.quadraticCurveTo(arc.cx, arc.cy, arc.x1, arc.y1);
+        context.strokeStyle = col;
+        context.globalAlpha = alpha * 0.28;
+        context.lineWidth = (arc.highlighted ? 4.4 : 3.0) * strokeScale;
+        context.stroke();
+
+        // Crisp curved gradient arc
+        const grad = context.createLinearGradient(arc.x0, arc.y0, arc.x1, arc.y1);
+        grad.addColorStop(0, col);
+        grad.addColorStop(0.75, "#38bdf8");
+        grad.addColorStop(1, "#e0f2fe");
+        context.beginPath();
+        context.moveTo(arc.x0, arc.y0);
+        context.quadraticCurveTo(arc.cx, arc.cy, arc.x1, arc.y1);
+        context.strokeStyle = grad;
+        context.globalAlpha = alpha;
+        context.lineWidth = (arc.highlighted ? 1.9 : 1.15 + arc.ratio * 0.6) * strokeScale;
+        context.stroke();
+
+        // Origin beacon dot
+        context.beginPath();
+        context.arc(arc.x0, arc.y0, (arc.highlighted ? 3.2 : 2.2) * strokeScale, 0, Math.PI * 2);
+        context.fillStyle = col;
+        context.globalAlpha = alpha;
+        context.fill();
+
+        // Animated comet gliding from origin country -> Thailand
+        if (!arc.dimmed) {
+          const t = prefersReducedMotion || arcsPaused
+            ? 0.58
+            : (nowMs * arc.speed + arc.phase) % 1;
+          const tailSteps = 6;
+          for (let s = tailSteps; s >= 1; s--) {
+            const tt = t - s * 0.016;
+            if (tt < 0) continue;
+            const [px, py] = pointOnQuadratic(arc.x0, arc.y0, arc.cx, arc.cy, arc.x1, arc.y1, tt);
+            context.beginPath();
+            context.arc(px, py, (2.6 - s * 0.3) * strokeScale, 0, Math.PI * 2);
+            context.fillStyle = col;
+            context.globalAlpha = ((tailSteps - s + 1) / (tailSteps + 1)) * 0.65;
+            context.fill();
+          }
+          const [hx, hy] = pointOnQuadratic(arc.x0, arc.y0, arc.cx, arc.cy, arc.x1, arc.y1, t);
+          context.beginPath();
+          context.arc(hx, hy, (arc.highlighted ? 3.5 : 2.6) * strokeScale, 0, Math.PI * 2);
+          context.fillStyle = "#ffffff";
+          context.globalAlpha = 0.95;
+          context.fill();
+        }
+        context.restore();
+      }
+
+      // Pulsing destination hub beacon on Thailand (Bangkok) + SignalR live arrival shockwave
+      const pulse = prefersReducedMotion || arcsPaused ? 0.35 : ((nowMs * 0.00055) % 1);
+      const surge = prefersReducedMotion || arcsPaused ? 0 : computeSurgeIntensity(nowMs, surgeUntilRef.current, 2400);
+      context.save();
+      if (surge > 0.01) {
+        const wave = 1 - surge;
+        context.beginPath();
+        context.arc(tx, ty, (8 + wave * 34) * strokeScale, 0, Math.PI * 2);
+        context.strokeStyle = "#38bdf8";
+        context.globalAlpha = surge * 0.85;
+        context.lineWidth = (2.2 * surge + 0.8) * strokeScale;
+        context.stroke();
+      }
+      context.beginPath();
+      context.arc(tx, ty, (5 + pulse * 13) * strokeScale, 0, Math.PI * 2);
+      context.strokeStyle = "#2dd4bf";
+      context.globalAlpha = (1 - pulse) * 0.72;
+      context.lineWidth = 1.4 * strokeScale;
+      context.stroke();
+
+      context.beginPath();
+      context.arc(tx, ty, 5.2 * strokeScale, 0, Math.PI * 2);
+      context.fillStyle = "rgba(45, 212, 191, 0.28)";
+      context.fill();
+
+      context.beginPath();
+      context.arc(tx, ty, 2.9 * strokeScale, 0, Math.PI * 2);
+      context.fillStyle = "#2dd4bf";
+      context.fill();
+
+      context.beginPath();
+      context.arc(tx, ty, 1.3 * strokeScale, 0, Math.PI * 2);
+      context.fillStyle = "#ffffff";
+      context.fill();
+      context.restore();
+
+      context.restore();
+    }
+
+    function stopLoop() {
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    }
+
+    function startLoop() {
+      stopLoop();
+      if (prefersReducedMotion || arcsPaused || !thPoint || arcs.length === 0) {
+        paintFrame(performance.now());
+        return;
+      }
+      const tick = (now: number) => {
+        paintFrame(now);
+        rafId = window.requestAnimationFrame(tick);
+      };
+      rafId = window.requestAnimationFrame(tick);
+    }
+
     function draw() {
-      if (!canvas || !context) return;
+      if (!canvas || !context || !baseCtx) return;
       const { width, height } = canvas.getBoundingClientRect();
       if (width < 16 || height < 16) return;
       const clamped = clampMapViewport(viewport, width, height);
       const ratio = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = Math.round(width * ratio);
-      canvas.height = Math.round(height * ratio);
+      const pxW = Math.round(width * ratio);
+      const pxH = Math.round(height * ratio);
+      canvas.width = pxW;
+      canvas.height = pxH;
+      baseCanvas.width = pxW;
+      baseCanvas.height = pxH;
 
-      context.setTransform(ratio, 0, 0, ratio, 0, 0);
-      context.clearRect(0, 0, width, height);
+      currentScale = clamped.scale;
+      currentTx = clamped.tx;
+      currentTy = clamped.ty;
+      currentRatio = ratio;
+      currentW = width;
+      currentH = height;
+
+      baseCtx.setTransform(ratio, 0, 0, ratio, 0, 0);
+      baseCtx.clearRect(0, 0, width, height);
 
       const projection = geoNaturalEarth1().fitExtent([[10, 10], [width - 10, height - 10]], sphere);
       projectionRef.current = projection;
-      const path = geoPath(projection, context);
+      const path = geoPath(projection, baseCtx);
 
       const computed = getComputedStyle(canvas);
       const color = (name: string) => computed.getPropertyValue("--map-" + name).trim();
@@ -233,32 +546,34 @@ export function WorldMap({ mapped, selected, onSelect, label = "World map of con
       const largest = Math.max(1, ...Array.from(mapped.values(), row => row.count));
       const strokeScale = 1 / Math.pow(clamped.scale, 0.72);
 
-      context.save();
-      context.translate(clamped.tx, clamped.ty);
-      context.scale(clamped.scale, clamped.scale);
+      baseCtx.save();
+      baseCtx.translate(clamped.tx, clamped.ty);
+      baseCtx.scale(clamped.scale, clamped.scale);
 
       // Ocean gradient inside Natural Earth sphere
-      context.save();
-      context.beginPath(); path(sphere);
-      const oceanGrad = context.createRadialGradient(width * 0.5, height * 0.44, width * 0.06, width * 0.5, height * 0.5, width * 0.62);
+      baseCtx.save();
+      baseCtx.beginPath(); path(sphere);
+      const oceanGrad = baseCtx.createRadialGradient(width * 0.5, height * 0.44, width * 0.06, width * 0.5, height * 0.5, width * 0.62);
       oceanGrad.addColorStop(0, palette.ocean);
       oceanGrad.addColorStop(1, palette.border);
-      context.fillStyle = oceanGrad;
-      context.fill();
-      context.clip();
+      baseCtx.fillStyle = oceanGrad;
+      baseCtx.fill();
+      baseCtx.clip();
 
-      context.beginPath(); path(graticule);
-      context.strokeStyle = palette.grid;
-      context.globalAlpha = 0.55;
-      context.lineWidth = 0.45 * strokeScale;
-      context.stroke();
-      context.globalAlpha = 1;
+      baseCtx.beginPath(); path(graticule);
+      baseCtx.strokeStyle = palette.grid;
+      baseCtx.globalAlpha = 0.55;
+      baseCtx.lineWidth = 0.45 * strokeScale;
+      baseCtx.stroke();
+      baseCtx.globalAlpha = 1;
 
       let hoveredFeature: (typeof world.features)[number] | null = null;
       let selectedFeature: (typeof world.features)[number] | null = null;
+      const featureById = new Map<string, (typeof world.features)[number]>();
 
       for (const country of world.features) {
         const id = String(country.id);
+        featureById.set(id, country);
         const row = mapped.get(id);
         const count = row?.count || 0;
         const isSelected = Boolean(selected && row?.country === selected);
@@ -266,49 +581,91 @@ export function WorldMap({ mapped, selected, onSelect, label = "World map of con
         if (isHovered) hoveredFeature = country;
         if (isSelected) selectedFeature = country;
 
-        context.beginPath(); path(country);
-        context.fillStyle = palette.land;
-        context.fill();
+        baseCtx.beginPath(); path(country);
+        baseCtx.fillStyle = palette.land;
+        baseCtx.fill();
 
         if (count) {
           const strength = 0.36 + Math.sqrt(count / largest) * 0.64;
-          context.fillStyle = isSelected ? palette.selected : palette.active;
-          context.globalAlpha = isSelected ? 1 : strength;
-          context.fill();
-          context.globalAlpha = 1;
+          baseCtx.fillStyle = isSelected ? palette.selected : palette.active;
+          baseCtx.globalAlpha = isSelected ? 1 : strength;
+          baseCtx.fill();
+          baseCtx.globalAlpha = 1;
         } else if (isHovered) {
-          context.fillStyle = palette.outline;
-          context.globalAlpha = 0.35;
-          context.fill();
-          context.globalAlpha = 1;
+          baseCtx.fillStyle = palette.outline;
+          baseCtx.globalAlpha = 0.35;
+          baseCtx.fill();
+          baseCtx.globalAlpha = 1;
         }
 
-        context.lineWidth = 0.55 * strokeScale;
-        context.strokeStyle = palette.border;
-        context.stroke();
+        baseCtx.lineWidth = 0.55 * strokeScale;
+        baseCtx.strokeStyle = palette.border;
+        baseCtx.stroke();
       }
 
       if (hoveredFeature) {
-        context.beginPath(); path(hoveredFeature);
-        context.strokeStyle = palette.selected;
-        context.lineWidth = 1.25 * strokeScale;
-        context.stroke();
+        baseCtx.beginPath(); path(hoveredFeature);
+        baseCtx.strokeStyle = palette.selected;
+        baseCtx.lineWidth = 1.25 * strokeScale;
+        baseCtx.stroke();
       }
 
       if (selectedFeature) {
-        context.beginPath(); path(selectedFeature);
-        context.strokeStyle = palette.selected;
-        context.lineWidth = 1.75 * strokeScale;
-        context.stroke();
+        baseCtx.beginPath(); path(selectedFeature);
+        baseCtx.strokeStyle = palette.selected;
+        baseCtx.lineWidth = 1.75 * strokeScale;
+        baseCtx.stroke();
       }
 
-      context.restore();
+      baseCtx.restore();
 
-      context.beginPath(); path(sphere);
-      context.strokeStyle = palette.outline;
-      context.lineWidth = 0.9 * strokeScale;
-      context.stroke();
-      context.restore();
+      baseCtx.beginPath(); path(sphere);
+      baseCtx.strokeStyle = palette.outline;
+      baseCtx.lineWidth = 0.9 * strokeScale;
+      baseCtx.stroke();
+      baseCtx.restore();
+
+      // Build origin-country -> Thailand arc geometry
+      thPoint = projection(THAILAND_COORDS) ?? null;
+      const focusCode = selected ?? (hovered && hovered.count > 0 ? hovered.code ?? null : null);
+      const nextArcs: RenderedArc[] = [];
+      if (thPoint) {
+        const [tx, ty] = thPoint;
+        const entries = [...mapped.entries()]
+          .filter(([, row]) => row.count > 0 && row.country !== "TH")
+          .sort((a, b) => b[1].count - a[1].count)
+          .slice(0, 24);
+
+        entries.forEach(([id, row], idx) => {
+          const code = row.country;
+          const override = COUNTRY_ANCHOR_OVERRIDES[code];
+          const feat = featureById.get(id);
+          const lonLat = override ?? (feat ? geoCentroid(feat) : null);
+          if (!lonLat || !Number.isFinite(lonLat[0]) || !Number.isFinite(lonLat[1])) return;
+          const originPt = projection(lonLat);
+          if (!originPt || !Number.isFinite(originPt[0]) || !Number.isFinite(originPt[1])) return;
+          const [x0, y0] = originPt;
+          const [cx, cy] = quadraticControlPoint(x0, y0, tx, ty, height);
+          const ratioVal = row.count / largest;
+          const isFocus = focusCode !== null && focusCode === code;
+          nextArcs.push({
+            code,
+            x0,
+            y0,
+            cx,
+            cy,
+            x1: tx,
+            y1: ty,
+            ratio: ratioVal,
+            highlighted: isFocus,
+            dimmed: focusCode !== null && focusCode !== "TH" && !isFocus,
+            phase: (idx * 0.173) % 1,
+            speed: 0.00024 + ratioVal * 0.00018,
+          });
+        });
+      }
+      arcs = nextArcs;
+      startLoop();
     }
 
     const resize = new ResizeObserver(draw);
@@ -316,8 +673,8 @@ export function WorldMap({ mapped, selected, onSelect, label = "World map of con
     const theme = new MutationObserver(draw);
     theme.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
     draw();
-    return () => { resize.disconnect(); theme.disconnect(); projectionRef.current = null; };
-  }, [mapped, selected, viewport, hovered]);
+    return () => { stopLoop(); resize.disconnect(); theme.disconnect(); projectionRef.current = null; };
+  }, [mapped, selected, viewport, hovered, arcsPaused]);
 
   function onPointerDown(event: PointerEvent<HTMLCanvasElement>) {
     if (event.button !== 0) return;
@@ -445,6 +802,16 @@ export function WorldMap({ mapped, selected, onSelect, label = "World map of con
           onClick={resetView}
         >
           <RotateCcw />
+        </Button>
+        <Button
+          type="button"
+          size="icon-xs"
+          variant="ghost"
+          aria-label={arcsPaused ? "Play arc animation" : "Pause arc animation"}
+          title={arcsPaused ? "Play flight arcs" : "Pause flight arcs"}
+          onClick={() => setArcsPaused(p => !p)}
+        >
+          {arcsPaused ? <Play /> : <Pause />}
         </Button>
       </div>
       {hovered && !dragging && (

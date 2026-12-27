@@ -8,6 +8,7 @@ import { IncidentServices, IncidentWorkflow, type AffectedService } from "./oper
 import { IncidentEvidence } from "./investigation";
 import { AssetMetricsPanel } from "./asset-metrics";
 import { IncidentSummaryPanel } from "./incident-summary-panel";
+import { NocWarRoomPanel } from "./noc-war-room";
 import { NocMarkdown } from "./noc-markdown";
 import type { NocRecordItem } from "./noc-records-panel";
 
@@ -202,7 +203,7 @@ export function AssetDetail({ query, navigate, revision, user }: ViewProps) {
     </div></div></>;
 }
 
-export function Incidents({ query, navigate, revision, title, destination = "incidents", fixedStatus }: ViewProps & {
+export function Incidents({ query, navigate, revision, user, title, destination = "incidents", fixedStatus }: ViewProps & {
   destination?: string; fixedStatus?: string;
 }) {
   const { value, error, refresh } = useRead<Page<Incident>>(
@@ -211,6 +212,7 @@ export function Incidents({ query, navigate, revision, title, destination = "inc
   const review = title === "Post-Incident Review";
   const analysis = title === "Root Cause Analysis" || query.mode === "rca";
   const timeline = title === "Incident Timeline" || query.mode === "timeline";
+  const showWarRoom = analysis || query.minPriority === "3" || query.mode === "war-room";
   const summaryMode = report ? "report" : review ? "review" : analysis ? "analysis" : null;
   const description = analysis ? "Open an incident to inspect linked evidence, affected services and AI analysis." :
     review ? "Review closed incidents and their recorded resolutions." :
@@ -226,8 +228,12 @@ export function Incidents({ query, navigate, revision, title, destination = "inc
     .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
     .slice(0, 40) : [];
   return <><Heading title={title || "Incidents"} description={description}>
+      <Button variant={showWarRoom ? "secondary" : "outline"} onClick={() => navigate(destination, { ...query, mode: showWarRoom ? "" : "war-room" })}>
+        {showWarRoom ? "Hide War Room" : "Open War Room"}
+      </Button>
       <Button variant="outline" onClick={() => navigate("operations", { tab: "Triage" })}>Open triage</Button>
     </Heading>
+    {showWarRoom && <NocWarRoomPanel revision={revision} user={user} navigate={navigate} />}
     <Filters query={query} onApply={q => navigate(destination, q)}><Field label="Search" name="q" value={query.q} />
       {!fixedStatus && <Choice label="Status" name="status" options={incidentStates} value={query.status} optional="All statuses" />}</Filters>
     {summaryMode && value && <IncidentSummaryPanel items={value.items} total={value.total} mode={summaryMode} />}

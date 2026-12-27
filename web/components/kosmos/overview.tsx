@@ -7,6 +7,7 @@ import { type DashboardLayout, type WidgetId, widgetAccess, widgetTitles } from 
 import { SourceWidget, sourceWidgets } from "./source-widgets";
 import { chartIds } from "./chart-catalog";
 import { Panel, Pill, State } from "./shared";
+import { IngressFlowWidget } from "./ingress-flow-widget";
 
 const ConnectionsMap = dynamic(() => import("./connections-map").then(mod => mod.ConnectionsMap), {
   ssr: false,
@@ -41,17 +42,17 @@ export function Overview({ hours, revision, navigate, admin, operate, mode }: {
 }) {
   const wallboard = useRef<HTMLDivElement>(null);
   const [fullscreenError, setFullscreenError] = useState(false);
-  const [wallboardSlide, setWallboardSlide] = useState<"all" | "kpis" | "trends" | "ops">("all");
+  const [wallboardSlide, setWallboardSlide] = useState<"all" | "flow" | "maps" | "kpis" | "trends" | "ops">("all");
   const [autoRotate, setAutoRotate] = useState(false);
   const { value: data, error, refresh } = useRead<OverviewData>("/overview?hours=" + encodeURIComponent(hours), revision);
   const preferences = useRead<DashboardLayout | null>("/overview/layout");
 
   useEffect(() => {
     if (mode !== "TV / Wallboard Mode" || !autoRotate) return;
-    const order: ("kpis" | "trends" | "ops")[] = ["kpis", "trends", "ops"];
+    const order: ("flow" | "maps" | "kpis" | "trends" | "ops")[] = ["flow", "maps", "kpis", "trends", "ops"];
     const timer = window.setInterval(() => {
       setWallboardSlide(prev => {
-        const idx = order.indexOf(prev as "kpis" | "trends" | "ops");
+        const idx = order.indexOf(prev as "flow" | "maps" | "kpis" | "trends" | "ops");
         return order[(idx + 1) % order.length];
       });
     }, 15_000);
@@ -69,6 +70,8 @@ export function Overview({ hours, revision, navigate, admin, operate, mode }: {
     <ChartWidget id={id} hours={data.hours} /> :
     <Panel title={widgetTitles[id]}><State>Access restricted.</State></Panel>])) as Record<typeof chartIds[number], ReactNode>;
   const investigate = (ip: string, firewall = "") => navigate("investigation", { ip, firewall, hours: String(data.hours) });
+  const openFirewallIp = (ip: string) => navigate("firewall", { sourceIp: ip, hours: String(data.hours) });
+  const mapNavProps = operate ? { investigate: (ip: string) => investigate(ip), openFirewallIp } : {};
   const widgets: Record<WidgetId, ReactNode> = {
     ...systemWidgets,
     ...chartWidgets,
@@ -83,7 +86,28 @@ export function Overview({ hours, revision, navigate, admin, operate, mode }: {
     availability: <Metric id="availability" value={data.availability != null ? data.availability.toFixed(1) + "%" : "Unknown"}
       icon={Crosshair} onClick={() => navigate("noc")} />,
     "security-alerts": <Metric id="security-alerts" value={data.security} icon={Shield} onClick={() => navigate("soc", { hours })} />,
-    map: <ConnectionsMap hours={String(data.hours)} revision={revision} admin={admin} operate={operate} />,
+    map: <ConnectionsMap hours={String(data.hours)} revision={revision} admin={admin} operate={operate} {...mapNavProps} />,
+    "map-wazuh": <ConnectionsMap hours={String(data.hours)} revision={revision} admin={admin} operate={operate}
+      lockedSource="wazuh" title={widgetTitles["map-wazuh"]} {...mapNavProps} />,
+    "map-opnsense": operate
+      ? <ConnectionsMap hours={String(data.hours)} revision={revision} admin={admin} operate={operate}
+          lockedSource="opnsense" title={widgetTitles["map-opnsense"]} {...mapNavProps} />
+      : <Panel title={widgetTitles["map-opnsense"]}><State>Available to operators and administrators.</State></Panel>,
+    "map-haproxy": operate
+      ? <ConnectionsMap hours={String(data.hours)} revision={revision} admin={admin} operate={operate}
+          lockedSource="haproxy" title={widgetTitles["map-haproxy"]} {...mapNavProps} />
+      : <Panel title={widgetTitles["map-haproxy"]}><State>Available to operators and administrators.</State></Panel>,
+    "map-suricata": operate
+      ? <ConnectionsMap hours={String(data.hours)} revision={revision} admin={admin} operate={operate}
+          lockedSource="suricata" title={widgetTitles["map-suricata"]} {...mapNavProps} />
+      : <Panel title={widgetTitles["map-suricata"]}><State>Available to operators and administrators.</State></Panel>,
+    "map-sign-ins": admin
+      ? <ConnectionsMap hours={String(data.hours)} revision={revision} admin={admin} operate={operate}
+          lockedSource="sign-ins" title={widgetTitles["map-sign-ins"]} {...mapNavProps} />
+      : <Panel title={widgetTitles["map-sign-ins"]}><State>Available to administrators.</State></Panel>,
+    "map-other": <ConnectionsMap hours={String(data.hours)} revision={revision} admin={admin} operate={operate}
+      lockedSource="other" title={widgetTitles["map-other"]} {...mapNavProps} />,
+    "ingress-flow": <IngressFlowWidget hours={data.hours} revision={revision} navigate={navigate} operate={operate} />,
     trend: <Trend data={data} />,
     severity: <Panel title={widgetTitles.severity}>
       <div className="severity-list">{[4, 3, 2, 1, 0].map(level => {
@@ -121,12 +145,14 @@ export function Overview({ hours, revision, navigate, admin, operate, mode }: {
     <div className="page-heading"><div><h1>NOC Wallboard</h1><p>Last event received {date(data.latestReceived)}</p></div>
       <div className="actions">
         <Button type="button" size="sm" variant={wallboardSlide === "all" ? "secondary" : "outline"} onClick={() => { setAutoRotate(false); setWallboardSlide("all"); }}>All</Button>
+        <Button type="button" size="sm" variant={wallboardSlide === "flow" ? "secondary" : "outline"} onClick={() => setWallboardSlide("flow")}>Flow</Button>
+        <Button type="button" size="sm" variant={wallboardSlide === "maps" ? "secondary" : "outline"} onClick={() => setWallboardSlide("maps")}>Maps</Button>
         <Button type="button" size="sm" variant={wallboardSlide === "kpis" ? "secondary" : "outline"} onClick={() => setWallboardSlide("kpis")}>KPIs</Button>
         <Button type="button" size="sm" variant={wallboardSlide === "trends" ? "secondary" : "outline"} onClick={() => setWallboardSlide("trends")}>Trends</Button>
         <Button type="button" size="sm" variant={wallboardSlide === "ops" ? "secondary" : "outline"} onClick={() => setWallboardSlide("ops")}>Operations</Button>
         <Button type="button" size="sm" variant={autoRotate ? "secondary" : "outline"} onClick={() => {
           setAutoRotate(on => {
-            if (!on && wallboardSlide === "all") setWallboardSlide("kpis");
+            if (!on && wallboardSlide === "all") setWallboardSlide("flow");
             return !on;
           });
         }}>{autoRotate ? "Stop rotate" : "Auto-rotate"}</Button>
@@ -140,6 +166,15 @@ export function Overview({ hours, revision, navigate, admin, operate, mode }: {
     {fullscreenError && <p role="status">Fullscreen is unavailable in this browser.</p>}
     {(wallboardSlide === "all" || wallboardSlide === "kpis") && (
       <div className="kpis">{widgets.assets}{widgets.availability}{widgets["active-alerts"]}{widgets.incidents}</div>
+    )}
+    {(wallboardSlide === "all" || wallboardSlide === "flow") && widgets["ingress-flow"]}
+    {wallboardSlide === "maps" && (
+      <div className="noc-maps-grid">
+        {widgets["map-wazuh"]}
+        {operate && widgets["map-opnsense"]}
+        {operate && widgets["map-haproxy"]}
+        {widgets["map-other"]}
+      </div>
     )}
     {wallboardSlide === "all" && (
       <div className="detail-grid">{widgets.health}{widgets.trend}{widgets["affected-assets"]}{widgets["recent-incidents"]}</div>
@@ -158,6 +193,13 @@ export function Overview({ hours, revision, navigate, admin, operate, mode }: {
   if (mode === "NOC Dashboard") return <div className="stack">
     <div className="page-heading"><div><h1>NOC Dashboard</h1><p>Infrastructure health and active operations</p></div></div>
     <div className="kpis">{widgets.assets}{widgets.availability}{widgets["active-alerts"]}{widgets.incidents}</div>
+    {widgets["ingress-flow"]}
+    <div className="noc-maps-grid" aria-label="Connection origin maps by source">
+      {widgets["map-wazuh"]}
+      {operate && widgets["map-opnsense"]}
+      {operate && widgets["map-haproxy"]}
+      {widgets["map-other"]}
+    </div>
     <div className="detail-grid">{widgets.health}{widgets.trend}{widgets.integrations}{widgets["affected-assets"]}</div>
   </div>;
 
