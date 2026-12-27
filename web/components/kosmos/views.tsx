@@ -10,6 +10,7 @@ import { AssetMetricsPanel } from "./asset-metrics";
 import { IncidentSummaryPanel } from "./incident-summary-panel";
 import { eventFilters } from "./soc-event-filters";
 import { queueContext, returnToQueue } from "./soc-queue";
+import { IncidentAlertPicker } from "./incident-alert-picker";
 import { NocWarRoomPanel } from "./noc-war-room";
 import { NocMarkdown } from "./noc-markdown";
 import type { NocRecordItem } from "./noc-records-panel";
@@ -306,9 +307,7 @@ export function IncidentDetail({ query, navigate, revision, user }: ViewProps) {
         <Fields entries={[["Priority", <Pill key="priority">{levels[incident.priority]}</Pill>], ["Owner", incident.owner],
           ["Resolved / closed", date(incident.closedAt)], ["Resolution", incident.resolution]]} /></Panel>
       <Panel title="Linked alerts"><AlertLinks items={alerts} navigate={navigate} />
-        {canEdit && <ActionForm submit="Link alerts" onSaved={refresh} onSubmit={f => request("/incidents/" + id, "POST", {
-          alertIds: field(f, "alerts").split(/[\s,]+/).filter(Boolean),
-        })}><Field label="Alert IDs (comma-separated)" name="alerts" required /></ActionForm>}</Panel>
+        {canEdit && <IncidentAlertPicker key={id} id={id} demo={!!incident.demo} linked={alerts} revision={revision} onSaved={refresh} />}</Panel>
       {canEdit && <IncidentEvidence key={id} id={id} revision={revision} demo={!!incident.demo} onSaved={refresh} />}
       <Panel title="Affected assets">{assets.length ? <div className="mini-list">{assets.map(x => <button key={x.id} onClick={() => navigate("asset", { id: x.id })}>{x.name}</button>)}</div> : <State>No affected assets.</State>}</Panel>
       <IncidentServices services={services ?? []} navigate={navigate} />
@@ -316,7 +315,9 @@ export function IncidentDetail({ query, navigate, revision, user }: ViewProps) {
         {analysis?.error && <State error={analysis.error} />}
         {analysis?.result && <AnalysisResult result={analysis.result} navigate={navigate} alerts={alerts} />}
         {analysis?.state === "Completed" && <>
-          {incident.reviewedAnalysisId === analysis.id && <p>{incident.analysisDecision} by {incident.analysisReviewedBy}</p>}
+          <p>{incident.reviewedAnalysisId === analysis.id && incident.analysisDecision
+            ? `Human review: ${incident.analysisDecision}${incident.analysisReviewedBy ? ` by ${incident.analysisReviewedBy}` : ""}`
+            : "Human review: pending"}</p>
           {canEdit && <div className="actions">{["Approved", "Rejected"].map(decision =>
             <ActionForm key={decision} submit={decision === "Approved" ? "Confirm analysis" : "Reject analysis"} onSaved={refresh}
               onSubmit={() => request("/incidents/" + id + "/analysis-review", "POST", { analysisId: analysis.id, decision })} />)}
@@ -413,8 +414,11 @@ function AnalysisResult({ result, navigate, alerts }: { result: string; navigate
     {parsed.summary && <p>{parsed.summary}</p>}{parsed.impact && <p>{parsed.impact}</p>}
     <Fields entries={[["Observed facts", parsed.observedFacts.join("\n") || "—"], ["Hypotheses", parsed.hypotheses.join("\n") || "—"],
       ["Recommended checks", parsed.recommendedChecks.join("\n") || "—"]]} />
-    {parsed.alertIds.length > 0 && <div className="mini-list" aria-label="Evidence alerts">{parsed.alertIds.map(id =>
-      alerts.some(alert => alert.id === id) ? <button key={id} className="link-button" onClick={() => navigate("alert", { id })}>Alert · {id}</button> : <span key={id}>Network evidence · {id}</span>)}</div>}
+    {parsed.alertIds.length > 0 && <div className="mini-list" aria-label="Referenced evidence">{[...new Set(parsed.alertIds)].map(id => {
+      const alert = alerts.find(item => item.id === id);
+      return alert ? <button key={id} className="link-button" onClick={() => navigate("alert", { id })}>{alert.source} · {alert.title}</button>
+        : <span key={id}>Evidence reference · {id}</span>;
+    })}</div>}
   </div>;
 }
 
