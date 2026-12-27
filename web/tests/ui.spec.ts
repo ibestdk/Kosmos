@@ -370,6 +370,8 @@ test.describe.serial("Operations dashboard and workflows", () => {
   test("navigates SOC, Threat Intelligence, and Operations desk workflows", async ({ page }) => {
     await openSignedInDashboard(page);
     await page.getByRole("button", { name: "SOC", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "SOC Dashboard" })).toBeVisible();
+    await page.getByRole("button", { name: "Wazuh alerts", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Security operations" })).toBeVisible();
     await page.getByRole("button", { name: /Repeated SSH authentication failures/ }).first().click();
     await expect(page.getByRole("heading", { name: "Alert details" })).toBeVisible();

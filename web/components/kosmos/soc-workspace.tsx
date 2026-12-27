@@ -1,0 +1,64 @@
+import { Button } from "@/components/ui/button";
+import { type Query, useRead } from "./api";
+import { Panel, State } from "./shared";
+import type { ViewProps } from "./views";
+
+type Rule = { label: string; value: number; key: string };
+type Entry = { label: string; view: string; query?: Query; access?: "operate" | "admin" };
+
+const groups: { title: string; entries: Entry[] }[] = [
+  { title: "Monitor and investigate", entries: [
+    { label: "Wazuh alerts", view: "soc" },
+    { label: "Alert correlation and triage", view: "operations", query: { tab: "Triage" } },
+    { label: "Threat Intelligence and IOC watchlist", view: "threat-intelligence", access: "operate" },
+    { label: "IP Investigation", view: "investigation", access: "operate" },
+    { label: "OPNsense firewall events", view: "firewall", query: { kind: "Firewall" }, access: "operate" },
+    { label: "Suricata evidence", view: "firewall", query: { kind: "Suricata" }, access: "operate" },
+  ] },
+  { title: "Respond and review", entries: [
+    { label: "Incident queue", view: "incidents" },
+    { label: "Incident evidence and AI analysis", view: "soc-incident-analysis" },
+    { label: "Post-Incident Review", view: "soc-incident-review" },
+    { label: "Incident Reports", view: "soc-incident-reports" },
+  ] },
+  { title: "Audit and integrations", entries: [
+    { label: "Login audit", view: "settings", query: { tab: "auth" }, access: "admin" },
+    { label: "Activity audit", view: "settings", query: { tab: "audit" }, access: "admin" },
+    { label: "Security integration settings", view: "integrations", access: "admin" },
+  ] },
+];
+const timeScopedViews = new Set(["soc", "threat-intelligence", "investigation", "firewall"]);
+
+export function SocWorkspace({ query, navigate, revision, user }: ViewProps) {
+  const hours = query.hours || "24";
+  const { value, error, refresh } = useRead<Rule[]>("/overview/source-widgets/wazuh-rules?" + new URLSearchParams({ hours }), revision);
+  function open(entry: Entry) {
+    navigate(entry.view, { ...entry.query, ...(timeScopedViews.has(entry.view) ? { hours } : {}) });
+  }
+  return <div className="stack">
+    <div className="page-heading"><div>
+      <h1>SOC Dashboard</h1>
+      <p>Review security signals and open the evidence, response and audit workflows available to your role.</p>
+    </div></div>
+    <nav className="detail-grid" aria-label="SOC workflows">
+      {groups.map(group => {
+        const entries = group.entries.filter(entry => !entry.access ||
+          user.role === "Admin" || (entry.access === "operate" && user.role === "Operator"));
+        return entries.length > 0 && <Panel key={group.title} title={group.title}>
+          <div className="mini-list">{entries.map(entry =>
+            <button type="button" key={entry.label} onClick={() => open(entry)}>{entry.label}</button>
+          )}</div>
+        </Panel>;
+      })}
+    </nav>
+    <Panel title="Most frequent Wazuh rules" action={<Button type="button" variant="outline" size="sm" onClick={refresh}>Refresh rules</Button>}>
+      <p className="muted">Up to ten rules by alert groups last seen in the past {hours} hours. This is observed alert activity, not detection coverage.</p>
+      {!value ? <State error={error} retry={refresh} /> : value.length === 0 ? <State>No Wazuh rule groups were reported in this window.</State> :
+        <div className="mini-list">{value.map(rule =>
+          <button type="button" key={rule.key} onClick={() => navigate("soc", { hours, rule: rule.key })}>
+            <span>{rule.label} <small>Rule {rule.key}</small></span><strong>{rule.value.toLocaleString()}</strong>
+          </button>
+        )}</div>}
+    </Panel>
+  </div>;
+}
