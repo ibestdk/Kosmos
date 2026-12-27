@@ -301,3 +301,17 @@ html:has(.console) { scroll-padding-top: 66px; }
   border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--accent) 40%, transparent);
 }
 .noc-code-block pre { margin: 0; padding: .6rem .75rem; overflow-x: auto; font-size: .8rem; }
+
+/* Wave 3: Meters & 42U Rack Visual Elevation */
+.noc-meter-wrap { display: flex; flex-direction: column; gap: .22rem; min-width: 110px; }
+.noc-meter { height: 7px; border-radius: 999px; background: color-mix(in srgb, var(--border) 80%, transparent); overflow: hidden; }
+.noc-meter > span { display: block; height: 100%; border-radius: 999px; background: var(--teal); }
+.noc-meter > span[data-tone="high"] { background: #dc2626; }
+.noc-meter > span[data-tone="medium"] { background: #d97706; }
+.noc-rack-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: .85rem; }
+.noc-rack-cabinet { border: 1px solid var(--border); border-radius: .55rem; padding: .7rem; background: color-mix(in srgb, var(--accent) 25%, transparent); display: flex; flex-direction: column; gap: .5rem; }
+.noc-rack-head { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 1px solid var(--border); padding-bottom: .35rem; }
+.noc-rack-slots { display: flex; flex-direction: column; gap: .35rem; }
+.noc-rack-slot { display: flex; align-items: center; gap: .45rem; padding: .38rem .5rem; border-radius: .4rem; border: 1px solid var(--border); background: var(--card); font-size: .8rem; }
+.noc-rack-slot strong { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.noc-rack-u { font-family: monospace; font-size: .74rem; color: var(--muted-foreground); min-width: 3.4rem; }

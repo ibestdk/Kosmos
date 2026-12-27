@@ -624,6 +624,37 @@ assert(dnsCheck.latencyMs >= 0);
 await client.request("/noc/records/dns-probe/" + dnsRec.id, { method: "DELETE", expected: 204 });
 const unifiedLogs = await operator.request("/noc/logs?source=all&hours=24&limit=20");
 assert(Array.isArray(unifiedLogs.buckets) && unifiedLogs.buckets.length === 12);
+await guest.request("/ingest/noc-snapshot", { method: "POST", expected: 401,
+  body: { schemaVersion: 1, collector: "interfaces", items: [{ externalKey: "eth0", title: "eth0" }] } });
+const k2SnapInt = k2Integrations["fixture-bangkok"];
+const snapBody = await guest.request("/ingest/noc-snapshot", {
+  method: "POST",
+  key: k2SnapInt.key,
+  expected: 200,
+  body: {
+    schemaVersion: 1,
+    collector: "interfaces",
+    items: [{ externalKey: "core-sw-01::eth0", title: "core-sw-01 eth0", status: "Online", summary: "Uplink 10G", metadata: { device: "core-sw-01", ifName: "eth0", speedMbps: 10000, inMbps: 420.5, outMbps: 310.2, errors: 0, vlan: "100" } }],
+  },
+});
+assert.equal(snapBody.upserted, 1);
+assert.equal(snapBody.site, k2SiteA);
+const snapRes2 = await guest.request("/ingest/noc-snapshot", {
+  method: "POST",
+  key: k2SnapInt.key,
+  expected: 200,
+  body: {
+    schemaVersion: 1,
+    collector: "interfaces",
+    items: [{ externalKey: "core-sw-01::eth0", title: "core-sw-01 eth0", status: "Degraded", summary: "CRC errors observed", metadata: { device: "core-sw-01", ifName: "eth0", speedMbps: 10000, inMbps: 450.0, outMbps: 320.0, errors: 12, vlan: "100" } }],
+  },
+});
+assert.equal(snapRes2.upserted, 1);
+const ifaces = await viewer.request("/noc/records/net-interface?site=" + encodeURIComponent(k2SiteA));
+assert.equal(ifaces.filter(x => x.reference === "core-sw-01::eth0").length, 1);
+assert.equal(ifaces.find(x => x.reference === "core-sw-01::eth0").status, "Degraded");
+const colSummary = await viewer.request("/noc/collectors/summary");
+assert(Array.isArray(colSummary.collectors) && colSummary.collectors.some(c => c.domain === "net-interface" && c.total >= 1));
 console.log("PASS NOC Platform APIs (records RBAC/CRUD, topology, unified logs, database health, capacity, AI insights)");
 
 await client.request("/integrations/" + integrations.zabbix.id + "/credential/revoke", { method: "POST", expected: 204 });

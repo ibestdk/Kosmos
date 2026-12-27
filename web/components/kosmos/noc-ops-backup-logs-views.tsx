@@ -376,10 +376,55 @@ export function NocLogsView({ query, navigate, revision, user, title }: ViewProp
 
 export function NocAssetLifecycleView({ query, revision, user, title }: ViewProps) {
   const section = query.section || "rack";
+  const rackRecords = useRead<NocRecordItem[]>(section === "rack" ? "/noc/records/rack" : null, revision);
+
   if (section === "rack") {
+    const groupedRacks = [...(rackRecords.value ?? []).reduce((map, item) => {
+      const code = typeof item.metadata?.rackCode === "string" && item.metadata.rackCode.trim()
+        ? item.metadata.rackCode.trim()
+        : (item.reference?.split("·")[0]?.trim() || item.site || "Default Rack");
+      const list = map.get(code) ?? [];
+      list.push(item);
+      map.set(code, list);
+      return map;
+    }, new Map<string, NocRecordItem[]>()).entries()].sort((a, b) => a[0].localeCompare(b[0]));
+
     return (
       <div className="stack">
-        <div className="page-heading"><div><h1>{title || "Rack Management"}</h1><p>Track datacenter racks, U-slot placements, power capacity, and asset locations by site.</p></div></div>
+        <div className="page-heading"><div><h1>{title || "Rack Management"}</h1><p>Visual 42U rack elevation diagram, power load totals, and U-slot placement registry by site.</p></div></div>
+        {groupedRacks.length > 0 && (
+          <Panel title={`Visual 42U rack elevation (${groupedRacks.length} cabinet${groupedRacks.length > 1 ? "s" : ""})`}>
+            <div className="noc-rack-grid">
+              {groupedRacks.map(([rackCode, items]) => {
+                const totalWatts = items.reduce((sum, x) => sum + (Number(x.metadata?.powerWatts) || 0), 0);
+                const usedU = items.reduce((sum, x) => sum + Math.max(1, Number(x.metadata?.uHeight) || 1), 0);
+                const sorted = [...items].sort((a, b) => (Number(b.metadata?.uStart) || 0) - (Number(a.metadata?.uStart) || 0));
+                return (
+                  <div key={rackCode} className="noc-rack-cabinet">
+                    <div className="noc-rack-head">
+                      <strong>{rackCode}</strong>
+                      <span className="muted">{usedU}/42U · {totalWatts > 0 ? `${totalWatts}W` : "Power N/A"}</span>
+                    </div>
+                    <div className="noc-rack-slots">
+                      {sorted.map(item => {
+                        const uStart = Number(item.metadata?.uStart) || 0;
+                        const uHeight = Math.max(1, Number(item.metadata?.uHeight) || 1);
+                        const uLabel = uStart > 0 ? `U${uStart}${uHeight > 1 ? `–U${uStart + uHeight - 1}` : ""}` : (item.reference || "Slot");
+                        return (
+                          <div key={item.id} className="noc-rack-slot" data-tone={statusTone(item.status) || "neutral"}>
+                            <span className="noc-rack-u">{uLabel}</span>
+                            <strong>{item.title}</strong>
+                            <Pill tone={statusTone(item.status)}>{item.status}</Pill>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </Panel>
+        )}
         <NocRecordsPanel domain="rack" title="Rack & U-slot inventory" description="Authoritative rack layout registry persisted in PostgreSQL." user={user} revision={revision} statusOptions={["Active", "Near Full", "Maintenance", "Decommissioned"]} referenceLabel="Rack / U-Position" referencePlaceholder="e.g. DC1-R04 · U18-U20" extraFields={[{ key: "rackCode", label: "Rack Code", placeholder: "DC1-R04" }, { key: "uStart", label: "Start U (1-42)", placeholder: "18", type: "number" }, { key: "uHeight", label: "Height (U)", placeholder: "2", type: "number" }, { key: "powerWatts", label: "Power (W)", placeholder: "450", type: "number" }]} emptyMessage="No rack allocations registered yet." />
       </div>
     );
