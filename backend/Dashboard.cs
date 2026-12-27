@@ -18,7 +18,8 @@ internal static class Dashboard
     private const int MaxOriginAddresses = 1000;
     private static readonly HashSet<string> WidgetIds = new(new[]
     {
-        "incidents", "active-alerts", "assets", "availability", "security-alerts", "map", "ingress-flow",
+        "incidents", "active-alerts", "assets", "availability", "security-alerts", "map",
+        "map-wazuh", "map-opnsense", "map-haproxy", "map-suricata", "map-sign-ins", "map-other", "ingress-flow",
         "trend", "severity", "health", "affected-assets", "recent-incidents", "integrations", "ai", "firewall", "haproxy",
         "firewall-ports", "ids-signatures", "proxy-errors", "proxy-latency", "wazuh-rules", "zabbix-sites",
         "incident-queue", "sign-in-outcomes"
@@ -89,7 +90,7 @@ internal static class Dashboard
                 return false;
             var (minWidth, minHeight) = w.Id switch
             {
-                "map" => (6, 10),
+                "map" or "map-wazuh" or "map-opnsense" or "map-haproxy" or "map-suricata" or "map-sign-ins" or "map-other" => (6, 10),
                 "incidents" or "active-alerts" or "assets" or "availability" or "security-alerts" => (3, 3),
                 _ => (5, 5)
             };
@@ -119,20 +120,54 @@ internal static class Dashboard
             return MapResult(countries, loginStats.Sum(x => x.Count), geo);
         }
 
-        if (source is not (null or "wazuh" or "opnsense")) return Results.BadRequest();
-        var opnsense = source == "opnsense";
-        if (opnsense && !c.User.IsInRole("Admin") && !c.User.IsInRole("Operator")) return Results.Forbid();
+        var normalized = string.IsNullOrWhiteSpace(source) ? "wazuh" : source;
+        if (normalized is not ("wazuh" or "opnsense" or "haproxy" or "suricata" or "other")) return Results.BadRequest();
+        var operate = c.User.IsInRole("Admin") || c.User.IsInRole("Operator");
+        if (normalized is "opnsense" or "haproxy" or "suricata" && !operate) return Results.Forbid();
+
+        var isWazuh = normalized == "wazuh";
+        var isOpnsense = normalized == "opnsense";
+        var isHaproxy = normalized == "haproxy";
+        var isSuricata = normalized == "suricata";
+        var isOther = normalized == "other";
+        var includeFirewallOther = isOther && operate;
+
         var origins = await db.Database.SqlQuery<AddressCount>($"""
-            WITH origins AS (
-                SELECT "SourceIp" AS "Ip", COUNT(*) AS "Count"
+            WITH raw_origins AS (
+                SELECT "SourceIp" AS "Ip", COUNT(*)::bigint AS "Count"
                 FROM "Alerts"
-                WHERE NOT {opnsense} AND "Source" = 'wazuh' AND "LastSeen" >= {start}
+                WHERE {isWazuh} AND "Source" = 'wazuh' AND "LastSeen" >= {start}
                 GROUP BY "SourceIp"
                 UNION ALL
-                SELECT "SourceIp" AS "Ip", COUNT(*) AS "Count"
+                SELECT "SourceIp" AS "Ip", COUNT(*)::bigint AS "Count"
                 FROM "FirewallEvents"
-                WHERE {opnsense} AND "Kind" = 'Firewall' AND "Direction" = 'in' AND "ReceivedAt" >= {start}
+                WHERE {isOpnsense} AND "Kind" = 'Firewall' AND "Direction" = 'in' AND "ReceivedAt" >= {start}
                 GROUP BY "SourceIp"
+                UNION ALL
+                SELECT "SourceIp" AS "Ip", COUNT(*)::bigint AS "Count"
+                FROM "FirewallEvents"
+                WHERE {isHaproxy} AND "Kind" = 'HAProxy' AND "ReceivedAt" >= {start}
+                GROUP BY "SourceIp"
+                UNION ALL
+                SELECT "SourceIp" AS "Ip", COUNT(*)::bigint AS "Count"
+                FROM "FirewallEvents"
+                WHERE {isSuricata} AND "Kind" = 'Suricata' AND "ReceivedAt" >= {start}
+                GROUP BY "SourceIp"
+                UNION ALL
+                SELECT "SourceIp" AS "Ip", COUNT(*)::bigint AS "Count"
+                FROM "Alerts"
+                WHERE {isOther} AND "Source" <> 'wazuh' AND "SourceIp" IS NOT NULL AND "SourceIp" <> '' AND "LastSeen" >= {start}
+                GROUP BY "SourceIp"
+                UNION ALL
+                SELECT "SourceIp" AS "Ip", COUNT(*)::bigint AS "Count"
+                FROM "FirewallEvents"
+                WHERE {includeFirewallOther} AND "Kind" NOT IN ('Firewall', 'HAProxy', 'Suricata') AND "SourceIp" IS NOT NULL AND "SourceIp" <> '' AND "ReceivedAt" >= {start}
+                GROUP BY "SourceIp"
+            ),
+            origins AS (
+                SELECT "Ip", SUM("Count")::bigint AS "Count"
+                FROM raw_origins
+                GROUP BY "Ip"
             )
             SELECT "Ip", "Count", SUM("Count") OVER ()::bigint AS "Total"
             FROM origins ORDER BY "Count" DESC, "Ip" NULLS LAST LIMIT {MaxOriginAddresses}
