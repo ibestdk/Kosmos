@@ -8,6 +8,7 @@ import { date, request, searchString, useRead } from "./api";
 import { ActionForm, Field, Panel, Pill, State, field } from "./shared";
 import type { ViewProps } from "./views";
 import { NocRecordsPanel, statusTone, type NocRecordItem } from "./noc-records-panel";
+import { NocSwitchPortMatrix } from "./noc-switch-matrix";
 import { NocMarkdown } from "./noc-markdown";
 
 type RestoreDrill = { id: number; verifiedAt: string; outcome: string; notes?: string | null; actor: string };
@@ -391,6 +392,8 @@ export function NocLogsView({ query, navigate, revision, user, title }: ViewProp
 export function NocAssetLifecycleView({ query, revision, user, title }: ViewProps) {
   const section = query.section || "rack";
   const rackRecords = useRead<NocRecordItem[]>(section === "rack" ? "/noc/records/rack" : null, revision);
+  const rackInterfaces = useRead<NocRecordItem[]>(section === "rack" ? "/noc/records/net-interface" : null, revision);
+  const [selectedRackDevice, setSelectedRackDevice] = useState<string | null>(null);
 
   if (section === "rack") {
     const groupedRacks = [...(rackRecords.value ?? []).reduce((map, item) => {
@@ -425,11 +428,17 @@ export function NocAssetLifecycleView({ query, revision, user, title }: ViewProp
                         const uHeight = Math.max(1, Number(item.metadata?.uHeight) || 1);
                         const uLabel = uStart > 0 ? `U${uStart}${uHeight > 1 ? `–U${uStart + uHeight - 1}` : ""}` : (item.reference || "Slot");
                         return (
-                          <div key={item.id} className="noc-rack-slot" data-tone={statusTone(item.status) || "neutral"}>
+                          <button
+                            key={item.id}
+                            type="button"
+                            className={`noc-rack-slot noc-rack-slot-btn${selectedRackDevice === item.title ? " is-selected" : ""}`}
+                            data-tone={statusTone(item.status) || "neutral"}
+                            onClick={() => setSelectedRackDevice(cur => (cur === item.title ? null : item.title))}
+                          >
                             <span className="noc-rack-u">{uLabel}</span>
                             <strong>{item.title}</strong>
                             <Pill tone={statusTone(item.status)}>{item.status}</Pill>
-                          </div>
+                          </button>
                         );
                       })}
                     </div>
@@ -438,6 +447,13 @@ export function NocAssetLifecycleView({ query, revision, user, title }: ViewProp
               })}
             </div>
           </Panel>
+        )}
+        {selectedRackDevice && (
+          <NocSwitchPortMatrix
+            records={rackInterfaces.value ?? []}
+            focusedDevice={selectedRackDevice}
+            title={`Rack Device Port Matrix · ${selectedRackDevice}`}
+          />
         )}
         <NocRecordsPanel domain="rack" title="Rack & U-slot inventory" description="Authoritative rack layout registry persisted in PostgreSQL." user={user} revision={revision} statusOptions={["Active", "Near Full", "Maintenance", "Decommissioned"]} referenceLabel="Rack / U-Position" referencePlaceholder="e.g. DC1-R04 · U18-U20" extraFields={[{ key: "rackCode", label: "Rack Code", placeholder: "DC1-R04" }, { key: "uStart", label: "Start U (1-42)", placeholder: "18", type: "number" }, { key: "uHeight", label: "Height (U)", placeholder: "2", type: "number" }, { key: "powerWatts", label: "Power (W)", placeholder: "450", type: "number" }]} emptyMessage="No rack allocations registered yet." />
       </div>
