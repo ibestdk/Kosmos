@@ -66,6 +66,8 @@ test("every Admin menu entry opens its intended working destination", async ({ p
   const workflows = page.getByRole("navigation", { name: "SOC workflows" });
   const destinations = [
     ["Wazuh alerts", "Security operations", "view=soc"],
+    ["Event Search", "Event Search", "view=soc-event-search"],
+    ["Observed Detections", "Observed Detections", "view=soc-detections"],
     ["Alert correlation and triage", "Suggested correlations", "tab=Triage"],
     ["Threat Intelligence and IOC watchlist", "IP watchlist", "view=threat-intelligence"],
     ["IP Investigation", "IP Investigation", "view=investigation"],
