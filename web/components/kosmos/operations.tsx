@@ -9,6 +9,7 @@ import { openNetworkEvidence } from "./network-rules";
 import { ServiceImpactView } from "./service-impact";
 import { ServiceDependencyMap } from "./service-dependency-map";
 import { SslUptimeOverview } from "./ssl-uptime-overview";
+import { NocStatusPagePanel } from "./noc-status-page";
 import { TransportDiagnostics } from "./transport-diagnostics";
 
 type Correlation = {
@@ -124,15 +125,20 @@ function Services(props: ViewProps) {
   if (query.display === "uptime" && !selected) {
     return <SslUptimeOverview {...props} />;
   }
+  if (query.display === "status" && !selected) {
+    return <NocStatusPagePanel revision={revision} />;
+  }
   const impact = selected && user.role !== "Viewer" &&
     <ServiceImpactView id={selected.service.id} query={query} navigate={navigate} user={user} />;
   return <div className="stack">
+    {!selected && props.title === "Availability & Uptime" && <NocStatusPagePanel revision={revision} />}
     {query.from && impact}
     <Panel title={selected ? selected.service.name : "Monitored services"} action={<div className="actions">
     {selected ? <>
       <Button size="sm" variant="outline" onClick={() => navigate("operations", { tab: "Service health" })}>All services</Button>
       <Button size="sm" variant="outline" onClick={() => navigate("service-dependency-map", { site: selected.service.site, service: selected.service.id })}>Dependency map</Button>
     </> : <>
+      <Button size="sm" variant="outline" onClick={() => navigate("operations", { tab: "Service health", display: "status" })}>Live Status Page</Button>
       <Button size="sm" variant="outline" onClick={() => navigate("operations", { tab: "Service health", display: "map" })}>Dependency map</Button>
       {user.role !== "Viewer" && <Button size="sm" variant="outline" onClick={() => navigate("operations", { tab: "Service health", display: "uptime" })}>Uptime &amp; SSL</Button>}
     </>}
