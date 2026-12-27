@@ -231,7 +231,7 @@ export function NocNetworkSectionView(props: ViewProps) {
   const canOperate = user.role !== "Viewer";
   const isAdmin = user.role === "Admin";
 
-  const assets = useRead<Page<Asset>>(section === "interfaces" || section === "wan" ? "/assets" : null, revision);
+  const assets = useRead<Page<Asset>>(section === "overview" || section === "interfaces" || section === "wan" ? "/assets" : null, revision);
   const fwPorts = useRead<FirewallPortRow[]>(
     section === "interfaces" && canOperate ? "/overview/source-widgets/firewall-ports" : null,
     revision,
@@ -241,6 +241,96 @@ export function NocNetworkSectionView(props: ViewProps) {
   const vpnAudit = useRead<Page<Activity>>(section === "vpn" && isAdmin ? "/auth-audit?outcome=Success" : null, revision);
 
   if (section === "topology") return <NetworkTopologyView {...props} />;
+
+  if (section === "overview") {
+    const items = assets.value?.items ?? [];
+    const healthy = items.filter(a => a.status === "Healthy").length;
+    const problem = items.filter(a => a.status === "Problem").length;
+    const stale = items.filter(a => a.status === "Stale" || a.status === "Unknown").length;
+    const siteCounts = [...new Map(
+      items.reduce<[string, { total: number; problem: number }][]>((acc, a) => {
+        const entry = acc.find(([s]) => s === a.site);
+        if (entry) {
+          entry[1].total += 1;
+          if (a.status === "Problem") entry[1].problem += 1;
+        } else {
+          acc.push([a.site, { total: 1, problem: a.status === "Problem" ? 1 : 0 }]);
+        }
+        return acc;
+      }, []),
+    ).entries()].sort((a, b) => b[1].problem - a[1].problem || a[0].localeCompare(b[0]));
+
+    return (
+      <div className="stack">
+        <div className="page-heading">
+          <div>
+            <h1>{title || "Network Overview"}</h1>
+            <p>Executive posture across monitored sites, link latency, packet loss, and active network devices.</p>
+          </div>
+          <div className="actions">
+            <Button type="button" size="sm" variant="outline" onClick={() => navigate("noc-network", { section: "topology" })}>Topology</Button>
+            <Button type="button" size="sm" variant="outline" onClick={() => navigate("noc")}>Network Devices</Button>
+            <Button type="button" size="sm" variant="outline" onClick={() => navigate("latency-packet-loss")}>Latency &amp; Loss</Button>
+          </div>
+        </div>
+        {!assets.value ? (
+          <State error={assets.error} retry={assets.refresh}>Loading network posture…</State>
+        ) : (
+          <>
+            <div className="health-grid" aria-label="Network summary">
+              <div><span>Total devices</span><strong>{items.length}</strong></div>
+              <div><span>Healthy</span><strong>{healthy}</strong></div>
+              <div><span>Problem</span><strong>{problem}</strong></div>
+              <div><span>Stale / Unknown</span><strong>{stale}</strong></div>
+            </div>
+            <div className="detail-grid">
+              <Panel title="Health by site">
+                {!siteCounts.length ? <State>No sites reporting network assets yet.</State> : (
+                  <div className="table-wrap">
+                    <table>
+                      <thead><tr><th scope="col">Site</th><th scope="col">Devices</th><th scope="col">Problems</th></tr></thead>
+                      <tbody>
+                        {siteCounts.map(([siteName, stat]) => (
+                          <tr key={siteName}>
+                            <td>
+                              <button type="button" className="link-button" onClick={() => navigate("noc", { site: siteName })}>
+                                {siteName}
+                              </button>
+                            </td>
+                            <td>{stat.total}</td>
+                            <td><Pill tone={stat.problem > 0 ? "high" : "healthy"}>{stat.problem}</Pill></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </Panel>
+              <Panel title="Link quality watchlist">
+                {!items.length ? <State>No telemetry received yet.</State> : (
+                  <div className="table-wrap">
+                    <table>
+                      <thead><tr><th scope="col">Device</th><th scope="col">Throughput</th><th scope="col">Latency</th><th scope="col">Loss</th></tr></thead>
+                      <tbody>
+                        {items.slice(0, 12).map(a => (
+                          <tr key={a.id}>
+                            <td><button type="button" className="link-button" onClick={() => navigate("asset", { id: a.id })}>{a.name}</button></td>
+                            <td>{formatMbps(a.metrics?.networkBps)}</td>
+                            <td>{formatLatencyMs(a.metrics?.latencyMs)}</td>
+                            <td>{formatPacketLossPct(a.metrics?.packetLossPct)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </Panel>
+            </div>
+          </>
+        )}
+      </div>
+    );
+  }
 
   if (section === "interfaces") {
     return (
@@ -460,6 +550,10 @@ export function NocNetworkSectionView(props: ViewProps) {
           statusOptions={["Online", "Degraded", "Offline", "Maintenance"]}
           referenceLabel="Tunnel / Peer IP or NetBird ID"
           referencePlaceholder="e.g. 100.64.0.12 · wg0"
+          extraFields={[
+            { key: "protocol", label: "Protocol", placeholder: "NetBird / WireGuard / IPsec" },
+            { key: "endpoint", label: "Remote Endpoint", placeholder: "e.g. vpn-bkk.example" },
+          ]}
           emptyMessage="No VPN or NetBird peers registered yet."
         />
       </div>
@@ -483,6 +577,11 @@ export function NocNetworkSectionView(props: ViewProps) {
         statusOptions={["Active", "Reserved", "Deprecated", "Exhausted"]}
         referenceLabel="VLAN & CIDR"
         referencePlaceholder="e.g. VLAN 100 · 10.20.100.0/24"
+        extraFields={[
+          { key: "vlanId", label: "VLAN ID", placeholder: "e.g. 100", type: "number" },
+          { key: "gateway", label: "Gateway IP", placeholder: "e.g. 10.20.100.1" },
+          { key: "utilizationPct", label: "Utilization %", placeholder: "0-100", type: "number" },
+        ]}
         emptyMessage="No VLANs or IPAM subnets registered yet."
       />
     </div>

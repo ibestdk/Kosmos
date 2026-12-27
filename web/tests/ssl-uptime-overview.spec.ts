@@ -120,6 +120,7 @@ test("renders multi-service Uptime & SSL overview, filters expiring certificates
   await expect(nocNav.getByRole("link", { name: "API Monitoring", exact: true })).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("heading", { name: "API Monitoring", exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Uptime & SSL certificates" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Storefront HTTPS" })).toBeVisible();
 
   // Viewer role must not call /uptime endpoints on any uptime route
   uptimeCalls.length = 0;

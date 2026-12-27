@@ -106,6 +106,10 @@ export function NocBackupView({ query, revision, user, title }: ViewProps) {
           statusOptions={["Healthy", "Scheduled", "Warning", "Failed", "Paused"]}
           referenceLabel="Schedule / Retention"
           referencePlaceholder="e.g. Daily 02:00 UTC · 30d"
+          extraFields={[
+            { key: "schedule", label: "Cron / Schedule", placeholder: "0 2 * * *" },
+            { key: "retentionDays", label: "Retention (days)", placeholder: "30", type: "number" },
+          ]}
           emptyMessage="No backup jobs registered yet."
         />
       )}
@@ -311,7 +315,7 @@ export function NocAssetLifecycleView({ query, revision, user, title }: ViewProp
     return (
       <div className="stack">
         <div className="page-heading"><div><h1>{title || "Rack Management"}</h1><p>Track datacenter racks, U-slot placements, power capacity, and asset locations by site.</p></div></div>
-        <NocRecordsPanel domain="rack" title="Rack & U-slot inventory" description="Authoritative rack layout registry persisted in PostgreSQL." user={user} revision={revision} statusOptions={["Active", "Near Full", "Maintenance", "Decommissioned"]} referenceLabel="Rack / U-Position" referencePlaceholder="e.g. DC1-R04 · U18-U20" emptyMessage="No rack allocations registered yet." />
+        <NocRecordsPanel domain="rack" title="Rack & U-slot inventory" description="Authoritative rack layout registry persisted in PostgreSQL." user={user} revision={revision} statusOptions={["Active", "Near Full", "Maintenance", "Decommissioned"]} referenceLabel="Rack / U-Position" referencePlaceholder="e.g. DC1-R04 · U18-U20" extraFields={[{ key: "rackCode", label: "Rack Code", placeholder: "DC1-R04" }, { key: "uStart", label: "Start U (1-42)", placeholder: "18", type: "number" }, { key: "uHeight", label: "Height (U)", placeholder: "2", type: "number" }, { key: "powerWatts", label: "Power (W)", placeholder: "450", type: "number" }]} emptyMessage="No rack allocations registered yet." />
       </div>
     );
   }
@@ -326,18 +330,69 @@ export function NocAssetLifecycleView({ query, revision, user, title }: ViewProp
   return (
     <div className="stack">
       <div className="page-heading"><div><h1>{title || "Software Licenses"}</h1><p>Track commercial software entitlements, seat counts, and renewal dates.</p></div></div>
-      <NocRecordsPanel domain="license" title="Software license inventory" description="Maintain software license quantities, owners, and expiration dates." user={user} revision={revision} statusOptions={["Active", "Renewal Due", "Expired", "Archived"]} referenceLabel="Product / Seats" referencePlaceholder="e.g. Proxmox Enterprise · 12 sockets" showExpiry emptyMessage="No software licenses registered yet." />
+      <NocRecordsPanel domain="license" title="Software license inventory" description="Maintain software license quantities, owners, and expiration dates." user={user} revision={revision} statusOptions={["Active", "Renewal Due", "Expired", "Archived"]} referenceLabel="Product / Seats" referencePlaceholder="e.g. Proxmox Enterprise · 12 sockets" showExpiry extraFields={[{ key: "purchasedSeats", label: "Purchased Seats", placeholder: "12", type: "number" }, { key: "usedSeats", label: "Used Seats", placeholder: "10", type: "number" }]} emptyMessage="No software licenses registered yet." />
     </div>
   );
 }
 
-export function NocOperationsGovernanceView({ query, revision, user, title }: ViewProps) {
+export function NocOperationsGovernanceView({ query, navigate, revision, user, title }: ViewProps) {
   const section = query.section || "maintenance";
+  const canOperate = user.role !== "Viewer";
+  const isAdmin = user.role === "Admin";
+  const opLogs = useRead<UnifiedLogResponse>(section === "records" && canOperate ? "/noc/logs?source=system&limit=100" : null, revision);
+
+  if (section === "records") {
+    if (!canOperate) return <State error="Operator access required for Operation Records." />;
+    return (
+      <div className="stack">
+        <div className="page-heading">
+          <div>
+            <h1>{title || "Operation Records"}</h1>
+            <p>Live operational activity trail covering shift actions, NOC record changes, approvals, and workflow updates.</p>
+          </div>
+          <div className="actions">
+            {isAdmin && (
+              <Button type="button" size="sm" variant="outline" onClick={() => navigate("settings", { tab: "audit" })}>
+                Full Admin Audit Logs
+              </Button>
+            )}
+            <Button type="button" size="sm" variant="ghost" onClick={opLogs.refresh}>
+              <RefreshCw size={14} aria-hidden="true" />
+              Refresh
+            </Button>
+          </div>
+        </div>
+        <Panel title={`Operational activity records (${opLogs.value?.total ?? 0})`}>
+          {!opLogs.value ? (
+            <State error={opLogs.error} retry={opLogs.refresh}>Loading operation records…</State>
+          ) : !opLogs.value.items.length ? (
+            <State>No operational records logged yet.</State>
+          ) : (
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th scope="col">Time</th><th scope="col">Actor / Origin</th><th scope="col">Action</th></tr></thead>
+                <tbody>
+                  {opLogs.value.items.map(row => (
+                    <tr key={row.id}>
+                      <td>{date(row.at)}</td>
+                      <td>{row.origin}</td>
+                      <td>{row.message}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Panel>
+      </div>
+    );
+  }
+
   if (section === "maintenance") {
     return (
       <div className="stack">
         <div className="page-heading"><div><h1>{title || "Maintenance Calendar"}</h1><p>Schedule planned maintenance windows with UTC start/end times and affected sites.</p></div></div>
-        <NocRecordsPanel domain="maintenance" title="Planned maintenance windows" description="Coordinate scheduled maintenance windows across NOC teams." user={user} revision={revision} statusOptions={["Scheduled", "In Progress", "Completed", "Cancelled"]} referenceLabel="Ticket / Impact" referencePlaceholder="e.g. CHG-2041 · Core switch firmware" showDates emptyMessage="No maintenance windows scheduled yet." />
+        <NocRecordsPanel domain="maintenance" title="Planned maintenance windows" description="Coordinate scheduled maintenance windows across NOC teams." user={user} revision={revision} statusOptions={["Scheduled", "In Progress", "Completed", "Cancelled"]} referenceLabel="Ticket / Affected Asset" referencePlaceholder="e.g. CHG-2041 · core-sw-01" showDates extraFields={[{ key: "impact", label: "Impact Scope", placeholder: "Site-wide / Asset-only" }]} emptyMessage="No maintenance windows scheduled yet." />
       </div>
     );
   }
@@ -345,7 +400,7 @@ export function NocOperationsGovernanceView({ query, revision, user, title }: Vi
     return (
       <div className="stack">
         <div className="page-heading"><div><h1>{title || "Change Management"}</h1><p>Record production change requests, rollback plans, and post-change verification.</p></div></div>
-        <NocRecordsPanel domain="change" title="Change requests" description="Track infrastructure and network changes with explicit owners and audit logs." user={user} revision={revision} statusOptions={["Draft", "Pending", "Approved", "Completed", "Rolled Back"]} referenceLabel="Change ID / Risk" referencePlaceholder="e.g. CHG-2042 · Medium risk" showDates emptyMessage="No change requests logged yet." />
+        <NocRecordsPanel domain="change" title="Change requests" description="Track infrastructure and network changes with explicit owners and audit logs." user={user} revision={revision} statusOptions={["Draft", "Pending", "Approved", "Completed", "Rolled Back"]} referenceLabel="Change ID / Ticket" referencePlaceholder="e.g. CHG-2042" showDates extraFields={[{ key: "riskLevel", label: "Risk Level", placeholder: "Low / Medium / High" }, { key: "rollbackPlan", label: "Rollback Plan", placeholder: "Revert config snapshot" }]} emptyMessage="No change requests logged yet." />
       </div>
     );
   }
@@ -484,6 +539,12 @@ export function NocKnowledgeView({ query, revision, user, title }: ViewProps) {
         statusOptions={["Published", "Draft", "Review Due", "Archived"]}
         referenceLabel={meta.ref}
         referencePlaceholder={meta.placeholder}
+        extraFields={section === "known" ? [
+          { key: "workaround", label: "Workaround", placeholder: "Temporary mitigation steps" },
+          { key: "upstreamTicket", label: "Upstream Ticket", placeholder: "e.g. VENDOR-4412" },
+        ] : [
+          { key: "lastVerified", label: "Last Verified", placeholder: "YYYY-MM-DD" },
+        ]}
         emptyMessage={`No ${meta.heading.toLowerCase()} articles published yet.`}
       />
     </div>

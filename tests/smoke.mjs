@@ -610,6 +610,10 @@ await viewer.request("/noc/database-health", { expected: 403 });
 assert.equal((await operator.request("/noc/database-health")).status, "Healthy");
 assert.equal((await viewer.request("/noc/capacity?hours=24")).methodology, "deterministic-window-statistics");
 assert(Array.isArray((await viewer.request("/noc/ai-insights")).analyses));
+const navViewer = await viewer.request("/noc/nav-counts");
+assert(typeof navViewer.activeAlerts === "number" && navViewer.pendingApprovals === null);
+const navOp = await operator.request("/noc/nav-counts");
+assert(typeof navOp.openIncidents === "number" && typeof navOp.pendingApprovals === "number");
 console.log("PASS NOC Platform APIs (records RBAC/CRUD, topology, unified logs, database health, capacity, AI insights)");
 
 await client.request("/integrations/" + integrations.zabbix.id + "/credential/revoke", { method: "POST", expected: 204 });

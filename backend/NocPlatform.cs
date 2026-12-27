@@ -64,6 +64,7 @@ internal static class NocPlatform
         noc.MapGet("/database-health", GetDatabaseHealth).RequireAuthorization("Operate");
         noc.MapGet("/capacity", GetCapacity);
         noc.MapGet("/ai-insights", GetAiInsights);
+        noc.MapGet("/nav-counts", GetNavCounts);
     }
 
     private static bool CanOperate(HttpContext c) => c.User.IsInRole("Admin") || c.User.IsInRole("Operator");
@@ -579,6 +580,28 @@ internal static class NocPlatform
             cost24h = usage24h.Sum(x => x.Cost ?? 0m),
             analyses,
             alertPatterns,
+        });
+    }
+
+    private static async Task<IResult> GetNavCounts(HttpContext c, Store db, CancellationToken ct)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var activeAlerts = await db.Alerts.AsNoTracking().CountAsync(a => a.SourceStatus == "Active", ct);
+        var openIncidents = await db.Incidents.AsNoTracking().CountAsync(i => i.Status != "Closed", ct);
+        var activeMaintenance = await db.NocRecords.AsNoTracking().CountAsync(
+            x => x.Domain == "maintenance"
+                && (x.Status == "In Progress" || (x.Status == "Scheduled" && x.EffectiveAt <= now && (x.ExpiresAt == null || x.ExpiresAt >= now))),
+            ct);
+        int? pendingApprovals = CanOperate(c)
+            ? await db.NocRecords.AsNoTracking().CountAsync(x => x.Domain == "approval" && x.Status == "Pending", ct)
+            : null;
+
+        return Results.Ok(new
+        {
+            activeAlerts,
+            openIncidents,
+            activeMaintenance,
+            pendingApprovals,
         });
     }
 }
