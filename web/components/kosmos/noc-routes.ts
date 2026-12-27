@@ -97,7 +97,7 @@ const catalog: Record<string, Destination> = {
   "Notification Channels": { view: "settings", query: { tab: "notifications" }, access: "admin" },
   "Integration Health": { view: "operations", query: { tab: "Pipeline health" }, access: "operate" },
   "Users & Teams": { view: "settings", query: { tab: "users" }, access: "admin" },
-  "Roles & Permissions": { view: "settings", query: { tab: "users" }, access: "admin" },
+  "Roles & Permissions": { view: "noc-integrations", query: { section: "rbac" }, access: "admin" },
   "On-Call Schedule": { view: "operations", query: { tab: "On call" } },
   "Escalation Policies": { view: "operations", query: { tab: "On call" } },
   "Audit Logs": { view: "settings", query: { tab: "audit" }, access: "admin" },

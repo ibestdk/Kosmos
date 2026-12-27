@@ -46,6 +46,9 @@ const formatMbps = (bps?: number | null) => (bps == null ? "—" : `${(bps / 1_0
 export function NetworkTopologyView({ query, navigate, revision, title }: ViewProps) {
   const activeSite = (query.site ?? "").trim();
   const [selectedAssetId, setSelectedAssetId] = useState<string | null>(null);
+  const [zoom, setZoom] = useState(1);
+  const [showGateways, setShowGateways] = useState(true);
+  const [showServices, setShowServices] = useState(true);
   const topo = useRead<TopologyResponse>("/noc/topology?" + searchString({ site: activeSite }), revision);
 
   const grouped = useMemo(() => {
@@ -94,7 +97,7 @@ export function NetworkTopologyView({ query, navigate, revision, title }: ViewPr
         </div>
       </div>
 
-      <Panel title="Topology scope">
+      <Panel title="Topology scope & view controls">
         <div className="filters">
           <label className="field">
             <span>Site</span>
@@ -109,6 +112,14 @@ export function NetworkTopologyView({ query, navigate, revision, title }: ViewPr
               ))}
             </select>
           </label>
+          <div className="actions">
+            <Button type="button" size="xs" variant="outline" aria-label="Zoom out topology" onClick={() => setZoom(z => Math.max(0.6, Number((z - 0.2).toFixed(1))))}>-</Button>
+            <span className="muted">{Math.round(zoom * 100)}%</span>
+            <Button type="button" size="xs" variant="outline" aria-label="Zoom in topology" onClick={() => setZoom(z => Math.min(1.8, Number((z + 0.2).toFixed(1))))}>+</Button>
+            <Button type="button" size="xs" variant="ghost" onClick={() => setZoom(1)}>Reset</Button>
+            <Button type="button" size="xs" variant={showGateways ? "secondary" : "outline"} onClick={() => setShowGateways(v => !v)}>Gateways</Button>
+            <Button type="button" size="xs" variant={showServices ? "secondary" : "outline"} onClick={() => setShowServices(v => !v)}>Services</Button>
+          </div>
         </div>
       </Panel>
 
@@ -134,12 +145,12 @@ export function NetworkTopologyView({ query, navigate, revision, title }: ViewPr
                   role="img"
                   aria-label="Network topology graph"
                   viewBox={`0 0 760 ${svgHeight}`}
-                  style={{ width: "100%", height: "auto", minHeight: 220 }}
+                  style={{ width: `${Math.round(zoom * 100)}%`, height: "auto", minHeight: 220 }}
                 >
-                  <text x="20" y="24" fill="currentColor" fontSize="12" opacity="0.7">Ingress / Gateways</text>
-                  <text x="220" y="24" fill="currentColor" fontSize="12" opacity="0.7">Services</text>
+                  {showGateways && <text x="20" y="24" fill="currentColor" fontSize="12" opacity="0.7">Ingress / Gateways</text>}
+                  {showServices && <text x="220" y="24" fill="currentColor" fontSize="12" opacity="0.7">Services</text>}
                   <text x="520" y="24" fill="currentColor" fontSize="12" opacity="0.7">Network Assets</text>
-                  {edges.map(edge => (
+                  {showServices && edges.map(edge => (
                     <line
                       key={edge.id}
                       x1={edge.x1}
@@ -151,13 +162,13 @@ export function NetworkTopologyView({ query, navigate, revision, title }: ViewPr
                       strokeWidth="1.5"
                     />
                   ))}
-                  {grouped.gateways.slice(0, 10).map((gw, idx) => (
+                  {showGateways && grouped.gateways.slice(0, 10).map((gw, idx) => (
                     <g key={gw} transform={`translate(20, ${40 + idx * 54})`}>
                       <rect width="160" height="36" rx="8" fill="currentColor" fillOpacity="0.08" stroke="currentColor" strokeOpacity="0.3" />
                       <text x="12" y="22" fill="currentColor" fontSize="12">{gw.slice(0, 20)}</text>
                     </g>
                   ))}
-                  {grouped.services.slice(0, 10).map((svc, idx) => (
+                  {showServices && grouped.services.slice(0, 10).map((svc, idx) => (
                     <g key={svc.id} transform={`translate(220, ${40 + idx * 54})`}>
                       <rect width="180" height="36" rx="8" fill="currentColor" fillOpacity="0.08" stroke="currentColor" strokeOpacity="0.3" />
                       <text x="12" y="22" fill="currentColor" fontSize="12">{svc.name.slice(0, 22)}</text>
