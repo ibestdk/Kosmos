@@ -1318,7 +1318,28 @@ internal static class NocPlatform
         var siteFilter = string.IsNullOrWhiteSpace(site) ? null : site.Trim();
         var operate = CanOperate(c);
 
-        var sites = await db.Assets.AsNoTracking().Select(a => a.Site).Distinct().OrderBy(s => s).ToListAsync(ct);
+        var assetSites = await db.Assets.AsNoTracking()
+            .Where(a => a.Site != "")
+            .Select(a => a.Site)
+            .Distinct()
+            .ToListAsync(ct);
+        var serviceSites = await db.MonitoredServices.AsNoTracking()
+            .Where(s => s.Site != "")
+            .Select(s => s.Site)
+            .Distinct()
+            .ToListAsync(ct);
+        var integrationSites = await db.Integrations.AsNoTracking()
+            .Where(i => i.Site != "")
+            .Select(i => i.Site)
+            .Distinct()
+            .ToListAsync(ct);
+        var sites = assetSites
+            .Concat(serviceSites)
+            .Concat(integrationSites)
+            .Where(s => !string.IsNullOrWhiteSpace(s))
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(s => s, StringComparer.Ordinal)
+            .ToList();
 
         var alertsQ = db.Alerts.AsNoTracking().Where(a => a.SourceStatus == "Active");
         var assetsQ = db.Assets.AsNoTracking();
@@ -1329,85 +1350,271 @@ internal static class NocPlatform
             alertsQ = alertsQ.Where(a => a.Site == siteFilter);
             assetsQ = assetsQ.Where(a => a.Site == siteFilter);
             servicesQ = servicesQ.Where(s => s.Site == siteFilter);
-            nocQ = nocQ.Where(n => n.Site == siteFilter || n.Site == "");
+            nocQ = nocQ.Where(n => n.Site == siteFilter);
         }
 
         var activeAlerts = await alertsQ.CountAsync(ct);
-        var assetRows = await assetsQ.Select(a => new { a.Id, a.Name, a.Site, a.Status, a.Group }).Take(300).ToListAsync(ct);
-        var serviceRows = await servicesQ.Select(s => new { s.Id, s.Name, s.Site }).Take(200).ToListAsync(ct);
+        var assetRows = await assetsQ.Select(a => new { a.Id, a.Name, a.Site, a.Status, a.Group }).ToListAsync(ct);
+        var serviceRows = await servicesQ.Select(s => new { s.Id, s.Name, s.Site }).ToListAsync(ct);
         var nocRows = await nocQ
             .Where(n => n.Domain == "container-item" || n.Domain == "infra-item" || n.Domain == "dns-probe" || n.Domain == "external-db")
             .Select(n => new { n.Domain, n.Title, n.Status, n.Reference, n.MetadataJson })
-            .Take(400)
             .ToListAsync(ct);
 
         long fwTotal = 0;
         long fwBlocked = 0;
-        long fwAllowed = 0;
+        long fwPassed = 0;
+        long fwOtherAction = 0;
+        long unassignedFwTotal = 0;
+
         long haproxyRequests = 0;
-        long haproxyErrors = 0;
+        long haproxyErrors5xx = 0;
+        long haproxyWarnings4xx = 0;
+        long haproxyOk = 0;
+        double? haproxyAvgMs = null;
+        long unassignedHaproxyRequests = 0;
+
         long traefikRequests = 0;
         long traefikErrors5xx = 0;
         long traefikErrors4xx = 0;
         double? traefikAvgMs = null;
         int traefikServices = 0;
+        long unassignedTraefikRequests = 0;
+
+        int hpBindingsCount = 0;
         var firewallNodes = new List<object>();
+
+        var firewallScope = siteFilter is null ? "deployment" : "site";
+        var haproxyScope = siteFilter is null ? "deployment" : "site";
+        var traefikScope = siteFilter is null ? "deployment" : "site";
 
         if (operate)
         {
-            var fwRows = await db.FirewallEvents.AsNoTracking()
-                .Where(f => f.ReceivedAt >= since)
-                .Select(f => new { f.Firewall, f.Kind, f.Action, f.Backend })
-                .Take(10_000)
-                .ToListAsync(ct);
+            // Build verified firewall-name -> single-site attribution map from authenticated
+            // OPNsense integrations and configured MonitoredService proxy bindings.
+            // A firewall linked to more than one site is treated as shared/unassignable to a single site.
+            var fwSiteCandidates = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+            void RegisterFwSite(string? fwName, string? mappedSite)
+            {
+                if (string.IsNullOrWhiteSpace(fwName) || string.IsNullOrWhiteSpace(mappedSite)) return;
+                var key = fwName.Trim();
+                if (!fwSiteCandidates.TryGetValue(key, out var set))
+                {
+                    set = new HashSet<string>(StringComparer.Ordinal);
+                    fwSiteCandidates[key] = set;
+                }
+                set.Add(mappedSite.Trim());
+            }
 
-            var fwGrouped = fwRows
-                .GroupBy(f => string.IsNullOrWhiteSpace(f.Firewall) ? "OPNsense" : f.Firewall)
+            var opnsenseIntegrations = await db.Integrations.AsNoTracking()
+                .Where(i => i.Source == "opnsense" && i.Site != "")
+                .Select(i => new { i.Instance, i.Name, i.Site })
+                .ToListAsync(ct);
+            foreach (var integ in opnsenseIntegrations)
+            {
+                RegisterFwSite(integ.Instance, integ.Site);
+                RegisterFwSite(integ.Name, integ.Site);
+            }
+
+            var bindingSites = await (
+                from b in db.ServiceProxyBackends.AsNoTracking()
+                join s in db.MonitoredServices.AsNoTracking() on b.ServiceId equals s.Id
+                select new { b.Firewall, s.Site }
+            ).ToListAsync(ct);
+
+            foreach (var bs in bindingSites)
+            {
+                RegisterFwSite(bs.Firewall, bs.Site);
+            }
+
+            hpBindingsCount = siteFilter is null
+                ? bindingSites.Count
+                : bindingSites.Count(b => string.Equals(b.Site, siteFilter, StringComparison.Ordinal));
+
+            var verifiedFirewallSite = fwSiteCandidates
+                .Where(kv => kv.Value.Count == 1)
+                .ToDictionary(kv => kv.Key, kv => kv.Value.First(), StringComparer.OrdinalIgnoreCase);
+
+            // 1. Firewall hop (Kind == "Firewall" ONLY; full-window server-side SQL aggregate, no 10k cap)
+            var fwAgg = await db.FirewallEvents.AsNoTracking()
+                .Where(f => f.ReceivedAt >= since && f.Kind == "Firewall")
+                .GroupBy(f => f.Firewall)
                 .Select(g => new
                 {
-                    name = g.Key,
-                    total = g.LongCount(),
-                    blocked = g.LongCount(x => x.Action == "Blocked"),
-                    allowed = g.LongCount(x => x.Action != "Blocked"),
+                    Firewall = g.Key,
+                    Total = g.LongCount(),
+                    Passed = g.LongCount(x => x.Action == "Passed"),
+                    Blocked = g.LongCount(x => x.Action == "Blocked"),
                 })
-                .OrderByDescending(g => g.total)
-                .Take(4)
-                .ToList();
+                .ToListAsync(ct);
 
-            fwTotal = fwRows.Count;
-            fwBlocked = fwRows.LongCount(x => x.Action == "Blocked");
-            fwAllowed = fwTotal - fwBlocked;
-
-            var hpRows = fwRows.Where(x => string.Equals(x.Kind, "HAProxy", StringComparison.OrdinalIgnoreCase)).ToList();
-            haproxyRequests = hpRows.Count;
-            haproxyErrors = hpRows.LongCount(x => x.Action == "Blocked");
-
-            foreach (var fg in fwGrouped)
+            var includedFw = new List<(string Name, long Total, long Passed, long Blocked, long Other, string Scope, string? MappedSite)>();
+            foreach (var row in fwAgg)
             {
-                var status = fg.blocked > 0 && fg.blocked * 2 > fg.total ? "Warning" : fg.total > 0 ? "Healthy" : "Idle";
+                var name = string.IsNullOrWhiteSpace(row.Firewall) ? "OPNsense" : row.Firewall.Trim();
+                verifiedFirewallSite.TryGetValue(name, out var mappedSite);
+                var other = Math.Max(0L, row.Total - row.Passed - row.Blocked);
+
+                if (siteFilter is not null)
+                {
+                    if (string.Equals(mappedSite, siteFilter, StringComparison.Ordinal))
+                    {
+                        includedFw.Add((name, row.Total, row.Passed, row.Blocked, other, "site", mappedSite));
+                    }
+                    else if (mappedSite is null)
+                    {
+                        unassignedFwTotal += row.Total;
+                    }
+                }
+                else
+                {
+                    includedFw.Add((name, row.Total, row.Passed, row.Blocked, other, mappedSite is not null ? "site" : "deployment", mappedSite));
+                }
+            }
+
+            fwTotal = includedFw.Sum(x => x.Total);
+            fwPassed = includedFw.Sum(x => x.Passed);
+            fwBlocked = includedFw.Sum(x => x.Blocked);
+            fwOtherAction = includedFw.Sum(x => x.Other);
+
+            if (siteFilter is not null)
+            {
+                firewallScope = includedFw.Count == 0 && unassignedFwTotal > 0 ? "unavailable"
+                    : unassignedFwTotal > 0 ? "site-partial"
+                    : "site";
+            }
+
+            foreach (var fg in includedFw.OrderByDescending(x => x.Total).Take(4))
+            {
+                var status = fg.Blocked > 0 && fg.Blocked * 2 > fg.Total ? "Warning" : fg.Total > 0 ? "Healthy" : "Idle";
                 firewallNodes.Add(new
                 {
-                    id = "fw:" + fg.name,
-                    name = fg.name,
+                    id = "fw:" + fg.Name,
+                    name = fg.Name,
                     kind = "OPNsense / Gateway",
-                    events = fg.total,
-                    blocked = fg.blocked,
-                    allowed = fg.allowed,
+                    events = fg.Total,
+                    passed = fg.Passed,
+                    allowed = fg.Passed,
+                    blocked = fg.Blocked,
+                    otherAction = fg.Other,
+                    scope = fg.Scope,
+                    site = fg.MappedSite,
                     status,
                 });
             }
 
-            var trRows = await db.TrafficTraceEvents.AsNoTracking()
-                .Where(t => t.ReceivedAt >= since)
-                .Select(t => new { t.Service, t.Status, t.DurationMs })
-                .Take(10_000)
+            // 2. HAProxy hop (Kind == "HAProxy" ONLY; HTTP status outcomes, full-window server-side aggregate)
+            var hpAgg = await db.FirewallEvents.AsNoTracking()
+                .Where(f => f.ReceivedAt >= since && f.Kind == "HAProxy")
+                .GroupBy(f => f.Firewall)
+                .Select(g => new
+                {
+                    Firewall = g.Key,
+                    Total = g.LongCount(),
+                    Errors5xx = g.LongCount(x => x.HttpStatus >= 500),
+                    Warnings4xx = g.LongCount(x => x.HttpStatus >= 400 && x.HttpStatus < 500),
+                    Ok = g.LongCount(x => x.HttpStatus >= 200 && x.HttpStatus < 400),
+                    DurationSum = g.Where(x => x.DurationMs != null).Sum(x => (long)x.DurationMs!.Value),
+                    DurationCount = g.LongCount(x => x.DurationMs != null),
+                })
                 .ToListAsync(ct);
 
-            traefikRequests = trRows.Count;
-            traefikErrors5xx = trRows.LongCount(x => x.Status >= 500);
-            traefikErrors4xx = trRows.LongCount(x => x.Status is >= 400 and < 500);
-            traefikServices = trRows.Select(x => x.Service).Where(s => !string.IsNullOrWhiteSpace(s)).Distinct(StringComparer.OrdinalIgnoreCase).Count();
-            if (trRows.Count > 0) traefikAvgMs = Math.Round(trRows.Average(x => x.DurationMs), 1);
+            long hpDurationSum = 0;
+            long hpDurationCount = 0;
+            var hpMatchedAny = false;
+            foreach (var row in hpAgg)
+            {
+                var name = string.IsNullOrWhiteSpace(row.Firewall) ? "OPNsense" : row.Firewall.Trim();
+                verifiedFirewallSite.TryGetValue(name, out var mappedSite);
+
+                if (siteFilter is not null)
+                {
+                    if (string.Equals(mappedSite, siteFilter, StringComparison.Ordinal))
+                    {
+                        hpMatchedAny = true;
+                        haproxyRequests += row.Total;
+                        haproxyErrors5xx += row.Errors5xx;
+                        haproxyWarnings4xx += row.Warnings4xx;
+                        haproxyOk += row.Ok;
+                        hpDurationSum += row.DurationSum;
+                        hpDurationCount += row.DurationCount;
+                    }
+                    else if (mappedSite is null)
+                    {
+                        unassignedHaproxyRequests += row.Total;
+                    }
+                }
+                else
+                {
+                    haproxyRequests += row.Total;
+                    haproxyErrors5xx += row.Errors5xx;
+                    haproxyWarnings4xx += row.Warnings4xx;
+                    haproxyOk += row.Ok;
+                    hpDurationSum += row.DurationSum;
+                    hpDurationCount += row.DurationCount;
+                }
+            }
+
+            if (hpDurationCount > 0)
+            {
+                haproxyAvgMs = Math.Round((double)hpDurationSum / hpDurationCount, 1);
+            }
+
+            if (siteFilter is not null)
+            {
+                haproxyScope = !hpMatchedAny && unassignedHaproxyRequests > 0 ? "unavailable"
+                    : unassignedHaproxyRequests > 0 ? "site-partial"
+                    : "site";
+            }
+
+            // 3. Traefik hop (joined to authenticated Integration.Site; full-window server-side aggregate)
+            var traefikJoined =
+                from t in db.TrafficTraceEvents.AsNoTracking()
+                join i in db.Integrations.AsNoTracking() on t.IntegrationId equals i.Id
+                where t.ReceivedAt >= since
+                select new { t.Service, t.Status, t.DurationMs, i.Site };
+
+            if (siteFilter is not null)
+            {
+                unassignedTraefikRequests = await traefikJoined
+                    .Where(x => x.Site == "")
+                    .LongCountAsync(ct);
+            }
+
+            var trScoped = siteFilter is null
+                ? traefikJoined
+                : traefikJoined.Where(x => x.Site == siteFilter);
+
+            var trSummary = await trScoped
+                .GroupBy(_ => 1)
+                .Select(g => new
+                {
+                    Total = g.LongCount(),
+                    Errors5xx = g.LongCount(x => x.Status >= 500),
+                    Errors4xx = g.LongCount(x => x.Status >= 400 && x.Status < 500),
+                    AvgMs = g.Average(x => x.DurationMs),
+                })
+                .SingleOrDefaultAsync(ct);
+
+            if (trSummary is not null)
+            {
+                traefikRequests = trSummary.Total;
+                traefikErrors5xx = trSummary.Errors5xx;
+                traefikErrors4xx = trSummary.Errors4xx;
+                traefikAvgMs = Math.Round(trSummary.AvgMs, 1);
+                traefikServices = await trScoped
+                    .Where(x => x.Service != "")
+                    .Select(x => x.Service)
+                    .Distinct()
+                    .CountAsync(ct);
+            }
+
+            if (siteFilter is not null)
+            {
+                traefikScope = traefikRequests == 0 && unassignedTraefikRequests > 0 ? "unavailable"
+                    : unassignedTraefikRequests > 0 ? "site-partial"
+                    : "site";
+            }
         }
 
         if (firewallNodes.Count == 0)
@@ -1422,8 +1629,12 @@ internal static class NocPlatform
                     name = fa.Name,
                     kind = fa.Group ?? "Gateway Asset",
                     events = 0L,
-                    blocked = 0L,
+                    passed = 0L,
                     allowed = 0L,
+                    blocked = 0L,
+                    otherAction = 0L,
+                    scope = string.IsNullOrWhiteSpace(fa.Site) ? "deployment" : "site",
+                    site = string.IsNullOrWhiteSpace(fa.Site) ? null : fa.Site,
                     status = fa.Status == "Problem" ? "Degraded" : fa.Status == "Healthy" ? "Healthy" : "Idle",
                 });
             }
@@ -1434,11 +1645,15 @@ internal static class NocPlatform
             firewallNodes.Add(new
             {
                 id = "fw:edge",
-                name = "Edge Firewall",
-                kind = "OPNsense / Gateway",
+                name = siteFilter is not null && firewallScope == "unavailable" ? "Unassigned Edge FW" : "Edge Firewall",
+                kind = siteFilter is not null && firewallScope == "unavailable" ? "Site scope unavailable" : "OPNsense / Gateway",
                 events = fwTotal,
+                passed = fwPassed,
+                allowed = fwPassed,
                 blocked = fwBlocked,
-                allowed = fwAllowed,
+                otherAction = fwOtherAction,
+                scope = firewallScope,
+                site = siteFilter,
                 status = fwTotal > 0 ? "Healthy" : "Idle",
             });
         }
@@ -1455,7 +1670,6 @@ internal static class NocPlatform
         var npmCount = npmMatches.Count + npmServices.Count + npmAssets.Count;
         var npmDegraded = npmMatches.Count(x => x.Status is "Degraded" or "Failed" or "Offline") + npmAssets.Count(a => a.Status == "Problem");
 
-        var hpBindingsCount = operate ? await db.ServiceProxyBackends.AsNoTracking().CountAsync(ct) : 0;
         var dnsCount = nocRows.Count(n => n.Domain == "dns-probe");
         var dbCount = nocRows.Count(n => n.Domain == "external-db");
         var otherCount = serviceRows.Count + dnsCount + dbCount;
@@ -1468,6 +1682,8 @@ internal static class NocPlatform
                 id = "traefik",
                 label = "Traefik",
                 subtitle = traefikServices > 0 ? $"{traefikServices} routed service{(traefikServices > 1 ? "s" : "")}" : "Edge Reverse Proxy",
+                metricKind = "observations",
+                scope = traefikScope,
                 events = traefikRequests,
                 errors = traefikErrors5xx,
                 warnings = traefikErrors4xx,
@@ -1482,7 +1698,9 @@ internal static class NocPlatform
                 id = "npm",
                 label = "NPM",
                 subtitle = "Nginx Proxy Manager",
-                events = (long)npmCount,
+                metricKind = "inventory",
+                scope = siteFilter is null ? "deployment" : "site",
+                events = 0L,
                 errors = (long)npmDegraded,
                 warnings = 0L,
                 avgLatencyMs = (double?)null,
@@ -1496,7 +1714,9 @@ internal static class NocPlatform
                 id = "k3s",
                 label = "K3s Ingress Cluster",
                 subtitle = k3sCount > 0 ? $"{k3sCount} cluster object{(k3sCount > 1 ? "s" : "")}" : "Kubernetes Ingress",
-                events = (long)k3sCount,
+                metricKind = "inventory",
+                scope = siteFilter is null ? "deployment" : "site",
+                events = 0L,
                 errors = (long)k3sDegraded,
                 warnings = 0L,
                 avgLatencyMs = (double?)null,
@@ -1510,12 +1730,15 @@ internal static class NocPlatform
                 id = "haproxy",
                 label = "HAProxy / LB",
                 subtitle = hpBindingsCount > 0 ? $"{hpBindingsCount} backend binding{(hpBindingsCount > 1 ? "s" : "")}" : "Load Balancers",
+                metricKind = "observations",
+                scope = haproxyScope,
                 events = haproxyRequests,
-                errors = haproxyErrors,
-                warnings = 0L,
-                avgLatencyMs = (double?)null,
+                errors = haproxyErrors5xx,
+                warnings = haproxyWarnings4xx,
+                ok = haproxyOk,
+                avgLatencyMs = haproxyAvgMs,
                 objects = hpBindingsCount,
-                status = haproxyErrors > 0 ? "Warning" : (haproxyRequests > 0 || hpBindingsCount > 0) ? "Healthy" : "Idle",
+                status = haproxyErrors5xx > 0 ? "Degraded" : haproxyWarnings4xx > 0 ? "Warning" : (haproxyRequests > 0 || hpBindingsCount > 0) ? "Healthy" : "Idle",
                 targetView = operate ? "firewall" : "service-dependency-map",
                 targetSection = operate ? "HAProxy" : "",
             },
@@ -1524,7 +1747,9 @@ internal static class NocPlatform
                 id = "other",
                 label = "Other Sources",
                 subtitle = $"{serviceRows.Count} services · {dnsCount} DNS · {dbCount} DB",
-                events = (long)otherCount,
+                metricKind = "inventory",
+                scope = siteFilter is null ? "deployment" : "site",
+                events = 0L,
                 errors = (long)otherDegraded,
                 warnings = 0L,
                 avgLatencyMs = (double?)null,
@@ -1535,11 +1760,20 @@ internal static class NocPlatform
             },
         };
 
-        var totalIngress = fwTotal + traefikRequests;
-        var internetStatus = traefikErrors5xx > 0 || k3sDegraded > 0 ? "Degraded"
-            : activeAlerts > 0 || fwBlocked > 0 ? "Warning"
-            : totalIngress > 0 || assetRows.Count > 0 ? "Healthy"
+        var proxyObservations = haproxyRequests + traefikRequests;
+        var internetStatus = traefikErrors5xx > 0 || haproxyErrors5xx > 0 || k3sDegraded > 0 ? "Degraded"
+            : activeAlerts > 0 || fwBlocked > 0 || traefikErrors4xx > 0 || haproxyWarnings4xx > 0 ? "Warning"
+            : fwTotal > 0 || proxyObservations > 0 || assetRows.Count > 0 ? "Healthy"
             : "Idle";
+
+        var unassignedTotal = unassignedFwTotal + unassignedHaproxyRequests + unassignedTraefikRequests;
+        var overallSiteScope = siteFilter is null
+            ? "deployment"
+            : unassignedTotal > 0 && fwTotal == 0 && proxyObservations == 0
+                ? "unavailable"
+                : unassignedTotal > 0
+                    ? "site-partial"
+                    : "site";
 
         return Results.Ok(new
         {
@@ -1547,11 +1781,29 @@ internal static class NocPlatform
             site = siteFilter,
             sites,
             generatedAt = now,
+            coverage = new
+            {
+                mode = "full-window-aggregate",
+                hopSemantics = "per-hop-observations",
+                windowHours,
+                siteScope = overallSiteScope,
+                firewallScope,
+                haproxyScope,
+                traefikScope,
+                unassignedFirewallObservations = unassignedFwTotal,
+                unassignedHaproxyObservations = unassignedHaproxyRequests,
+                unassignedTraefikObservations = unassignedTraefikRequests,
+            },
             internet = new
             {
-                totalEvents = totalIngress,
-                allowedEvents = fwAllowed + traefikRequests,
+                // Firewall edge observations only; downstream proxy hops (HAProxy/Traefik) are tracked separately
+                // so a single request observed at multiple hops is never summed as multiple unique requests.
+                totalEvents = fwTotal,
+                passedEvents = fwPassed,
+                allowedEvents = fwPassed,
                 blockedEvents = fwBlocked,
+                otherActionEvents = fwOtherAction,
+                proxyObservations,
                 activeAlerts,
                 status = internetStatus,
             },
