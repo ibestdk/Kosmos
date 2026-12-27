@@ -345,6 +345,33 @@ html:has(.console) { scroll-padding-top: 66px; }
 .noc-flow-edge { transition: opacity 160ms ease; }
 .noc-flow-edge[data-dimmed="true"] { opacity: .18; }
 .noc-flow-stream { animation: noc-flow-dash 1.35s linear infinite; }
+.noc-flow-shell.is-surging .noc-flow-stream { animation-duration: .55s; }
+.noc-flow-shell.is-surging .noc-flow-canvas {
+  border-color: color-mix(in srgb, #2dd4bf 70%, var(--border));
+  box-shadow: 0 0 0 1px color-mix(in srgb, #2dd4bf 35%, transparent), 0 0 24px color-mix(in srgb, #38bdf8 18%, transparent);
+  transition: border-color 220ms ease, box-shadow 220ms ease;
+}
+.noc-live-pill {
+  display: inline-flex; align-items: center; gap: .32rem;
+  padding: .14rem .5rem; border-radius: 999px; font-size: .7rem; font-weight: 650;
+  border: 1px solid color-mix(in srgb, #10b981 38%, var(--border));
+  background: color-mix(in srgb, #10b981 12%, var(--card)); color: #10b981;
+  transition: background 200ms ease, border-color 200ms ease, color 200ms ease, box-shadow 200ms ease;
+}
+.noc-live-pill i {
+  display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: currentColor;
+  animation: noc-flow-pulse 1.8s ease-in-out infinite;
+}
+.noc-live-pill.is-surging {
+  border-color: color-mix(in srgb, #38bdf8 75%, var(--border));
+  background: color-mix(in srgb, #38bdf8 20%, var(--card)); color: #38bdf8;
+  box-shadow: 0 0 12px color-mix(in srgb, #38bdf8 35%, transparent);
+}
+.connection-map-visual.is-surging {
+  border-color: color-mix(in srgb, #38bdf8 65%, var(--border));
+  box-shadow: 0 0 18px color-mix(in srgb, #2dd4bf 20%, transparent);
+  transition: border-color 220ms ease, box-shadow 220ms ease;
+}
 .noc-flow-beacon { animation: noc-flow-pulse 2.2s ease-in-out infinite; }
 .noc-flow-shell.is-paused .noc-flow-stream,
 .noc-flow-shell.is-paused .noc-flow-beacon,
