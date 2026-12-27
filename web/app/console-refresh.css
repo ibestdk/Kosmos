@@ -328,7 +328,7 @@ html:has(.console) { scroll-padding-top: 66px; }
     radial-gradient(circle at 82% 50%, color-mix(in srgb, #2dd4bf 10%, transparent), transparent 52%),
     color-mix(in srgb, var(--card) 92%, var(--background));
 }
-.noc-flow-svg { display: block; width: 100%; min-width: 680px; height: auto; max-height: 440px; }
+.noc-flow-svg { display: block; width: 100%; min-width: 680px; height: auto; max-height: 472px; }
 .noc-flow-stage {
   fill: var(--muted-foreground); font-size: 10.5px; font-weight: 700; letter-spacing: .12em;
 }
