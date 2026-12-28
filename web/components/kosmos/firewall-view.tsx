@@ -19,7 +19,9 @@ function result(event: Event) {
   return event.httpStatus != null ? "HTTP " + event.httpStatus : event.action || "—";
 }
 
-export function FirewallView({ query, navigate, title = "Firewall" }: { query: Query; navigate: Navigate; title?: string }) {
+export function FirewallView({ query, navigate, title = "Firewall", evidenceSearch }: {
+  query: Query; navigate: Navigate; title?: string; evidenceSearch?: boolean;
+}) {
   const before = query.before;
   const filters = Object.fromEntries(Object.entries(query).filter(([key]) => !["before", "beforeId", "until"].includes(key)));
   const kind = filters.kind ?? "Firewall";
@@ -42,17 +44,17 @@ export function FirewallView({ query, navigate, title = "Firewall" }: { query: Q
     kind === "all" ? ["Blocked", "Passed", "Detected", "Dropped", "HAProxy"] : ["Blocked", "Passed"];
   const reset = () => apply({ kind, hours });
   return <>
-    <div className="page-heading"><div><h1>{title}</h1><p>Explore normalized events received from OPNsense</p></div></div>
+    {!evidenceSearch && <div className="page-heading"><div><h1>{title}</h1><p>Explore normalized events received from OPNsense</p></div></div>}
     <div className="stack">
       <Panel title="Event filters">
         {filters.rangeFrom && filters.rangeUntil && <p className="muted">
           Evidence window · {date(filters.rangeFrom)} – {date(filters.rangeUntil)}
         </p>}
-        <div className="actions" aria-label="Firewall event sources">{sources.map((source, i) => {
+        {!evidenceSearch && <div className="actions" aria-label="Firewall event sources">{sources.map((source, i) => {
           const next = i === 0 ? "all" : source;
           return <Button key={source} type="button" size="sm" variant={kind === next ? "secondary" : "outline"}
             aria-pressed={kind === next} onClick={() => apply({ kind: next, hours, firewall: filters.firewall || "" })}>{source}</Button>;
-        })}</div>
+        })}</div>}
         <form className="filters firewall-filters" key={searchString(filters)} onSubmit={submit}>
           {!filters.rangeFrom && <Choice name="hours" label="Firewall time window" options={periods} value={hours} />}
           <Field name="firewall" label="Firewall name" value={filters.firewall} />
@@ -86,7 +88,7 @@ export function FirewallView({ query, navigate, title = "Firewall" }: { query: Q
         if (before) apply(filters);
         else refresh();
       }}>Refresh latest</Button>}>
-        {!value ? <State error={error} retry={refresh} /> : <>
+        {!value || evidenceSearch && error ? <State error={error} retry={refresh} /> : <>
           {!value.enabled && <p className="muted">Direct syslog receiver is off. Showing any previously received records.</p>}
           <div className="health-grid firewall-summary">
             <div><span>Matching events</span><strong>{total.toLocaleString()}</strong></div>
@@ -99,7 +101,7 @@ export function FirewallView({ query, navigate, title = "Firewall" }: { query: Q
             <tbody>{value.items.map(row => <Fragment key={row.id}><tr>
               <td>{date(row.occurredAt || row.receivedAt)}</td><td>{row.kind}</td><td><Pill>{result(row)}</Pill></td>
               <td><button type="button" className="ip-link" onClick={() => navigate("investigation", {
-                ip: row.sourceIp, firewall: row.firewall, hours: String(Math.min(168, Number(hours))),
+                 ip: row.sourceIp, firewall: row.firewall, hours: String(Math.min(168, Number(hours))), ...(evidenceSearch ? { source: row.kind } : {}),
               })}>{row.sourceIp}</button></td>
               <td>{row.destinationIp || row.backend || "—"}{row.destinationPort != null && " · " + row.destinationPort}</td>
               <td>{row.interface || "—"}</td><td>{row.protocol || "—"}</td>
