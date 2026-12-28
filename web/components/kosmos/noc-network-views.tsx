@@ -12,6 +12,7 @@ import { NocRecordsPanel, statusTone, type NocRecordItem } from "./noc-records-p
 import { NocMarkdown } from "./noc-markdown";
 import { NocWanHeatmapPanel } from "./noc-wan-heatmap";
 import { NocSwitchPortMatrix } from "./noc-switch-matrix";
+import { NocDiagnosticsWorkbench } from "./noc-diagnostics-workbench";
 import { cubicPath, FlowCanvas, FlowCard, flowColor, FlowEdge } from "./noc-flow-kit";
 
 type TopologyResponse = {
@@ -501,6 +502,7 @@ export function NocNetworkSectionView(props: ViewProps) {
                 )}
               </Panel>
             </div>
+            <NocDiagnosticsWorkbench user={user} revision={revision} defaultMode="latency" />
           </>
         )}
       </div>
