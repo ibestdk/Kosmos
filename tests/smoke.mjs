@@ -315,6 +315,28 @@ for (const chart of ["wazuh-severity-chart", "wazuh-mitre", "wazuh-trend-chart",
 }
 const usageSeries = await viewer.request("/overview/charts/assets-resource-chart");
 assert(usageSeries.rows.some(row => row.label === "CPU" && row.bucket && row.value > 0));
+const graphsViewer = await viewer.request("/overview/graphs/summary?hours=24");
+assert.equal(graphsViewer.operate, false);
+assert.equal(graphsViewer.areaTraffic.length, 0);
+assert(Array.isArray(graphsViewer.timeline) && Array.isArray(graphsViewer.siteBars) && Array.isArray(graphsViewer.postureRadar));
+assert.equal(graphsViewer.postureRadar.length, 6);
+assert(Array.isArray(graphsViewer.neuralTopology?.layers) && graphsViewer.neuralTopology.layers.length === 4);
+const graphsOperator = await operator.request("/overview/graphs/summary?hours=24");
+assert.equal(graphsOperator.operate, true);
+assert(Array.isArray(graphsOperator.areaTraffic));
+assert(graphsOperator.usageTimeline.length > 0);
+const graphLayout = {
+  desktop: [
+    { id: "graph-neural-topology", x: 0, y: 0, w: 24, h: 14 },
+    { id: "graph-pie-severity", x: 0, y: 14, w: 12, h: 12 },
+  ],
+  mobile: [
+    { id: "graph-neural-topology", x: 0, y: 0, w: 12, h: 14 },
+    { id: "graph-pie-severity", x: 0, y: 14, w: 12, h: 12 },
+  ],
+};
+await operator.request(dashboardPath, { method: "PUT", body: graphLayout, expected: 204 });
+await operator.request(dashboardPath, { method: "DELETE", expected: 204 });
 for (const status of ["Healthy", "Unknown", "Stale"]) assert(summary.states.some(x => x.status === status), status + " should be present");
 const assets = await viewer.request("/assets?site=" + site);
 assert(assets.items.some(x => x.status === "Healthy" && x.metrics?.cpu === 38.6));

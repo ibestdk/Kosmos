@@ -216,15 +216,18 @@ test.describe.serial("Operations dashboard and workflows", () => {
     await page.getByRole("button", { name: "Customize dashboard" }).click();
     await page.getByRole("button", { name: "Remove AI usage today (UTC)", exact: true }).click();
     await expect(page.getByRole("article", { name: "AI usage today (UTC)", exact: true })).toHaveCount(0);
-    await page.getByLabel("Widget to add").selectOption("ai");
-    await page.getByRole("button", { name: "Add widget" }).click();
+    await page.getByRole("button", { name: /^Add widget/ }).click();
+    const pickerDialog = page.getByRole("dialog", { name: "Add dashboard widget" });
+    await expect(pickerDialog).toBeVisible();
+    await pickerDialog.getByRole("button", { name: "Add AI usage today (UTC)", exact: true }).click();
     await expect(page.getByRole("article", { name: "AI usage today (UTC)", exact: true })).toBeAttached();
+    await pickerDialog.getByRole("button", { name: "Done", exact: true }).click();
     await page.getByRole("button", { name: "Remove Asset health", exact: true }).click();
     if (process.env.KOSMOS_OPNSENSE_FIREWALL) {
-      await page.getByLabel("Widget to add").selectOption("firewall");
-      await page.getByRole("button", { name: "Add widget" }).click();
-      await page.getByLabel("Widget to add").selectOption("haproxy");
-      await page.getByRole("button", { name: "Add widget" }).click();
+      await page.getByRole("button", { name: /^Add widget/ }).click();
+      await pickerDialog.getByRole("button", { name: "Add OPNsense firewall", exact: true }).click();
+      await pickerDialog.getByRole("button", { name: "Add HAProxy traffic", exact: true }).click();
+      await pickerDialog.getByRole("button", { name: "Done", exact: true }).click();
     }
 
     await map.scrollIntoViewIfNeeded();
@@ -322,8 +325,10 @@ test.describe.serial("Operations dashboard and workflows", () => {
 
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.getByRole("button", { name: "Customize dashboard" }).click();
-    await page.getByLabel("Widget to add").selectOption("zabbix-sites");
-    await page.getByRole("button", { name: "Add widget" }).click();
+    await page.getByRole("button", { name: /^Add widget/ }).click();
+    const pickerDialog = page.getByRole("dialog", { name: "Add dashboard widget" });
+    await pickerDialog.getByRole("button", { name: "Add Active Zabbix problems by site", exact: true }).click();
+    await pickerDialog.getByRole("button", { name: "Done", exact: true }).click();
     const added = page.getByRole("button", { name: "Move or resize Active Zabbix problems by site" });
     const addedGrip = await stableBox(added);
     await page.mouse.move(addedGrip.x + 12, addedGrip.y + addedGrip.height / 2);
@@ -352,10 +357,10 @@ test.describe.serial("Operations dashboard and workflows", () => {
 
     await page.getByRole("button", { name: "Customize dashboard" }).click();
     await page.getByRole("button", { name: "Reset to default" }).click();
-    await page.getByLabel("Widget to add").selectOption("fw-volume");
-    await page.getByRole("button", { name: "Add widget" }).click();
-    await page.getByLabel("Widget to add").selectOption("fw-block-heatmap");
-    await page.getByRole("button", { name: "Add widget" }).click();
+    await page.getByRole("button", { name: /^Add widget/ }).click();
+    await pickerDialog.getByRole("button", { name: "Add Firewall pass and block trend", exact: true }).click();
+    await pickerDialog.getByRole("button", { name: "Add Firewall blocks by day and hour", exact: true }).click();
+    await pickerDialog.getByRole("button", { name: "Done", exact: true }).click();
     await page.getByRole("button", { name: "Save layout" }).click();
     await expect(page.getByRole("article", { name: "Asset health", exact: true })).toBeAttached();
     const flow = page.getByRole("article", { name: "Firewall pass and block trend", exact: true });

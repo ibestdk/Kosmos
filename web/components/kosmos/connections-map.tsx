@@ -28,6 +28,7 @@ import {
 } from "./map-arcs";
 import { MAP_SOURCES, type MapSource } from "./map-sources";
 import { computeSurgeIntensity, useLivePulse } from "./use-live-pulse";
+import { computeBarPct, wellKnownPortService } from "./dashboard-graphs-model";
 
 export type { MapSource };
 
@@ -164,9 +165,111 @@ export function ConnectionsMap({
         </div>
         {category === "geoip" && !value?.geoRulesConfigured && <p className="muted">Configure OPNsense GeoIP blocking rule IDs to use this filter.</p>}
         {category === "ioc" && <p className="muted">Blocked source IPs matched against the current KOSMOS indicator list. A match does not identify the blocking rule.</p>}
-        {value && typeof value.unique === "number" && <div className="health-grid"><div><span>Unique source IPs</span><strong>{value.unique.toLocaleString()}</strong></div>
-          <div><span>Top destination ports</span><strong>{value.ports?.map(row => row.port + " · " + row.count.toLocaleString()).join(", ") || "—"}</strong></div>
-          <div><span>Top destination hosts (IP)</span><strong>{value.hosts?.length ? value.hosts.map((row, index) => <span key={row.key}>{index > 0 && ", "}<Country code={row.country} flagOnly unknown="" /> {row.key} · {row.count.toLocaleString()}</span>) : "—"}</strong></div></div>}
+        {value && typeof value.unique === "number" && (() => {
+          const topPorts = (value.ports ?? []).slice(0, 8);
+          const topHosts = (value.hosts ?? []).slice(0, 8);
+          const maxPortCount = Math.max(1, ...topPorts.map(p => p.count));
+          const totalPortCount = Math.max(1, topPorts.reduce((sum, p) => sum + p.count, 0));
+          const maxHostCount = Math.max(1, ...topHosts.map(h => h.count));
+          const totalHostCount = Math.max(1, topHosts.reduce((sum, h) => sum + h.count, 0));
+          const avgPerIp = value.unique > 0 && totalCount !== null ? totalCount / value.unique : null;
+          const activeFilterLabel = category === "geoip" ? "GeoIP Blocked" : category === "ioc" ? "IOC Blocked" : action === "all" ? "All actions" : action;
+          return (
+            <div className="connection-insights-grid" aria-label="OPNsense connection summary">
+              <div className="insight-card insight-card-kpi">
+                <div className="insight-card-head">
+                  <span className="insight-card-title">Unique source IPs</span>
+                  <span className="insight-filter-pill">{activeFilterLabel}</span>
+                </div>
+                <strong className="insight-kpi-value">{value.unique.toLocaleString()}</strong>
+                <div className="insight-kpi-meta">
+                  <div>
+                    <span>Avg / source IP</span>
+                    <strong>{avgPerIp !== null ? avgPerIp.toLocaleString(undefined, { maximumFractionDigits: 1 }) : "—"}</strong>
+                  </div>
+                  <div>
+                    <span>Top ports tracked</span>
+                    <strong>{topPorts.length}</strong>
+                  </div>
+                  <div>
+                    <span>Top hosts tracked</span>
+                    <strong>{topHosts.length}</strong>
+                  </div>
+                </div>
+              </div>
+
+              <div className="insight-card">
+                <div className="insight-card-head">
+                  <span className="insight-card-title">Top destination ports</span>
+                  <span className="muted">{topPorts.length ? `Top ${topPorts.length}` : "No ports"}</span>
+                </div>
+                {topPorts.length ? (
+                  <ul className="insight-rank-list" aria-label="Top destination ports">
+                    {topPorts.map(row => {
+                      const service = wellKnownPortService(row.port);
+                      const share = Math.round((row.count / totalPortCount) * 1000) / 10;
+                      return (
+                        <li key={row.port} className="insight-rank-row">
+                          <div className="insight-rank-main">
+                            <span className="insight-port-badge">{row.port}</span>
+                            {service && <span className="insight-service-tag">{service}</span>}
+                          </div>
+                          <div className="insight-rank-nums">
+                            <strong>{row.count.toLocaleString()}</strong>
+                            <small>{share}%</small>
+                          </div>
+                          <div className="insight-rank-track" aria-hidden="true">
+                            <span className="insight-rank-bar insight-rank-bar-port" style={{ width: `${computeBarPct(row.count, maxPortCount)}%` }} />
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                ) : <p className="muted">No destination port traffic in this range.</p>}
+              </div>
+
+              <div className="insight-card">
+                <div className="insight-card-head">
+                  <span className="insight-card-title">Top destination hosts (IP)</span>
+                  <span className="muted">{topHosts.length ? `Top ${topHosts.length}` : "No hosts"}</span>
+                </div>
+                {topHosts.length ? (
+                  <ul className="insight-rank-list" aria-label="Top destination hosts (IP)">
+                    {topHosts.map(row => {
+                      const share = Math.round((row.count / totalHostCount) * 1000) / 10;
+                      return (
+                        <li key={row.key} className="insight-rank-row insight-rank-row-host">
+                          <div className="insight-rank-main">
+                            <Country code={row.country} flagOnly unknown="" />
+                            <code className="insight-host-ip" title={row.key}>{row.key}</code>
+                          </div>
+                          <div className="insight-rank-nums">
+                            <strong>{row.count.toLocaleString()}</strong>
+                            <small>{share}%</small>
+                            {investigate && (
+                              <button
+                                type="button"
+                                className="insight-host-action"
+                                title={`Investigate ${row.key}`}
+                                aria-label={`Investigate ${row.key}`}
+                                onClick={() => investigate(row.key)}
+                              >
+                                <Search size={12} />
+                              </button>
+                            )}
+                          </div>
+                          <div className="insight-rank-track" aria-hidden="true">
+                            <span className="insight-rank-bar insight-rank-bar-host" style={{ width: `${computeBarPct(row.count, maxHostCount)}%` }} />
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                ) : <p className="muted">No destination hosts in this range.</p>}
+              </div>
+            </div>
+          );
+        })()}
         {lockedSource ? (
           <details className="connection-policy-details">
             <summary>Policy before / after comparison</summary>
@@ -278,6 +381,12 @@ export function WorldMap({ mapped, selected, onSelect, label = "World map of con
   const [arcsPaused, setArcsPaused] = useState(false);
   const surgeUntilRef = useRef(0);
   const prevSurgeRef = useRef(surgeSignal);
+  const mappedRef = useRef(mapped);
+  const selectedRef = useRef(selected);
+  const hoveredRef = useRef(hovered);
+  const arcsPausedRef = useRef(arcsPaused);
+  const rebuildRef = useRef<(() => void) | null>(null);
+  const syncLoopRef = useRef<(() => void) | null>(null);
   const drag = useRef<{ pointerId: number; startX: number; startY: number; origin: MapViewport; moved: boolean } | null>(null);
 
   useEffect(() => {
@@ -288,8 +397,17 @@ export function WorldMap({ mapped, selected, onSelect, label = "World map of con
   }, [surgeSignal]);
 
   useEffect(() => {
+    mappedRef.current = mapped;
+    selectedRef.current = selected;
     viewportRef.current = viewport;
-  }, [viewport]);
+    hoveredRef.current = hovered;
+    rebuildRef.current?.();
+  }, [mapped, selected, viewport, hovered]);
+
+  useEffect(() => {
+    arcsPausedRef.current = arcsPaused;
+    syncLoopRef.current?.();
+  }, [arcsPaused]);
 
   const hitTest = useCallback((clientX: number, clientY: number) => {
     const canvas = element.current;
@@ -427,7 +545,8 @@ export function WorldMap({ mapped, selected, onSelect, label = "World map of con
 
         // Animated comet gliding from origin country -> Thailand
         if (!arc.dimmed) {
-          const t = prefersReducedMotion || arcsPaused
+          const paused = prefersReducedMotion || arcsPausedRef.current;
+          const t = paused
             ? 0.58
             : (nowMs * arc.speed + arc.phase) % 1;
           const tailSteps = 6;
@@ -452,8 +571,9 @@ export function WorldMap({ mapped, selected, onSelect, label = "World map of con
       }
 
       // Pulsing destination hub beacon on Thailand (Bangkok) + SignalR live arrival shockwave
-      const pulse = prefersReducedMotion || arcsPaused ? 0.35 : ((nowMs * 0.00055) % 1);
-      const surge = prefersReducedMotion || arcsPaused ? 0 : computeSurgeIntensity(nowMs, surgeUntilRef.current, 2400);
+      const paused = prefersReducedMotion || arcsPausedRef.current;
+      const pulse = paused ? 0.35 : ((nowMs * 0.00055) % 1);
+      const surge = paused ? 0 : computeSurgeIntensity(nowMs, surgeUntilRef.current, 2400);
       context.save();
       if (surge > 0.01) {
         const wave = 1 - surge;
@@ -497,13 +617,17 @@ export function WorldMap({ mapped, selected, onSelect, label = "World map of con
       }
     }
 
-    function startLoop() {
-      stopLoop();
-      if (prefersReducedMotion || arcsPaused || !thPoint || arcs.length === 0) {
-        paintFrame(performance.now());
+    function syncLoop() {
+      const shouldAnimate = !prefersReducedMotion && !arcsPausedRef.current && !!thPoint && arcs.length > 0;
+      paintFrame(performance.now());
+      if (!shouldAnimate) {
+        stopLoop();
         return;
       }
+      if (rafId) return;
       const tick = (now: number) => {
+        rafId = 0;
+        if (prefersReducedMotion || arcsPausedRef.current || !thPoint || arcs.length === 0) return;
         paintFrame(now);
         rafId = window.requestAnimationFrame(tick);
       };
@@ -514,14 +638,18 @@ export function WorldMap({ mapped, selected, onSelect, label = "World map of con
       if (!canvas || !context || !baseCtx) return;
       const { width, height } = canvas.getBoundingClientRect();
       if (width < 16 || height < 16) return;
-      const clamped = clampMapViewport(viewport, width, height);
+      const clamped = clampMapViewport(viewportRef.current, width, height);
       const ratio = Math.min(window.devicePixelRatio || 1, 2);
       const pxW = Math.round(width * ratio);
       const pxH = Math.round(height * ratio);
-      canvas.width = pxW;
-      canvas.height = pxH;
-      baseCanvas.width = pxW;
-      baseCanvas.height = pxH;
+      if (canvas.width !== pxW || canvas.height !== pxH) {
+        canvas.width = pxW;
+        canvas.height = pxH;
+      }
+      if (baseCanvas.width !== pxW || baseCanvas.height !== pxH) {
+        baseCanvas.width = pxW;
+        baseCanvas.height = pxH;
+      }
 
       currentScale = clamped.scale;
       currentTx = clamped.tx;
@@ -543,7 +671,10 @@ export function WorldMap({ mapped, selected, onSelect, label = "World map of con
         ocean: color("ocean"), grid: color("grid"), land: color("land"), border: color("border"),
         outline: color("outline"), active: color("active"), selected: color("selected"),
       };
-      const largest = Math.max(1, ...Array.from(mapped.values(), row => row.count));
+      const currentMapped = mappedRef.current;
+      const currentSelected = selectedRef.current;
+      const currentHovered = hoveredRef.current;
+      const largest = Math.max(1, ...Array.from(currentMapped.values(), row => row.count));
       const strokeScale = 1 / Math.pow(clamped.scale, 0.72);
 
       baseCtx.save();
@@ -574,10 +705,10 @@ export function WorldMap({ mapped, selected, onSelect, label = "World map of con
       for (const country of world.features) {
         const id = String(country.id);
         featureById.set(id, country);
-        const row = mapped.get(id);
+        const row = currentMapped.get(id);
         const count = row?.count || 0;
-        const isSelected = Boolean(selected && row?.country === selected);
-        const isHovered = hovered?.id === id;
+        const isSelected = Boolean(currentSelected && row?.country === currentSelected);
+        const isHovered = currentHovered?.id === id;
         if (isHovered) hoveredFeature = country;
         if (isSelected) selectedFeature = country;
 
@@ -627,11 +758,11 @@ export function WorldMap({ mapped, selected, onSelect, label = "World map of con
 
       // Build origin-country -> Thailand arc geometry
       thPoint = projection(THAILAND_COORDS) ?? null;
-      const focusCode = selected ?? (hovered && hovered.count > 0 ? hovered.code ?? null : null);
+      const focusCode = currentSelected ?? (currentHovered && currentHovered.count > 0 ? currentHovered.code ?? null : null);
       const nextArcs: RenderedArc[] = [];
       if (thPoint) {
         const [tx, ty] = thPoint;
-        const entries = [...mapped.entries()]
+        const entries = [...currentMapped.entries()]
           .filter(([, row]) => row.count > 0 && row.country !== "TH")
           .sort((a, b) => b[1].count - a[1].count)
           .slice(0, 24);
@@ -665,16 +796,25 @@ export function WorldMap({ mapped, selected, onSelect, label = "World map of con
         });
       }
       arcs = nextArcs;
-      startLoop();
+      syncLoop();
     }
 
+    rebuildRef.current = draw;
+    syncLoopRef.current = syncLoop;
     const resize = new ResizeObserver(draw);
     resize.observe(canvas);
     const theme = new MutationObserver(draw);
     theme.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
     draw();
-    return () => { stopLoop(); resize.disconnect(); theme.disconnect(); projectionRef.current = null; };
-  }, [mapped, selected, viewport, hovered, arcsPaused]);
+    return () => {
+      stopLoop();
+      resize.disconnect();
+      theme.disconnect();
+      rebuildRef.current = null;
+      syncLoopRef.current = null;
+      projectionRef.current = null;
+    };
+  }, []);
 
   function onPointerDown(event: PointerEvent<HTMLCanvasElement>) {
     if (event.button !== 0) return;
@@ -698,7 +838,10 @@ export function WorldMap({ mapped, selected, onSelect, label = "World map of con
         if (activeDrag.origin.scale > 1.001) {
           setDragging(true);
           const { width, height } = event.currentTarget.getBoundingClientRect();
-          setViewport(panMapBy(activeDrag.origin, dx, dy, width, height));
+          const next = panMapBy(activeDrag.origin, dx, dy, width, height);
+          viewportRef.current = next;
+          rebuildRef.current?.();
+          setViewport(next);
         }
       }
       return;

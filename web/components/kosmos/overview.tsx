@@ -6,6 +6,7 @@ import { type Incident, type Integration, type Navigate, date, levels, useRead }
 import { type DashboardLayout, type WidgetId, widgetAccess, widgetTitles } from "./dashboard-layout";
 import { SourceWidget, sourceWidgets } from "./source-widgets";
 import { chartIds } from "./chart-catalog";
+import { GRAPH_WIDGET_IDS, type GraphWidgetId } from "./dashboard-graphs-model";
 import { Panel, Pill, State } from "./shared";
 import { IngressFlowWidget } from "./ingress-flow-widget";
 
@@ -28,6 +29,10 @@ const ProxyWidget = dynamic(() => import("./haproxy").then(mod => mod.ProxyWidge
 const ChartWidget = dynamic(() => import("./chart-widget").then(mod => mod.ChartWidget), {
   ssr: false,
   loading: () => <State>Loading chart…</State>,
+});
+const DashboardGraphWidget = dynamic(() => import("./dashboard-graphs").then(mod => mod.DashboardGraphWidget), {
+  ssr: false,
+  loading: () => <State>Loading graph…</State>,
 });
 
 type OverviewData = { now: string; freshness: string; hours: number; active: number; assets: number;
@@ -69,12 +74,16 @@ export function Overview({ hours, revision, navigate, admin, operate, mode }: {
   const chartWidgets = Object.fromEntries(chartIds.map(id => [id, canAdd(id) ?
     <ChartWidget id={id} hours={data.hours} /> :
     <Panel title={widgetTitles[id]}><State>Access restricted.</State></Panel>])) as Record<typeof chartIds[number], ReactNode>;
+  const graphWidgets = Object.fromEntries(GRAPH_WIDGET_IDS.map(id => [id, canAdd(id) ?
+    <DashboardGraphWidget id={id} hours={data.hours} revision={revision} /> :
+    <Panel title={widgetTitles[id]}><State>Available to operators and administrators.</State></Panel>])) as Record<GraphWidgetId, ReactNode>;
   const investigate = (ip: string, firewall = "") => navigate("investigation", { ip, firewall, hours: String(data.hours) });
   const openFirewallIp = (ip: string) => navigate("firewall", { sourceIp: ip, hours: String(data.hours) });
   const mapNavProps = operate ? { investigate: (ip: string) => investigate(ip), openFirewallIp } : {};
   const widgets: Record<WidgetId, ReactNode> = {
     ...systemWidgets,
     ...chartWidgets,
+    ...graphWidgets,
     firewall: operate ? <FirewallWidget hours={data.hours} revision={revision} investigate={investigate}
       openEvents={() => navigate("firewall", { hours: String(data.hours) })} /> :
       <Panel title={widgetTitles.firewall}><State>Available to operators and administrators.</State></Panel>,

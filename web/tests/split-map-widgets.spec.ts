@@ -127,17 +127,18 @@ test("Custom Dashboard allows adding separate Wazuh and OPNsense map widgets ind
 
   await page.goto("/noc");
   await page.getByRole("button", { name: "Customize dashboard" }).click();
+  await page.getByRole("button", { name: /^Add widget/ }).click();
 
-  const picker = page.getByLabel("Widget to add");
-  await picker.selectOption("map-wazuh");
-  await page.getByRole("button", { name: "Add widget" }).click();
+  const dialog = page.getByRole("dialog", { name: "Add dashboard widget" });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("tab", { name: /^Connection Maps/ }).click();
+
+  await dialog.getByRole("button", { name: "Add Wazuh connection map", exact: true }).click();
+  await dialog.getByRole("button", { name: "Add OPNsense connection map", exact: true }).click();
+  await dialog.getByRole("button", { name: "Add Other sources connection map", exact: true }).click();
+  await dialog.getByRole("button", { name: "Done", exact: true }).click();
+
   await expect(page.getByRole("button", { name: "Move or resize Wazuh connection map", exact: true })).toBeVisible();
-
-  await picker.selectOption("map-opnsense");
-  await page.getByRole("button", { name: "Add widget" }).click();
   await expect(page.getByRole("button", { name: "Move or resize OPNsense connection map", exact: true })).toBeVisible();
-
-  await picker.selectOption("map-other");
-  await page.getByRole("button", { name: "Add widget" }).click();
   await expect(page.getByRole("button", { name: "Move or resize Other sources connection map", exact: true })).toBeVisible();
 });
