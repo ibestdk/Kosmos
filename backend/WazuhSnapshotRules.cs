@@ -30,9 +30,9 @@ internal static class WazuhSnapshotRules
                 finalized.Outcome == (complete ? Decision.Replace : Decision.RecordHealth);
             return identical ? Decision.Replay : Decision.Conflict;
         }
-        if (snapshot.ObservedAt > now.AddMinutes(5)) return Decision.Invalid;
         if (snapshot.Sequence <= stream.FinalizedSequence || snapshot.ObservedAt < stream.LastCompleteAt)
             return Decision.Conflict;
+        if (snapshot.ObservedAt > now.AddMinutes(5)) return Decision.Invalid;
         if (complete && !snapshot.CoverageConfirmed) return Decision.Invalid;
         return complete ? Decision.Replace : Decision.RecordHealth;
     }
