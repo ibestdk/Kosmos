@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.24.0
+
+### Dashboard UX, WorldMap Stability & Graph Analytics
+- **Zero-Flicker WorldMap Panning While Animated:** Eliminated canvas blanking during pointer drag while flight-arc animations are running by preserving canvas pixel buffers unless dimensions change, keeping observers and `requestAnimationFrame` mounted across pans, and blitting base map + animated Thailand arcs synchronously on every frame.
+- **Redesigned OPNsense Connection Insights Cards:** Replaced wrapped comma-separated text walls for `Unique source IPs`, `Top destination ports`, and `Top destination hosts (IP)` with a structured 3-column insight layout featuring KPI averages, ranked horizontal progress bars, well-known port service badges (`443 HTTPS`, `5355 LLMNR`, `5353 mDNS`, `53 DNS`, `22 SSH`, etc.), share percentages, country flags, monospace IPs, and one-click IP Investigation actions.
+- **Visual Widget Picker Modal:** Replaced the plain `<select>` dropdown in Dashboard Customize mode with an interactive visual modal (`role="dialog"`) offering instant search, category filter tabs, placement status badges, and custom SVG thumbnail previews for every widget type.
+- **10 New Live Graph & Diagram Dashboard Widgets** backed by `GET /api/v1/overview/graphs/summary` (real PostgreSQL telemetry with strict `Operate` role isolation on firewall traffic):
+  - **Event Timeline** (`graph-timeline`) — chronological stream of recent alerts and incidents.
+  - **Resource Usage Timeline** (`graph-usage-timeline`) — multi-series CPU, RAM, Disk, and Network Mbps utilization.
+  - **Site Alerts & Health Bar Graph** (`graph-bar-sites`) — grouped site-level comparison of active alerts, problem assets, and healthy assets.
+  - **Latency & Packet Loss Line Graph** (`graph-line-latency`) — dual-axis hourly avg/p95 latency (ms) and packet loss (%).
+  - **Alert Severity Share Pie / Donut Chart** (`graph-pie-severity`) — interactive severity breakdown with hover readouts.
+  - **Firewall & Traffic Volume Area Graph** (`graph-area-traffic`, Operate role) — layered area graph of Passed, Blocked, Suricata IDS, and HAProxy traffic.
+  - **Neural Network Topology Diagram** (`graph-neural-topology`) — 4-layer animated synaptic diagram (`Edge & Gateways → Services & Sites → Monitored Assets → Alert Signals`) with interactive node path highlighting.
+  - **NOC/SOC Operational Posture Radar Chart** (`graph-radar-posture`) — 6-axis spider chart scoring Asset Health, Service SLA, Alert Hygiene, Link Quality, Probe Health, and Pipelines.
+  - **Fleet Availability & SLA Radial Gauge** (`graph-gauge-sla`) — dual semi-circle gauges for fleet health and service SLA %.
+  - **Event Concentration Treemap** (`graph-treemap-sources`) — proportional treemap highlighting top alert and traffic concentration sources.
+
 ## v0.23.0
 
 ### NOC & Network Operations Platform
