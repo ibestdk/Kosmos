@@ -1,9 +1,9 @@
 import { Button } from "@/components/ui/button";
-import { searchString, type Query, useRead } from "./api";
+import { date, searchString, type Query, useRead } from "./api";
 import { Panel, State } from "./shared";
 import type { ViewProps } from "./views";
 
-type Rule = { label: string; value: number; key: string };
+type Rule = { label: string; value: number; key: string; lastSeen?: string };
 type Entry = { label: string; view: string; query?: Query; access?: "operate" | "admin" };
 
 const groups: { title: string; entries: Entry[] }[] = [
@@ -99,7 +99,8 @@ export function ObservedWazuhRules({ hours: requestedHours, navigate, revision }
       value.length === 0 ? <State>No Wazuh rule groups were reported in this window.</State> :
       <div className="mini-list">{value.map(rule =>
         <button type="button" key={rule.key} onClick={() => navigate("soc", { hours, rule: rule.key })}>
-          <span>{rule.label} <small>Rule {rule.key}</small></span><strong>{rule.value.toLocaleString()}</strong>
+          <span>{rule.label} <small>Rule {rule.key}{rule.lastSeen && <> · Last seen {date(rule.lastSeen)}</>}</small></span>
+          <strong>{rule.value.toLocaleString()}</strong>
         </button>
       )}</div>}
   </Panel>;
