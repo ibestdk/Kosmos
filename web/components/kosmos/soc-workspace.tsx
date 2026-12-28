@@ -1,5 +1,5 @@
 import { Button } from "@/components/ui/button";
-import { type Query, useRead } from "./api";
+import { searchString, type Query, useRead } from "./api";
 import { Panel, State } from "./shared";
 import type { ViewProps } from "./views";
 
@@ -45,6 +45,7 @@ export function SocWorkspace({ query, navigate, revision, user }: ViewProps) {
       <h1>SOC Dashboard</h1>
       <p>Review security signals and open the evidence, response and audit workflows available to your role.</p>
     </div></div>
+    <SocWorkQueue hours={hours} revision={revision} navigate={navigate} />
     <nav className="detail-grid" aria-label="SOC workflows">
       {groups.map(group => {
         const entries = group.entries.filter(entry => !entry.access ||
@@ -66,6 +67,27 @@ export function SocWorkspace({ query, navigate, revision, user }: ViewProps) {
     </Panel>
     <ObservedWazuhRules {...{ hours, navigate, revision }} />
   </div>;
+}
+
+function SocWorkQueue({ hours, revision, navigate }: Pick<ViewProps, "revision" | "navigate"> & { hours: string }) {
+  const newFilter = { hours, team: "New", sort: "severity" };
+  const criticalFilter = { hours, severity: "4", team: "New" };
+  const incidentFilter = { minPriority: "3", status: "Open" };
+  const newAlerts = useRead<{ total: number }>("/alerts?" + searchString({ ...newFilter, source: "wazuh" }), revision);
+  const criticalAlerts = useRead<{ total: number }>("/alerts?" + searchString({ ...criticalFilter, source: "wazuh" }), revision);
+  const incidents = useRead<{ total: number }>("/incidents?" + searchString(incidentFilter), revision);
+  const queues = [
+    { label: "New Wazuh alert groups", data: newAlerts, view: "soc", query: newFilter },
+    { label: "New critical Wazuh alert groups", data: criticalAlerts, view: "soc", query: criticalFilter },
+    { label: "Open high and critical incidents", data: incidents, view: "incidents", query: incidentFilter },
+  ];
+  return <Panel title="Needs attention">
+    <p className="muted">Wazuh groups last seen in the past {hours} hours. Incident counts include all open incidents in the selected priority range.</p>
+    <div className="mini-list">{queues.map(({ label, data, view, query }) =>
+      <button type="button" key={label} onClick={() => navigate(view, query)}>
+        <span>{label}</span><strong>{data.error ? "Unavailable" : data.value?.total?.toLocaleString() ?? "Loading…"}</strong>
+      </button>)}</div>
+  </Panel>;
 }
 
 export function ObservedWazuhRules({ hours: requestedHours, navigate, revision }: Pick<ViewProps, "navigate" | "revision"> & { hours: string }) {
