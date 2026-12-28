@@ -101,6 +101,34 @@ assert.equal(signIns.total, signIns.unknown + signIns.countries.reduce((sum, row
 
 const site = "test-" + suffix;
 await client.request("/sites", { method: "POST", body: { name: site, environment: "Test" }, expected: 204 });
+const grantPath = "/vulnerability-site-grants";
+if (process.env.KOSMOS_TEST_VULNERABILITY_GRANTS === "1") {
+  const secondSite = site + "-other";
+  await client.request("/sites", { method: "POST", body: { name: secondSite, environment: "Test" }, expected: 204 });
+  const { items: accounts } = await client.request("/users");
+  const operatorId = accounts.find(account => account.userName === "operator-" + suffix).id;
+  const adminId = accounts.find(account => account.userName === user).id;
+  const grant = { userId: operatorId, site, granted: true };
+  await guest.request(grantPath + "/mine", { expected: 401 });
+  await viewer.request(grantPath + "/mine", { expected: 403 });
+  await operator.request(grantPath, { method: "PUT", body: grant, expected: 403 });
+  assert.deepEqual(await operator.request(grantPath + "/mine"), []);
+  assert.deepEqual(await client.request(grantPath + "/mine"), []);
+  await client.request(grantPath, { method: "PUT", body: { ...grant, site: "missing-" + suffix }, expected: 404 });
+  await client.request(grantPath, { method: "PUT", body: grant, expected: 204 });
+  await client.request(grantPath, { method: "PUT", body: grant, expected: 204 });
+  await client.request(grantPath, { method: "PUT", body: { userId: adminId, site: secondSite, granted: true }, expected: 204 });
+  assert.deepEqual(await operator.request(grantPath + "/mine"), [site]);
+  assert.deepEqual(await client.request(grantPath + "/mine"), [secondSite]);
+  await client.request(grantPath, { method: "PUT", body: { ...grant, granted: false }, expected: 204 });
+  assert.deepEqual(await operator.request(grantPath + "/mine"), []);
+  const grantAudit = await client.request("/audit?entity=VulnerabilitySiteGrant");
+  assert.equal(grantAudit.items.filter(row => row.action === "Site access granted").length, 2);
+  assert.equal(grantAudit.items.filter(row => row.action === "Site access revoked").length, 1);
+  console.log("PASS vulnerability site grants default-deny, operator isolation, revocation and audit");
+} else {
+  await client.request(grantPath + "/mine", { expected: 404 });
+}
 const integrations = {};
 for (const source of ["zabbix", "wazuh", "traefik", "application"]) {
   const instance = source + "-" + suffix;
