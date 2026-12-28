@@ -21,8 +21,7 @@ internal static class WazuhSnapshotRules
     {
         if (!authorizedAgent) return Decision.NotFound;
         if (snapshot.Id == Guid.Empty || snapshot.Generation < 1 || snapshot.Sequence < 1 ||
-            string.IsNullOrWhiteSpace(snapshot.Fingerprint) || snapshot.ObservedAt == default ||
-            snapshot.ObservedAt > now.AddMinutes(5))
+            string.IsNullOrWhiteSpace(snapshot.Fingerprint) || snapshot.ObservedAt == default)
             return Decision.Invalid;
         if (snapshot.Generation != stream.Generation) return Decision.Conflict;
         if (receipt is { } finalized)
@@ -31,6 +30,7 @@ internal static class WazuhSnapshotRules
                 finalized.Outcome == (complete ? Decision.Replace : Decision.RecordHealth);
             return identical ? Decision.Replay : Decision.Conflict;
         }
+        if (snapshot.ObservedAt > now.AddMinutes(5)) return Decision.Invalid;
         if (snapshot.Sequence <= stream.FinalizedSequence || snapshot.ObservedAt < stream.LastCompleteAt)
             return Decision.Conflict;
         if (complete && !snapshot.CoverageConfirmed) return Decision.Invalid;
