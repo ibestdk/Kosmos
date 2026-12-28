@@ -744,6 +744,10 @@ assert.equal(synthCreated.title, "Edge Health Smoke");
 const synthList = await viewer.request("/noc/synthetic");
 assert(synthList.some(p => p.id === synthCreated.id));
 await operator.request("/noc/synthetic/" + synthCreated.id, { method: "DELETE", expected: 204 });
+const capForecast = await viewer.request("/noc/capacity/forecast?days=14");
+assert.equal(capForecast.days, 14);
+assert(capForecast.summary && typeof capForecast.summary.totalAssets === "number");
+assert(Array.isArray(capForecast.items));
 console.log("PASS NOC Platform APIs (records RBAC/CRUD, topology, unified logs, database health, capacity, AI insights)");
 
 await client.request("/integrations/" + integrations.zabbix.id + "/credential/revoke", { method: "POST", expected: 204 });

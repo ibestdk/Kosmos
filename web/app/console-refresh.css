@@ -530,3 +530,12 @@ html:has(.console) { scroll-padding-top: 66px; }
 .noc-uptime-bar[data-state="up"] { background: #10b981; }
 .noc-uptime-bar[data-state="warn"] { background: #f59e0b; }
 .noc-uptime-bar[data-state="down"] { background: #f43f5e; }
+/* Capacity Forecasting & Days-to-Full Predictor */
+.noc-forecast-row-active { background: color-mix(in srgb, #38bdf8 12%, transparent); }
+.noc-forecast-card {
+  border-radius: .65rem; border: 1px solid var(--border); padding: .85rem;
+  background: color-mix(in srgb, var(--card) 92%, var(--panel-shade));
+  display: flex; flex-direction: column; gap: .7rem;
+}
+.noc-forecast-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; }
+.noc-forecast-svg { width: 100%; height: auto; display: block; }
