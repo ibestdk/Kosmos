@@ -22,6 +22,7 @@ import { SidebarResize, useSidebar } from "./sidebar";
 import { ThreatIntelligence } from "./threat-intelligence";
 import { ObservedWazuhRules, SocWorkspace } from "./soc-workspace";
 import { SocEventSearch } from "./soc-event-search";
+import { SocVulnerabilityView } from "./soc-vulnerability";
 import { ServiceDependencyMap } from "./service-dependency-map";
 import { ShiftHandoverView } from "./shift-handover";
 import { LatencyPacketLossView } from "./latency-loss-view";
@@ -281,6 +282,8 @@ export function Console() {
       <div className="page-heading"><div><h1>Observed Detections</h1><p>Inspect reported Wazuh rule activity. Configured rules are not listed here.</p></div></div>
       <ObservedWazuhRules hours={query.hours || scope} navigate={navigate} revision={realtime} />
     </div>; break;
+    case "soc-vulnerabilities": content = user.role === "Viewer" ? <State error="Operator access required." /> :
+      <SocVulnerabilityView {...props} />; break;
     case "soc": case "alerts": content = <AlertList key={view} {...props} source={view === "soc" ? "wazuh" : undefined} />; break;
     case "alert": content = <AlertDetail {...props} />; break;
     case "operations": content = <OperationsDesk {...props} />; break;

@@ -13,6 +13,7 @@ const groups: { title: string; entries: Entry[] }[] = [
     { label: "Observed Detections", view: "soc-detections" },
     { label: "Alert correlation and triage", view: "operations", query: { tab: "Triage" } },
     { label: "Threat Intelligence and IOC watchlist", view: "threat-intelligence", access: "operate" },
+    { label: "Vulnerability Management", view: "soc-vulnerabilities", access: "operate" },
     { label: "IP Investigation", view: "investigation", access: "operate" },
     { label: "OPNsense firewall events", view: "firewall", query: { kind: "Firewall" }, access: "operate" },
     { label: "Suricata evidence", view: "firewall", query: { kind: "Suricata" }, access: "operate" },

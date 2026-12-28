@@ -8,6 +8,11 @@ public sealed partial class Store(DbContextOptions<Store> options) : IdentityDbC
 {
     public DbSet<Site> Sites => Set<Site>();
     public DbSet<VulnerabilitySiteGrant> VulnerabilitySiteGrants => Set<VulnerabilitySiteGrant>();
+    public DbSet<VulnerabilityStream> VulnerabilityStreams => Set<VulnerabilityStream>();
+    public DbSet<VulnerabilityAgentState> VulnerabilityAgentStates => Set<VulnerabilityAgentState>();
+    public DbSet<VulnerabilityStagedPage> VulnerabilityStagedPages => Set<VulnerabilityStagedPage>();
+    public DbSet<VulnerabilityFinding> VulnerabilityFindings => Set<VulnerabilityFinding>();
+    public DbSet<VulnerabilityReceipt> VulnerabilityReceipts => Set<VulnerabilityReceipt>();
     public DbSet<Integration> Integrations => Set<Integration>();
     public DbSet<Delivery> Deliveries => Set<Delivery>();
     public DbSet<Asset> Assets => Set<Asset>();
@@ -53,6 +58,23 @@ public sealed partial class Store(DbContextOptions<Store> options) : IdentityDbC
         b.Entity<VulnerabilitySiteGrant>().HasKey(x => new { x.UserId, x.Site });
         b.Entity<VulnerabilitySiteGrant>().HasOne<IdentityUser>().WithMany().HasForeignKey(x => x.UserId);
         b.Entity<VulnerabilitySiteGrant>().HasOne<Site>().WithMany().HasForeignKey(x => x.Site);
+        b.Entity<VulnerabilityStream>().HasIndex(x => x.KeyHash).IsUnique();
+        b.Entity<VulnerabilityStream>().HasIndex(x => new { x.IntegrationId, x.Active });
+        b.Entity<VulnerabilityStream>().HasOne<Integration>().WithMany().HasForeignKey(x => x.IntegrationId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<VulnerabilityAgentState>().HasIndex(x => new { x.StreamId, x.AgentId }).IsUnique();
+        b.Entity<VulnerabilityAgentState>().HasIndex(x => new { x.Site, x.AssetId });
+        b.Entity<VulnerabilityAgentState>().HasOne<VulnerabilityStream>().WithMany().HasForeignKey(x => x.StreamId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<VulnerabilityAgentState>().HasOne<Asset>().WithMany().HasForeignKey(x => x.AssetId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<VulnerabilityStagedPage>().HasIndex(x => new { x.StreamId, x.AgentId, x.SnapshotId, x.PageNumber }).IsUnique();
+        b.Entity<VulnerabilityStagedPage>().HasIndex(x => x.ExpiresAt);
+        b.Entity<VulnerabilityStagedPage>().HasOne<VulnerabilityStream>().WithMany().HasForeignKey(x => x.StreamId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<VulnerabilityFinding>().HasIndex(x => new { x.AgentStateId, x.ProviderDocumentId }).IsUnique();
+        b.Entity<VulnerabilityFinding>().HasIndex(x => new { x.Site, x.Severity, x.AssetId });
+        b.Entity<VulnerabilityFinding>().HasIndex(x => new { x.AssetId, x.VulnerabilityId });
+        b.Entity<VulnerabilityFinding>().HasOne<VulnerabilityAgentState>().WithMany().HasForeignKey(x => x.AgentStateId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<VulnerabilityReceipt>().HasIndex(x => new { x.AgentStateId, x.SnapshotId }).IsUnique();
+        b.Entity<VulnerabilityReceipt>().HasIndex(x => new { x.AgentStateId, x.Generation, x.Sequence }).IsUnique();
+        b.Entity<VulnerabilityReceipt>().HasOne<VulnerabilityAgentState>().WithMany().HasForeignKey(x => x.AgentStateId).OnDelete(DeleteBehavior.Cascade);
         b.Entity<Integration>().HasIndex(x => x.KeyHash).IsUnique();
         b.Entity<Delivery>().HasIndex(x => new { x.IntegrationId, x.ExternalEventId, x.EventType }).IsUnique();
         b.Entity<Delivery>().HasIndex(x => new { x.State, x.DueAt });
