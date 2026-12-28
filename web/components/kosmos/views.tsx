@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { request, useRead, searchString, date, levels, teamStates, incidentStates, type Query, type Navigate,
   type User, type Alert, type Asset, type Incident, type Metrics, type Activity, type Page } from "./api";
@@ -22,6 +22,8 @@ type IncidentResponse = { incident: Incident; alerts: Alert[]; assets: Asset[]; 
   services: AffectedService[]; checklistSteps: string[];
   analysisHistory?: { id: string; state: string; error?: string; model: string; result?: string; createdAt: string }[];
   analysis?: { id: string; state: string; error?: string; model: string; result?: string } };
+
+const reviewTemplate = "What happened:\n\nImpact:\n\nConfirmed cause (or unknown):\n\nFollow-up actions:";
 
 function Filters({ query, onApply, children }: { query: Query; onApply: (query: Query) => void; children: ReactNode }) {
   function submit(e: FormEvent<HTMLFormElement>) {
@@ -320,18 +322,41 @@ export function IncidentDetail({ query, navigate, revision, user }: ViewProps) {
     </div><div className="stack">
       <IncidentWorkflow incident={incident} steps={checklistSteps ?? []} canEdit={canEdit} refresh={refresh} />
       {canEdit && <Panel title="Investigation">
-        <ActionForm key={incident.status + incident.owner} submit="Save changes" onSaved={refresh} onSubmit={f => request("/incidents/" + id, "POST", {
-          status: field(f, "status"), owner: optional(f, "owner"), clearOwner: !field(f, "owner"),
-          resolution: field(f, "resolution"), comment: optional(f, "comment"),
-        })}><Choice label="Status" name="status" options={incidentStates} value={incident.status} />
+        <ActionForm key={incident.status + incident.owner} submit="Save changes" onSaved={refresh} onSubmit={f => {
+          const resolution = field(f, "resolution");
+          if (resolution === reviewTemplate && incident.resolution !== reviewTemplate) {
+            throw new Error("Add your review notes or clear the template before saving.");
+          }
+          return request("/incidents/" + id, "POST", {
+            status: field(f, "status"), owner: optional(f, "owner"), clearOwner: !field(f, "owner"),
+            resolution, comment: optional(f, "comment"),
+          });
+        }}><Choice label="Status" name="status" options={incidentStates} value={incident.status} />
           <Field label="Owner username" name="owner" value={incident.owner} />
-          <label className="field wide"><span>Resolution</span><textarea name="resolution" defaultValue={incident.resolution} maxLength={8000} /></label>
+          <ResolutionField incident={incident} />
           <label className="field wide"><span>Comment</span><textarea name="comment" maxLength={4000} /></label>
         </ActionForm>
       </Panel>}
       <Panel title="Activity"><Timeline items={activity} /></Panel>
       <RelatedKnowledgePanel revision={revision} keywords={[incident.title, ...assets.map(a => a.name)]} navigate={navigate} />
     </div></div></>;
+}
+
+function ResolutionField({ incident }: { incident: Incident }) {
+  const input = useRef<HTMLTextAreaElement>(null);
+  const closed = incident.status === "Closed";
+  const [hasNotes, setHasNotes] = useState(!!incident.resolution?.trim());
+  return <div className="wide">
+    <label className="field"><span>Resolution</span><textarea ref={input} name="resolution" defaultValue={incident.resolution}
+      maxLength={8000} onChange={event => setHasNotes(!!event.target.value.trim())} /></label>
+    {closed && <Button size="sm" type="button" variant="outline" disabled={hasNotes} onClick={() => {
+      if (!input.current || input.current.value.trim()) return;
+      input.current.value = reviewTemplate;
+      input.current.focus();
+      input.current.setSelectionRange("What happened:\n".length, "What happened:\n".length);
+      setHasNotes(true);
+    }}>Insert post-incident review template</Button>}
+  </div>;
 }
 
 function RelatedKnowledgePanel({ revision, keywords, navigate }: { revision: number; keywords: string[]; navigate: Navigate }) {
