@@ -56,6 +56,14 @@ export function SocWorkspace({ query, navigate, revision, user }: ViewProps) {
         </Panel>;
       })}
     </nav>
+    <Panel title="Triage shortcuts">
+      <div className="actions">
+        <Button type="button" variant="outline" onClick={() => navigate("soc", { hours, team: "New", sort: "severity" })}>New Wazuh alerts</Button>
+        <Button type="button" variant="outline" onClick={() => navigate("soc", { hours, severity: "4" })}>Critical Wazuh alerts</Button>
+        <Button type="button" variant="outline" onClick={() => navigate("incidents", { mine: "true" })}>My incidents</Button>
+        <Button type="button" variant="outline" onClick={() => navigate("incidents", { minPriority: "3" })}>High and critical incidents</Button>
+      </div>
+    </Panel>
     <ObservedWazuhRules {...{ hours, navigate, revision }} />
   </div>;
 }
