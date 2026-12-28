@@ -197,6 +197,7 @@ NocSyntheticProber.Map(app);
 NocIpam.Map(app);
 NocDiagnostics.Map(app);
 CapacityForecast.Map(app);
+ConfigBackupDiff.Map(app);
 UptimeAgents.Map(app);
 AiApi.Map(app);
 await app.RunAsync();
