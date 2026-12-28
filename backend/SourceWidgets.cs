@@ -47,10 +47,13 @@ internal static class SourceWidgets
                 var rules = await db.Alerts.Where(x => x.Source == "wazuh" && x.LastSeen >= start && x.RuleId != null)
                     .GroupBy(x => x.RuleId!).Select(g => new
                     {
-                        Rule = g.Key, Count = g.LongCount(),
+                        Rule = g.Key, Count = g.LongCount(), LastSeen = g.Max(x => x.LastSeen),
                         Title = g.OrderByDescending(x => x.LastSeen).ThenBy(x => x.Id).Select(x => x.Title).First()
                     }).OrderByDescending(x => x.Count).ThenBy(x => x.Rule).Take(10).ToListAsync(ct);
-                return Results.Ok(rules.Select(x => new Row(x.Title, x.Count, $"Rule {x.Rule} · alert groups", x.Rule)));
+                return Results.Ok(rules.Select(x => new
+                {
+                    Label = x.Title, Value = x.Count, Detail = $"Rule {x.Rule} · alert groups", Key = x.Rule, x.LastSeen
+                }));
             case "zabbix-sites":
                 var sites = await db.Alerts.Where(x => x.Source == "zabbix" && x.SourceStatus == "Active")
                     .GroupBy(x => x.Site).Select(g => new { Site = g.Key, Count = g.LongCount() })
