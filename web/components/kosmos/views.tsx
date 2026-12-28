@@ -10,6 +10,7 @@ import { AssetMetricsPanel } from "./asset-metrics";
 import { IncidentSummaryPanel } from "./incident-summary-panel";
 import { queueContext, returnToQueue } from "./soc-queue";
 import { SocIncidentMetrics } from "./soc-incident-metrics";
+import { SocIncidentFollowUpsPanel } from "./soc-incident-followups";
 import { IncidentAlertPicker } from "./incident-alert-picker";
 import { NocWarRoomPanel } from "./noc-war-room";
 import { NocMarkdown } from "./noc-markdown";
@@ -338,6 +339,7 @@ export function IncidentDetail({ query, navigate, revision, user }: ViewProps) {
       </Panel>
     </div><div className="stack">
       <IncidentWorkflow incident={incident} steps={checklistSteps ?? []} canEdit={canEdit} refresh={refresh} />
+      <SocIncidentFollowUpsPanel incident={incident} canEdit={canEdit} revision={revision} onChanged={refresh} />
       {canEdit && <Panel title="Investigation">
         <ActionForm key={incident.status + incident.owner} submit="Save changes" onSaved={refresh} onSubmit={f => {
           const resolution = field(f, "resolution");

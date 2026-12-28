@@ -375,6 +375,30 @@ const pendingMetrics = await operator.request("/incidents/metrics?" + new URLSea
 }));
 assert.deepEqual(pendingMetrics.summary, { total: 1, acknowledgedSampleCount: 0, resolvedSampleCount: 0,
   meanAcknowledgeSeconds: null, meanResolveSeconds: null });
+// #192 Incident follow-ups & explicit review-ready lifecycle
+await viewer.request(`/incidents/${completed.id}/follow-ups`, { method: "POST", expected: 403, body: { title: "Viewer denied" } });
+await viewer.request(`/incidents/${completed.id}/review-state`, { method: "POST", expected: 403, body: { state: "ReadyForReview" } });
+await operator.request(`/incidents/${pendingSample.id}/review-state`, { method: "POST", expected: 400, body: { state: "ReadyForReview" } });
+await operator.request(`/incidents/${completed.id}/review-state`, { method: "POST", expected: 400, body: { state: "Reviewed" } });
+const readyRes = await operator.request(`/incidents/${completed.id}/review-state`, { method: "POST", expected: 200, body: { state: "ReadyForReview" } });
+assert.equal(readyRes.reviewState, "ReadyForReview");
+const reviewedRes = await operator.request(`/incidents/${completed.id}/review-state`, { method: "POST", expected: 200, body: { state: "Reviewed", comment: "PIR signed off" } });
+assert.equal(reviewedRes.reviewState, "Reviewed");
+await operator.request(`/incidents/${completed.id}/follow-ups`, { method: "POST", expected: 400,
+  body: { title: "Invalid owner", ownerUsername: "nonexistent-user-" + suffix } });
+const followUp = await operator.request(`/incidents/${completed.id}/follow-ups`, { method: "POST", expected: 201,
+  body: { title: "Tighten firewall rule", ownerUsername: "operator-" + suffix, dueAt: new Date(Date.now() + 86_400_000).toISOString() } });
+assert.equal(followUp.status, "Open");
+const updatedFu = await operator.request(`/incidents/${completed.id}/follow-ups/${followUp.id}`, { method: "PATCH", expected: 200,
+  body: { status: "Completed", clearOwner: false, clearDueAt: false } });
+assert.equal(updatedFu.status, "Completed");
+assert(updatedFu.completedAt);
+const fuList = await viewer.request(`/incidents/${completed.id}/follow-ups`);
+assert.equal(fuList.reviewState, "Reviewed");
+assert(fuList.items.some(x => x.id === followUp.id && x.status === "Completed"));
+await operator.request(`/incidents/${completed.id}/follow-ups/${followUp.id}`, { method: "DELETE", expected: 204 });
+const fuAudit = await client.request(`/audit?entity=Incident&action=${encodeURIComponent("Review state changed")}`);
+assert(fuAudit.items.some(row => row.entityId === completed.id));
 const servicePath = "/operations/services/" + service.id;
 const bindingsPath = servicePath + "/bindings";
 await guest.request(bindingsPath, { expected: 401 });

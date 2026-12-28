@@ -646,8 +646,21 @@ namespace Kosmos.Api.Migrations
                     b.Property<string>("Resolution")
                         .HasColumnType("text");
 
+                    b.Property<DateTimeOffset?>("ReviewCompletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("ReviewRequestedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ReviewState")
+                        .IsRequired()
+                        .HasColumnType("text");
+
                     b.Property<Guid?>("ReviewedAnalysisId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("ReviewedBy")
+                        .HasColumnType("text");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -713,6 +726,51 @@ namespace Kosmos.Api.Migrations
                     b.HasKey("IncidentId", "Source", "EventId");
 
                     b.ToTable("IncidentEvidence");
+                });
+
+            modelBuilder.Entity("Kosmos.IncidentFollowUp", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("CompletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset?>("DueAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("IncidentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("OwnerUsername")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("IncidentId", "Status");
+
+                    b.HasIndex("OwnerUsername", "Status", "DueAt");
+
+                    b.ToTable("IncidentFollowUps");
                 });
 
             modelBuilder.Entity("Kosmos.Integration", b =>
@@ -1799,6 +1857,15 @@ namespace Kosmos.Api.Migrations
                 });
 
             modelBuilder.Entity("Kosmos.IncidentEvidence", b =>
+                {
+                    b.HasOne("Kosmos.Incident", null)
+                        .WithMany()
+                        .HasForeignKey("IncidentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Kosmos.IncidentFollowUp", b =>
                 {
                     b.HasOne("Kosmos.Incident", null)
                         .WithMany()
