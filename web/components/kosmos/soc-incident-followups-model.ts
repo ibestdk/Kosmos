@@ -15,7 +15,7 @@ export type FollowUpItem = {
 };
 
 export function canMarkReadyForReview(status: string, resolution?: string | null): boolean {
-  return status === "Closed" && Boolean(resolution?.trim());
+  return (status === "Closed" || status === "Resolved") && Boolean(resolution?.trim());
 }
 
 export function reviewStateLabel(state?: string | null): string {

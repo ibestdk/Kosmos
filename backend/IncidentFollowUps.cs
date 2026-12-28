@@ -226,11 +226,12 @@ internal static class IncidentFollowUps
         if (incident is null) return Results.NotFound();
 
         var hasResolution = !string.IsNullOrWhiteSpace(incident.Resolution);
-        if (nextState == "ReadyForReview" && (incident.Status != "Closed" || !hasResolution))
-            return Results.BadRequest(new { error = "Close the incident and record resolution notes before marking it ready for review." });
+        var isClosedOrResolved = incident.Status is "Closed" or "Resolved";
+        if (nextState == "ReadyForReview" && (!isClosedOrResolved || !hasResolution))
+            return Results.BadRequest(new { error = "Resolve or close the incident and record resolution notes before marking it ready for review." });
 
-        if (nextState == "Reviewed" && (incident.Status != "Closed" || !hasResolution || incident.ReviewState != "ReadyForReview"))
-            return Results.BadRequest(new { error = "Mark the closed incident ready for review before completing the post-incident review." });
+        if (nextState == "Reviewed" && (!isClosedOrResolved || !hasResolution || incident.ReviewState != "ReadyForReview"))
+            return Results.BadRequest(new { error = "Mark the resolved/closed incident ready for review before completing the post-incident review." });
 
         var prev = string.IsNullOrWhiteSpace(incident.ReviewState) ? "None" : incident.ReviewState;
         var now = DateTimeOffset.UtcNow;
