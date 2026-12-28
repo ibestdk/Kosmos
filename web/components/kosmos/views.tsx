@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { request, useRead, searchString, date, levels, teamStates, incidentStates, type Query, type Navigate,
   type User, type Alert, type Asset, type Incident, type Metrics, type Activity, type Page } from "./api";
@@ -9,6 +9,7 @@ import { IncidentEvidence } from "./investigation";
 import { AssetMetricsPanel } from "./asset-metrics";
 import { IncidentSummaryPanel } from "./incident-summary-panel";
 import { eventFilters } from "./soc-event-filters";
+import { IncidentAlertPicker } from "./incident-alert-picker";
 import { NocWarRoomPanel } from "./noc-war-room";
 import { NocMarkdown } from "./noc-markdown";
 import type { NocRecordItem } from "./noc-records-panel";
@@ -22,6 +23,8 @@ type IncidentResponse = { incident: Incident; alerts: Alert[]; assets: Asset[]; 
   services: AffectedService[]; checklistSteps: string[];
   analysisHistory?: { id: string; state: string; error?: string; model: string; result?: string; createdAt: string }[];
   analysis?: { id: string; state: string; error?: string; model: string; result?: string } };
+
+const reviewTemplate = "What happened:\n\nImpact:\n\nConfirmed cause (or unknown):\n\nFollow-up actions:";
 
 function Filters({ query, onApply, children }: { query: Query; onApply: (query: Query) => void; children: ReactNode }) {
   function submit(e: FormEvent<HTMLFormElement>) {
@@ -297,9 +300,7 @@ export function IncidentDetail({ query, navigate, revision, user }: ViewProps) {
         <Fields entries={[["Priority", <Pill key="priority">{levels[incident.priority]}</Pill>], ["Owner", incident.owner],
           ["Resolved / closed", date(incident.closedAt)], ["Resolution", incident.resolution]]} /></Panel>
       <Panel title="Linked alerts"><AlertLinks items={alerts} navigate={navigate} />
-        {canEdit && <ActionForm submit="Link alerts" onSaved={refresh} onSubmit={f => request("/incidents/" + id, "POST", {
-          alertIds: field(f, "alerts").split(/[\s,]+/).filter(Boolean),
-        })}><Field label="Alert IDs (comma-separated)" name="alerts" required /></ActionForm>}</Panel>
+        {canEdit && <IncidentAlertPicker key={id} id={id} demo={!!incident.demo} linked={alerts} revision={revision} onSaved={refresh} />}</Panel>
       {canEdit && <IncidentEvidence key={id} id={id} revision={revision} demo={!!incident.demo} onSaved={refresh} />}
       <Panel title="Affected assets">{assets.length ? <div className="mini-list">{assets.map(x => <button key={x.id} onClick={() => navigate("asset", { id: x.id })}>{x.name}</button>)}</div> : <State>No affected assets.</State>}</Panel>
       <IncidentServices services={services ?? []} navigate={navigate} />
@@ -307,7 +308,9 @@ export function IncidentDetail({ query, navigate, revision, user }: ViewProps) {
         {analysis?.error && <State error={analysis.error} />}
         {analysis?.result && <AnalysisResult result={analysis.result} navigate={navigate} alerts={alerts} />}
         {analysis?.state === "Completed" && <>
-          {incident.reviewedAnalysisId === analysis.id && <p>{incident.analysisDecision} by {incident.analysisReviewedBy}</p>}
+          <p>{incident.reviewedAnalysisId === analysis.id && incident.analysisDecision
+            ? `Human review: ${incident.analysisDecision}${incident.analysisReviewedBy ? ` by ${incident.analysisReviewedBy}` : ""}`
+            : "Human review: pending"}</p>
           {canEdit && <div className="actions">{["Approved", "Rejected"].map(decision =>
             <ActionForm key={decision} submit={decision === "Approved" ? "Confirm analysis" : "Reject analysis"} onSaved={refresh}
               onSubmit={() => request("/incidents/" + id + "/analysis-review", "POST", { analysisId: analysis.id, decision })} />)}
@@ -331,18 +334,41 @@ export function IncidentDetail({ query, navigate, revision, user }: ViewProps) {
     </div><div className="stack">
       <IncidentWorkflow incident={incident} steps={checklistSteps ?? []} canEdit={canEdit} refresh={refresh} />
       {canEdit && <Panel title="Investigation">
-        <ActionForm key={incident.status + incident.owner} submit="Save changes" onSaved={refresh} onSubmit={f => request("/incidents/" + id, "POST", {
-          status: field(f, "status"), owner: optional(f, "owner"), clearOwner: !field(f, "owner"),
-          resolution: field(f, "resolution"), comment: optional(f, "comment"),
-        })}><Choice label="Status" name="status" options={incidentStates} value={incident.status} />
+        <ActionForm key={incident.status + incident.owner} submit="Save changes" onSaved={refresh} onSubmit={f => {
+          const resolution = field(f, "resolution");
+          if (resolution === reviewTemplate && incident.resolution !== reviewTemplate) {
+            throw new Error("Add your review notes or clear the template before saving.");
+          }
+          return request("/incidents/" + id, "POST", {
+            status: field(f, "status"), owner: optional(f, "owner"), clearOwner: !field(f, "owner"),
+            resolution, comment: optional(f, "comment"),
+          });
+        }}><Choice label="Status" name="status" options={incidentStates} value={incident.status} />
           <Field label="Owner username" name="owner" value={incident.owner} />
-          <label className="field wide"><span>Resolution</span><textarea name="resolution" defaultValue={incident.resolution} maxLength={8000} /></label>
+          <ResolutionField incident={incident} />
           <label className="field wide"><span>Comment</span><textarea name="comment" maxLength={4000} /></label>
         </ActionForm>
       </Panel>}
       <Panel title="Activity"><Timeline items={activity} /></Panel>
       <RelatedKnowledgePanel revision={revision} keywords={[incident.title, ...assets.map(a => a.name)]} navigate={navigate} />
     </div></div></>;
+}
+
+function ResolutionField({ incident }: { incident: Incident }) {
+  const input = useRef<HTMLTextAreaElement>(null);
+  const closed = incident.status === "Closed";
+  const [hasNotes, setHasNotes] = useState(!!incident.resolution?.trim());
+  return <div className="wide">
+    <label className="field"><span>Resolution</span><textarea ref={input} name="resolution" defaultValue={incident.resolution}
+      maxLength={8000} onChange={event => setHasNotes(!!event.target.value.trim())} /></label>
+    {closed && <Button size="sm" type="button" variant="outline" disabled={hasNotes} onClick={() => {
+      if (!input.current || input.current.value.trim()) return;
+      input.current.value = reviewTemplate;
+      input.current.focus();
+      input.current.setSelectionRange("What happened:\n".length, "What happened:\n".length);
+      setHasNotes(true);
+    }}>Insert post-incident review template</Button>}
+  </div>;
 }
 
 function RelatedKnowledgePanel({ revision, keywords, navigate }: { revision: number; keywords: string[]; navigate: Navigate }) {
@@ -404,8 +430,11 @@ function AnalysisResult({ result, navigate, alerts }: { result: string; navigate
     {parsed.summary && <p>{parsed.summary}</p>}{parsed.impact && <p>{parsed.impact}</p>}
     <Fields entries={[["Observed facts", parsed.observedFacts.join("\n") || "—"], ["Hypotheses", parsed.hypotheses.join("\n") || "—"],
       ["Recommended checks", parsed.recommendedChecks.join("\n") || "—"]]} />
-    {parsed.alertIds.length > 0 && <div className="mini-list" aria-label="Evidence alerts">{parsed.alertIds.map(id =>
-      alerts.some(alert => alert.id === id) ? <button key={id} className="link-button" onClick={() => navigate("alert", { id })}>Alert · {id}</button> : <span key={id}>Network evidence · {id}</span>)}</div>}
+    {parsed.alertIds.length > 0 && <div className="mini-list" aria-label="Referenced evidence">{[...new Set(parsed.alertIds)].map(id => {
+      const alert = alerts.find(item => item.id === id);
+      return alert ? <button key={id} className="link-button" onClick={() => navigate("alert", { id })}>{alert.source} · {alert.title}</button>
+        : <span key={id}>Evidence reference · {id}</span>;
+    })}</div>}
   </div>;
 }
 

@@ -43,3 +43,44 @@ test("renders Post-Incident Review analytics, missing-resolution badge, and Inci
   await page.goto("/noc/reports-and-analytics/incident-reports");
   await expect(page.getByRole("heading", { name: "Incident report summary" })).toBeVisible();
 });
+
+test("closed incidents can start a review without replacing existing resolution notes", async ({ page }) => {
+  let resolution = "";
+  let writes = 0;
+  await page.route("**/hubs/updates**", route => route.abort());
+  await page.route("**/api/v1/**", route => {
+    switch (new URL(route.request().url()).pathname) {
+      case "/api/v1/auth/me":
+        return route.fulfill({ json: { username: "operator", role: "Operator" } });
+      case "/api/v1/incidents/i1":
+        if (route.request().method() === "POST") {
+          writes++;
+          resolution = route.request().postDataJSON().resolution;
+          return route.fulfill({ json: {} });
+        }
+        return route.fulfill({ json: {
+          incident: { id: "i1", title: "Review sample", status: "Closed", priority: 3, resolution },
+          alerts: [], assets: [], services: [], activity: [],
+        } });
+      case "/api/v1/noc/records/knowledge":
+        return route.fulfill({ json: [] });
+      default:
+        return route.fulfill({ json: {} });
+    }
+  });
+  await page.goto("/?view=incident&id=i1");
+  const insert = page.getByRole("button", { name: "Insert post-incident review template" });
+  const notes = page.getByRole("textbox", { name: "Resolution", exact: true });
+  await insert.click();
+  await expect(notes).toHaveValue(/What happened:\n\nImpact:/);
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText("Add your review notes or clear the template before saving.")).toBeVisible();
+  expect(writes).toBe(0);
+  await notes.fill("What happened:\nThe monitor reported an interruption.");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(notes).toHaveValue(/reported an interruption/);
+  await expect(insert).toBeDisabled();
+  expect(writes).toBe(1);
+});
