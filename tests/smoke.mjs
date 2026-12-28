@@ -744,6 +744,15 @@ assert.equal(synthCreated.title, "Edge Health Smoke");
 const synthList = await viewer.request("/noc/synthetic");
 assert(synthList.some(p => p.id === synthCreated.id));
 await operator.request("/noc/synthetic/" + synthCreated.id, { method: "DELETE", expected: 204 });
+const shBrief = await viewer.request("/noc/shift-handover/brief");
+assert(shBrief.kpis && typeof shBrief.kpis.openIncidents === "number");
+assert(Array.isArray(shBrief.recentSignoffs));
+await viewer.request("/noc/shift-handover/signoff", { method: "POST", expected: 403,
+  body: { shiftName: "Denied Shift", incomingEngineer: "bob" } });
+const shSigned = await operator.request("/noc/shift-handover/signoff", { method: "POST", expected: 201,
+  body: { shiftName: "Smoke Night->Day", incomingEngineer: "incoming-op", site, notes: "All links nominal", checklistVerified: true } });
+assert.equal(shSigned.shiftName, "Smoke Night->Day");
+assert.equal(shSigned.incomingEngineer, "incoming-op");
 console.log("PASS NOC Platform APIs (records RBAC/CRUD, topology, unified logs, database health, capacity, AI insights)");
 
 await client.request("/integrations/" + integrations.zabbix.id + "/credential/revoke", { method: "POST", expected: 204 });

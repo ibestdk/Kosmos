@@ -530,3 +530,15 @@ html:has(.console) { scroll-padding-top: 66px; }
 .noc-uptime-bar[data-state="up"] { background: #10b981; }
 .noc-uptime-bar[data-state="warn"] { background: #f59e0b; }
 .noc-uptime-bar[data-state="down"] { background: #f43f5e; }
+/* Shift Handover Command Board */
+.noc-handover-card {
+  border-radius: .65rem; border: 1px solid var(--border); padding: .85rem;
+  background: color-mix(in srgb, var(--card) 92%, var(--panel-shade));
+  display: flex; flex-direction: column; gap: .6rem;
+}
+.noc-handover-list { margin: .3rem 0 0; padding-left: 1.1rem; display: flex; flex-direction: column; gap: .25rem; font-size: .84rem; }
+.noc-config-textarea {
+  width: 100%; border-radius: .5rem; border: 1px solid var(--border);
+  background: var(--background); color: var(--foreground); padding: .55rem .7rem;
+  font-family: inherit; font-size: .84rem; line-height: 1.45;
+}
