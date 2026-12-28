@@ -19,7 +19,9 @@ function result(event: Event) {
   return event.httpStatus != null ? "HTTP " + event.httpStatus : event.action || "—";
 }
 
-export function FirewallView({ query, navigate, title = "Firewall" }: { query: Query; navigate: Navigate; title?: string }) {
+export function FirewallView({ query, navigate, title = "Firewall", evidenceSearch }: {
+  query: Query; navigate: Navigate; title?: string; evidenceSearch?: boolean;
+}) {
   const before = query.before;
   const filters = Object.fromEntries(Object.entries(query).filter(([key]) => !["before", "beforeId", "until"].includes(key)));
   const kind = filters.kind ?? "Firewall";
@@ -54,17 +56,17 @@ export function FirewallView({ query, navigate, title = "Firewall" }: { query: Q
     kind === "Suricata" ? [{ label: "Detected only", action: "Detected" }, { label: "Dropped only", action: "Dropped" }] : [];
   const reset = () => apply({ kind, hours });
   return <>
-    <div className="page-heading"><div><h1>{title}</h1><p>Explore normalized events received from OPNsense</p></div></div>
+    {!evidenceSearch && <div className="page-heading"><div><h1>{title}</h1><p>Explore normalized events received from OPNsense</p></div></div>}
     <div className="stack">
       <Panel title="Event filters">
         {filters.rangeFrom && filters.rangeUntil && <p className="muted">
           Evidence window · {date(filters.rangeFrom)} – {date(filters.rangeUntil)}
         </p>}
-        <div className="actions" aria-label="Firewall event sources">{sources.map((source, i) => {
+        {!evidenceSearch && <div className="actions" aria-label="Firewall event sources">{sources.map((source, i) => {
           const next = i === 0 ? "all" : source;
           return <Button key={source} type="button" size="sm" variant={kind === next ? "secondary" : "outline"}
             aria-pressed={kind === next} onClick={() => apply({ kind: next, hours, firewall: filters.firewall || "" })}>{source}</Button>;
-        })}</div>
+        })}</div>}
         {presets.length > 0 && <div className="actions" aria-label="Quick evidence filters">
           {presets.map(preset => {
             const active = filters.action === preset.action && (!preset.direction || filters.direction === preset.direction);
@@ -108,7 +110,7 @@ export function FirewallView({ query, navigate, title = "Firewall" }: { query: Q
         if (before) apply(filters);
         else refresh();
       }}>Refresh latest</Button>}>
-        {!value ? <State error={error} retry={refresh} /> : <>
+        {!value || evidenceSearch && error ? <State error={error} retry={refresh} /> : <>
           <p className="muted">{value.enabled
             ? "Direct syslog receiver is enabled. This setting does not confirm that each source is sending events."
             : "Direct syslog receiver is off. Showing any previously received records."}</p>
@@ -134,7 +136,7 @@ export function FirewallView({ query, navigate, title = "Firewall" }: { query: Q
               <td>{row.occurredAt ? date(row.occurredAt) : "Not reported"}
                 <div className="muted">Received {date(row.receivedAt)}</div></td><td>{row.kind}</td><td><Pill>{result(row)}</Pill></td>
               <td><button type="button" className="ip-link" onClick={() => navigate("investigation", {
-                ip: row.sourceIp, firewall: row.firewall, hours: String(Math.min(168, Number(hours))),
+                 ip: row.sourceIp, firewall: row.firewall, hours: String(Math.min(168, Number(hours))), ...(evidenceSearch ? { source: row.kind } : {}),
               })}>{row.sourceIp}</button></td>
               <td>{row.destinationIp || row.backend || "—"}{row.destinationPort != null && " · " + row.destinationPort}</td>
               <td>{row.interface || "—"}</td><td>{row.protocol || "—"}</td>
