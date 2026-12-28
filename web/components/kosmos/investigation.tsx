@@ -8,7 +8,8 @@ import { Back, Panel, Pill, State } from "./shared";
 import { watchlistFilters } from "./watchlist-filters";
 
 const sources = ["Firewall", "Suricata", "HAProxy", "Wazuh"] as const;
-type Row = { id: string; source: string; sourceIp: string; origin: string; at: string; summary: string; detail: string; demo?: boolean };
+type Row = { id: string; source: string; sourceIp: string; origin: string; at: string; summary: string; detail: string; demo?: boolean;
+  occurredAt?: string | null; receivedAt?: string | null };
 type Evidence = Omit<Row, "id"> & { eventId: string };
 type SourceCount = { source: string; count: number };
 type Investigation = { ip: string; country?: string; countrySources?: { source?: string; secondaryCountry?: string; secondarySource?: string }; maxMindAttribution: boolean; dbIpAttribution: boolean; limit: number; items: Row[];
@@ -98,9 +99,12 @@ function InvestigationResults({ query, navigate, revision, onSource, target }: {
 }
 
 function EventRow({ row }: { row: Omit<Row, "id"> }) {
+  const timestamps = row.source === "Wazuh" ? [`Last seen ${date(row.at)}`] : row.receivedAt
+    ? [row.occurredAt ? `Occurred ${date(row.occurredAt)}` : "Occurrence time not recorded", `Received ${date(row.receivedAt)}`]
+    : [date(row.at)];
   return <span className="investigation-event">
     <span><Pill>{row.source}</Pill> {row.summary}</span>
-    <small>{[date(row.at), row.origin, row.detail, row.demo && "Demo"].filter(Boolean).join(" · ")}</small>
+    <small>{[...timestamps, row.origin, row.detail, row.demo && "Demo"].filter(Boolean).join(" · ")}</small>
   </span>;
 }
 

@@ -204,6 +204,11 @@ await client.request(threatPath + "/indicators/" + indicator.id, { method: "DELE
 assert(!(await operator.request(threatPath)).indicators.some(x => x.id === indicator.id));
 console.log("PASS audited IP watchlist persistence, validation, duplicate handling and Wazuh correlation");
 const wazuhTimeline = await operator.request("/investigation/ip?" + new URLSearchParams({ ip: wazuh.sourceIp, site }));
+const wazuhMatch = wazuhTimeline.items.find(item => item.source === "Wazuh");
+assert(wazuhMatch?.at);
+assert.deepEqual(wazuhMatch.reference, { id: wazuhMatch.id, source: "Wazuh" });
+assert.equal(wazuhMatch.occurredAt, null);
+assert.equal(wazuhMatch.receivedAt, null);
 assert(wazuhTimeline.items.some(x => x.source === "Wazuh" && x.id === wazuh.id));
 assert(!(await operator.request("/investigation/ip?" + new URLSearchParams({ ip: wazuh.sourceIp, site: "other-site" })))
   .items.some(x => x.source === "Wazuh"));
