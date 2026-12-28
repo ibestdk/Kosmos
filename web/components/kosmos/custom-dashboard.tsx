@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { request } from "./api";
 import { columns, defaultLayout, findPlace, fits, insertWidget, maxRows, minimum, widgetGroups, widgetTitles,
   type DashboardLayout, type Widget, type WidgetId } from "./dashboard-layout";
+import { WidgetPickerModal } from "./widget-picker-modal";
 
 const compactor = getCompactor(null, true);
 const route = "/overview/layout";
@@ -71,7 +72,7 @@ export function CustomDashboard({ initialLayout, widgets, canAdd, startEditing =
 }) {
   const [saved, setSaved] = useState(initialLayout ?? defaultLayout);
   const [draft, setDraft] = useState<DashboardLayout | null>(startEditing ? initialLayout ?? defaultLayout : null);
-  const [selection, setSelection] = useState<WidgetId | "">("");
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -81,7 +82,8 @@ export function CustomDashboard({ initialLayout, widgets, canAdd, startEditing =
   const breakpoint = width < 680 ? "mobile" : "desktop";
   const current = draft ?? saved;
   const items = [...current[breakpoint]].sort((a, b) => a.y - b.y || a.x - b.x);
-  const available = Object.values(widgetGroups).flat().filter(id => canAdd(id) && !current.desktop.some(item => item.id === id));
+  const placedIds = new Set(current.desktop.map(item => item.id));
+  const available = Object.values(widgetGroups).flat().filter(id => canAdd(id) && !placedIds.has(id));
 
   function replaceItems(layout: Layout) {
     const items: Widget[] = layout.map(item => ({
@@ -133,14 +135,14 @@ export function CustomDashboard({ initialLayout, widgets, canAdd, startEditing =
     setNotice(`${widgetTitles[updated.id]} moved to row ${updated.y + 1}.`);
   }
 
-  function add() {
-    if (!selection || !draft) return;
-    const desktop = findPlace(selection, draft.desktop, "desktop");
-    const mobile = findPlace(selection, draft.mobile, "mobile");
+  function addWidget(id: WidgetId) {
+    if (!draft) return;
+    if (draft.desktop.some(w => w.id === id)) return;
+    const desktop = findPlace(id, draft.desktop, "desktop");
+    const mobile = findPlace(id, draft.mobile, "mobile");
     if (!desktop || !mobile) { setError("Make some space before adding another widget."); return; }
     setDraft({ desktop: [...draft.desktop, desktop], mobile: [...draft.mobile, mobile] });
-    setSelection("");
-    setNotice(`${widgetTitles[selection]} added.`);
+    setNotice(`${widgetTitles[id]} added.`);
   }
 
   function remove(id: WidgetId) {
@@ -167,25 +169,17 @@ export function CustomDashboard({ initialLayout, widgets, canAdd, startEditing =
     <div className="dashboard-toolbar">
       {draft ? <>
         <div className="dashboard-edit-controls">
-          <select aria-label="Widget to add" value={selection} onChange={e => setSelection(e.target.value as WidgetId | "")}
-            disabled={saving || !available.length}>
-            <option value="">{available.length ? "Choose widget…" : "All widgets added"}</option>
-            {Object.entries(widgetGroups).map(([group, ids]) => {
-              const choices = ids.filter(id => available.includes(id));
-              return choices.length > 0 && <optgroup key={group} label={group}>
-                {choices.map(id => <option key={id} value={id}>{widgetTitles[id]}</option>)}
-              </optgroup>;
-            })}
-          </select>
-          <Button variant="outline" onClick={add} disabled={saving || !selection}><Plus />Add widget</Button>
-          <Button variant="ghost" onClick={() => { setDraft(defaultLayout); setSelection(""); setNotice("Default layout restored in this draft."); }}
+          <Button variant="outline" onClick={() => setPickerOpen(true)} disabled={saving}>
+            <Plus />{available.length ? `Add widget (${available.length})` : "Browse widgets"}
+          </Button>
+          <Button variant="ghost" onClick={() => { setDraft(defaultLayout); setPickerOpen(false); setNotice("Default layout restored in this draft."); }}
             disabled={saving}><RotateCcw />Reset to default</Button>
         </div>
         <div className="dashboard-edit-controls">
-          <Button variant="ghost" onClick={() => { setDraft(null); setSelection(""); setNotice(""); setError(""); }} disabled={saving}>Cancel</Button>
+          <Button variant="ghost" onClick={() => { setDraft(null); setPickerOpen(false); setNotice(""); setError(""); }} disabled={saving}>Cancel</Button>
           <Button onClick={save} disabled={saving}>{saving ? "Saving…" : "Save layout"}</Button>
         </div>
-      </> : <Button variant="outline" onClick={() => { setDraft(saved); setSelection(""); setNotice(""); setError(""); }}>
+      </> : <Button variant="outline" onClick={() => { setDraft(saved); setPickerOpen(false); setNotice(""); setError(""); }}>
         <Pencil />Customize dashboard
       </Button>}
     </div>
@@ -229,5 +223,13 @@ export function CustomDashboard({ initialLayout, widgets, canAdd, startEditing =
       </GridLayout>}
       {items.length === 0 && <div className="state">Your dashboard is empty. Add a widget in Customize dashboard.</div>}
     </div>
+    <WidgetPickerModal
+      open={Boolean(draft) && pickerOpen}
+      onClose={() => setPickerOpen(false)}
+      onAdd={addWidget}
+      canAdd={canAdd}
+      placedIds={placedIds}
+      disabled={saving}
+    />
   </section>;
 }

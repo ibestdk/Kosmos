@@ -23,7 +23,7 @@ internal static class Dashboard
         "trend", "severity", "health", "affected-assets", "recent-incidents", "integrations", "ai", "firewall", "haproxy",
         "firewall-ports", "ids-signatures", "proxy-errors", "proxy-latency", "wazuh-rules", "zabbix-sites",
         "incident-queue", "sign-in-outcomes"
-    }.Concat(ChartWidgets.Ids), StringComparer.Ordinal);
+    }.Concat(ChartWidgets.Ids).Concat(DashboardGraphs.WidgetIds), StringComparer.Ordinal);
 
     internal sealed record Widget(string Id, int X, int Y, int W, int H);
     internal sealed record Layout(Widget[] Desktop, Widget[] Mobile);
@@ -43,6 +43,7 @@ internal static class Dashboard
         api.MapGet("/overview/haproxy", FirewallDashboard.GetProxy).RequireAuthorization("Operate");
         api.MapGet("/overview/source-widgets/{widget}", SourceWidgets.Get);
         api.MapGet("/overview/charts/{widget}", ChartWidgets.Get);
+        api.MapGet("/overview/graphs/summary", DashboardGraphs.GetSummary);
         api.MapGet("/firewall/events", FirewallExplorer.Get).RequireAuthorization("Operate");
     }
 
@@ -93,6 +94,7 @@ internal static class Dashboard
             var (minWidth, minHeight) = w.Id switch
             {
                 "map" or "map-wazuh" or "map-opnsense" or "map-haproxy" or "map-suricata" or "map-sign-ins" or "map-other" => (6, 10),
+                "graph-neural-topology" => (8, 10),
                 "incidents" or "active-alerts" or "assets" or "availability" or "security-alerts" => (3, 3),
                 _ => (5, 5)
             };

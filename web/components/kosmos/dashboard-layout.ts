@@ -1,4 +1,5 @@
 import { type ChartId, chartIds, charts, chartSpec } from "./chart-catalog";
+import { type GraphWidgetId, graphWidgetAccess } from "./dashboard-graphs-model";
 
 const titles = {
   incidents: "Open incidents",
@@ -14,6 +15,16 @@ const titles = {
   "map-sign-ins": "Sign-in origins map",
   "map-other": "Other sources connection map",
   "ingress-flow": "Ingress traffic flow",
+  "graph-timeline": "Event timeline",
+  "graph-usage-timeline": "Resource usage timeline",
+  "graph-bar-sites": "Site alerts & health (Bar graph)",
+  "graph-line-latency": "Latency & packet loss (Line graph)",
+  "graph-pie-severity": "Alert severity share (Pie chart)",
+  "graph-area-traffic": "Firewall & traffic volume (Area graph)",
+  "graph-neural-topology": "Neural network topology diagram",
+  "graph-radar-posture": "NOC/SOC posture (Radar chart)",
+  "graph-gauge-sla": "Fleet availability & SLA (Gauge)",
+  "graph-treemap-sources": "Event concentration (Treemap)",
   trend: "Alert volume",
   severity: "Active alert severity",
   health: "Asset health",
@@ -52,10 +63,34 @@ export const mapWidgetIds = [
   "map-other",
 ] as const;
 const splitMapWidgetIds: WidgetId[] = ["map-wazuh", "map-opnsense", "map-haproxy", "map-suricata", "map-sign-ins", "map-other"];
+const graphWidgetIds: WidgetId[] = [
+  "graph-timeline",
+  "graph-usage-timeline",
+  "graph-bar-sites",
+  "graph-line-latency",
+  "graph-pie-severity",
+  "graph-area-traffic",
+  "graph-neural-topology",
+  "graph-radar-posture",
+  "graph-gauge-sla",
+  "graph-treemap-sources",
+];
 
 const existingGroups = {
-  Overview: ["incidents", "active-alerts", "assets", "availability", "map", "trend", "severity", "integrations", "ai"],
+  "Graphs & Diagrams": [
+    "graph-timeline",
+    "graph-usage-timeline",
+    "graph-bar-sites",
+    "graph-line-latency",
+    "graph-pie-severity",
+    "graph-area-traffic",
+    "graph-neural-topology",
+    "graph-radar-posture",
+    "graph-gauge-sla",
+    "graph-treemap-sources",
+  ],
   "Connection Maps": ["map-wazuh", "map-opnsense", "map-haproxy", "map-suricata", "map-sign-ins", "map-other"],
+  Overview: ["incidents", "active-alerts", "assets", "availability", "map", "trend", "severity", "integrations", "ai"],
   NOC: ["ingress-flow", "health", "affected-assets", "zabbix-sites"],
   SOC: ["security-alerts", "wazuh-rules", "ids-signatures"],
   OPNsense: ["firewall", "firewall-ports"],
@@ -70,6 +105,9 @@ export function widgetAccess(id: WidgetId, operate: boolean, admin: boolean) {
   if (Object.hasOwn(charts, id)) {
     const role = chartSpec(id as ChartId).role;
     return role === "admin" ? admin : role !== "operate" || operate;
+  }
+  if (graphWidgetIds.includes(id)) {
+    return graphWidgetAccess(id as GraphWidgetId, operate);
   }
   if (id === "sign-in-outcomes" || id === "map-sign-ins") return admin;
   return operate || ![
@@ -87,6 +125,7 @@ export function widgetAccess(id: WidgetId, operate: boolean, admin: boolean) {
 
 export function minimum(id: WidgetId) {
   if (id === "map" || splitMapWidgetIds.includes(id)) return { w: 6, h: 10 };
+  if (id === "graph-neural-topology") return { w: 8, h: 10 };
   if (compactTiles.includes(id)) return { w: 3, h: 3 };
   return { w: 5, h: 5 };
 }
@@ -156,12 +195,16 @@ export function insertWidget(moved: Widget, layout: Widget[], width: number) {
 }
 
 export function findPlace(id: WidgetId, layout: Widget[], breakpoint: Breakpoint) {
-  const large = id === "firewall" || id === "haproxy" || id === "ingress-flow";
+  const large = id === "firewall" || id === "haproxy" || id === "ingress-flow" || id === "graph-neural-topology";
   const splitMap = splitMapWidgetIds.includes(id);
   const template = defaultLayout[breakpoint].find(widget => widget.id === id) ?? {
     id, x: 0, y: layout.reduce((bottom, item) => Math.max(bottom, item.y + item.h), 0),
     w: large ? columns[breakpoint] : 12,
-    h: id === "ingress-flow" ? 13 : splitMap ? (breakpoint === "desktop" ? 16 : 18) : large ? 18 : 11,
+    h: id === "ingress-flow" || id === "graph-neural-topology"
+      ? 14
+      : splitMap
+        ? (breakpoint === "desktop" ? 16 : 18)
+        : large ? 18 : 12,
   };
   if (fits(template, layout, columns[breakpoint])) return template;
   for (let y = 0; y <= maxRows - template.h; y++) {
