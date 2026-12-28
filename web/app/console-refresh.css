@@ -581,3 +581,12 @@ html:has(.console) { scroll-padding-top: 66px; }
 .noc-diag-cert-grid dt { font-size: .72rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted-foreground); }
 .noc-diag-cert-grid dd { margin: .15rem 0 0; word-break: break-all; font-size: .8rem; }
 .noc-diag-san-list { display: flex; flex-wrap: wrap; gap: .35rem; }
+/* Capacity Forecasting & Days-to-Full Predictor */
+.noc-forecast-row-active { background: color-mix(in srgb, #38bdf8 12%, transparent); }
+.noc-forecast-card {
+  border-radius: .65rem; border: 1px solid var(--border); padding: .85rem;
+  background: color-mix(in srgb, var(--card) 92%, var(--panel-shade));
+  display: flex; flex-direction: column; gap: .7rem;
+}
+.noc-forecast-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; }
+.noc-forecast-svg { width: 100%; height: auto; display: block; }

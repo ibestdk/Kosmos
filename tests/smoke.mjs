@@ -757,6 +757,10 @@ await operator.request("/noc/diagnostics/run", { method: "POST", expected: 400, 
 await operator.request("/noc/diagnostics/run", { method: "POST", expected: 400, body: { mode: "tls", target: "169.254.169.254", port: 443 } });
 const diagHist = await operator.request("/noc/diagnostics/history");
 assert(Array.isArray(diagHist.items));
+const capForecast = await viewer.request("/noc/capacity/forecast?days=14");
+assert.equal(capForecast.days, 14);
+assert(capForecast.summary && typeof capForecast.summary.totalAssets === "number");
+assert(Array.isArray(capForecast.items));
 console.log("PASS NOC Platform APIs (records RBAC/CRUD, topology, unified logs, database health, capacity, AI insights)");
 
 await client.request("/integrations/" + integrations.zabbix.id + "/credential/revoke", { method: "POST", expected: 204 });
