@@ -8,7 +8,6 @@ import { IncidentServices, IncidentWorkflow, type AffectedService } from "./oper
 import { IncidentEvidence } from "./investigation";
 import { AssetMetricsPanel } from "./asset-metrics";
 import { IncidentSummaryPanel } from "./incident-summary-panel";
-import { eventFilters } from "./soc-event-filters";
 import { IncidentAlertPicker } from "./incident-alert-picker";
 import { NocWarRoomPanel } from "./noc-war-room";
 import { NocMarkdown } from "./noc-markdown";
@@ -96,11 +95,11 @@ export function AlertList({ query, navigate, user, revision, source, title, evid
           <tbody>{data.items.map(row => <tr key={row.id}>{canEdit && <td><input type="checkbox" aria-label={"Select " + row.title}
             checked={ids.includes(row.id)} onChange={e => setSelected(e.target.checked ? [...ids, row.id] : ids.filter(x => x !== row.id))} /></td>}
             <td><button className="link-button" onClick={() => navigate("alert", { id: row.id, from: view })}>{row.title}</button>
+              <div className="muted">{row.site}{row.demo && " · Demo"}</div>
               {evidenceSearch && <details><summary>Preview alert</summary>
                 <Fields entries={[["First seen", date(row.firstSeen)], ["Last seen", date(row.lastSeen)],
                   ["Occurrences", row.occurrences.toLocaleString()], ["Description", row.description]]} />
-              </details>}
-              <div className="muted">{row.site}{row.demo && " · Demo"}</div></td>
+              </details>}</td>
             <td><Pill>{levels[row.severity]}</Pill>{source && <div className="muted">{row.originalSeverity}</div>}</td>
             <td>{row.source}</td><td><Pill>{row.sourceStatus}</Pill></td><td><Pill>{row.teamStatus}</Pill></td>
              {source && <><td>{row.agent || "—"}</td><td>{row.ruleId || "—"}</td></>}
@@ -116,19 +115,12 @@ export function AlertList({ query, navigate, user, revision, source, title, evid
 
 export function AlertDetail({ query, navigate, revision, user }: ViewProps) {
   const { value, error, refresh } = useRead<AlertResponse>("/alerts/" + encodeURIComponent(query.id || ""), revision);
-  function back() {
-    if (query.from === "soc-event-search") {
-      navigate("soc-event-search", eventFilters(Object.fromEntries(new URLSearchParams(query.eventFilters || "")), false));
-    } else {
-      navigate(query.from || "alerts");
-    }
-  }
-  if (!value) return <><Back onClick={back}>Alerts</Back><State error={error} retry={refresh} /></>;
+  if (!value) return <><Back onClick={() => navigate(query.from || "alerts")}>Alerts</Back><State error={error} retry={refresh} /></>;
   const { alert, asset, incidents, deliveries, activity } = value;
   const link = alert.sourceUrl && /^https?:\/\//i.test(alert.sourceUrl) ? alert.sourceUrl : null;
   const canEdit = user.role !== "Viewer";
   return <>
-    <Back onClick={back}>Back to alerts</Back>
+    <Back onClick={() => navigate(query.from || "alerts")}>Back to alerts</Back>
     <Heading title={alert.title} description={alert.site + " · " + alert.source}>{alert.demo && <span className="demo">Demo data</span>}</Heading>
     <div className="detail-grid">
       <div className="stack">

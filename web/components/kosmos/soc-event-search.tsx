@@ -1,6 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { useRef } from "react";
-import { levels, searchString, type Navigate, type Query } from "./api";
+import { levels, type Navigate, type Query } from "./api";
 import { FirewallView } from "./firewall-view";
 import { State } from "./shared";
 import { eventFilterLabels, eventFilters } from "./soc-event-filters";
@@ -39,7 +39,7 @@ export function SocEventSearch({ query, navigate, user, revision }: ViewProps) {
       return;
     }
     if (view === "alert") {
-      navigate(view, { ...params, from: "soc-event-search", eventFilters: searchString(currentFilters) });
+      navigate(view, { ...params, from: "soc-event-search" });
       return;
     }
     navigate(view, params);

@@ -103,8 +103,8 @@ test("Event Search restores independent source filters and previews Wazuh eviden
   await expect(page.getByLabel("Suricata signature")).toHaveValue("");
   await page.getByRole("button", { name: "Wazuh alert groups" }).click();
   await page.getByRole("button", { name: "Wazuh fixture" }).click();
-  await page.reload();
-  await page.getByRole("button", { name: "Back to alerts" }).click();
+  await expect(page.getByRole("heading", { name: "Wazuh fixture", exact: true })).toBeVisible();
+  await page.goBack();
   await expect(page).toHaveURL(/view=soc-event-search/);
   await expect(page).toHaveURL(/page=2/);
   await expect(page.getByLabel("Site", { exact: true })).toHaveValue("fixture-hq");
