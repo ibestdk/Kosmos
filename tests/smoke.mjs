@@ -750,6 +750,13 @@ assert.equal(synthCreated.title, "Edge Health Smoke");
 const synthList = await viewer.request("/noc/synthetic");
 assert(synthList.some(p => p.id === synthCreated.id));
 await operator.request("/noc/synthetic/" + synthCreated.id, { method: "DELETE", expected: 204 });
+await viewer.request("/noc/diagnostics/history", { expected: 403 });
+await viewer.request("/noc/diagnostics/run", { method: "POST", expected: 403, body: { mode: "dns", target: "example.com" } });
+await operator.request("/noc/diagnostics/run", { method: "POST", expected: 400, body: { mode: "invalid", target: "example.com" } });
+await operator.request("/noc/diagnostics/run", { method: "POST", expected: 400, body: { mode: "latency", target: "127.0.0.1", port: 80 } });
+await operator.request("/noc/diagnostics/run", { method: "POST", expected: 400, body: { mode: "tls", target: "169.254.169.254", port: 443 } });
+const diagHist = await operator.request("/noc/diagnostics/history");
+assert(Array.isArray(diagHist.items));
 console.log("PASS NOC Platform APIs (records RBAC/CRUD, topology, unified logs, database health, capacity, AI insights)");
 
 await client.request("/integrations/" + integrations.zabbix.id + "/credential/revoke", { method: "POST", expected: 204 });

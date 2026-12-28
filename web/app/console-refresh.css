@@ -552,3 +552,32 @@ html:has(.console) { scroll-padding-top: 66px; }
 .noc-uptime-bar[data-state="up"] { background: #10b981; }
 .noc-uptime-bar[data-state="warn"] { background: #f59e0b; }
 .noc-uptime-bar[data-state="down"] { background: #f43f5e; }
+/* Live Network Diagnostics & TLS Inspector Workbench */
+.noc-diag-tabs { display: flex; flex-wrap: wrap; gap: .45rem; }
+.noc-diag-result {
+  border-radius: .65rem; border: 1px solid var(--border); padding: .85rem;
+  background: color-mix(in srgb, var(--card) 92%, var(--panel-shade));
+  display: flex; flex-direction: column; gap: .75rem;
+}
+.noc-diag-result-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; }
+.noc-diag-bars {
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .6rem;
+  align-items: end; padding: .45rem .6rem; border-radius: .5rem;
+  background: color-mix(in srgb, var(--background) 70%, transparent);
+}
+.noc-diag-bar-col { display: flex; flex-direction: column; align-items: center; gap: .25rem; }
+.noc-diag-bar-val { font-size: .72rem; font-variant-numeric: tabular-nums; font-weight: 600; }
+.noc-diag-bar-track {
+  width: 100%; max-width: 44px; height: 64px; border-radius: .35rem;
+  background: color-mix(in srgb, var(--border) 55%, transparent);
+  display: flex; align-items: flex-end; overflow: hidden;
+}
+.noc-diag-bar-fill { width: 100%; border-radius: .35rem .35rem 0 0; transition: height 200ms ease; }
+.noc-diag-bar-fill.ok { background: linear-gradient(180deg, #38bdf8, #0284c7); }
+.noc-diag-bar-fill.fail { background: #f43f5e; }
+.noc-diag-cert-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: .55rem .85rem; margin: 0;
+}
+.noc-diag-cert-grid dt { font-size: .72rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted-foreground); }
+.noc-diag-cert-grid dd { margin: .15rem 0 0; word-break: break-all; font-size: .8rem; }
+.noc-diag-san-list { display: flex; flex-wrap: wrap; gap: .35rem; }
