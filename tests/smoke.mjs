@@ -299,6 +299,23 @@ assert.equal(incidentDetail.alerts.length, 2);
 assert(incidentDetail.incident.acknowledgedAt && incidentDetail.incident.checklist.includes("Triage evidence"));
 assert(incidentDetail.services.some(x => x.id === service.id));
 assert(incidentDetail.incident.closedAt && incidentDetail.activity.some(x => x.action === "Resolution updated"));
+const completed = incidentDetail.incident;
+const until = new Date().toISOString();
+const metricQuery = (from, title = completed.title) =>
+  "/incidents/metrics?" + new URLSearchParams({ from, until, q: title });
+const from = new Date(Date.parse(completed.openedAt) - 1000).toISOString();
+const metricsPath = metricQuery(from);
+await guest.request(metricsPath, { expected: 401 });
+const { summary: incidentMetrics } = await operator.request(metricsPath);
+assert.equal(incidentMetrics.total, 1);
+assert.equal(incidentMetrics.acknowledgedSampleCount, 1);
+assert.equal(incidentMetrics.resolvedSampleCount, 1);
+assert(incidentMetrics.meanAcknowledgeSeconds >= 0 && incidentMetrics.meanResolveSeconds >= 0);
+assert.deepEqual((await viewer.request(metricsPath)).summary, incidentMetrics);
+assert.deepEqual((await operator.request(metricQuery(from, "absent-" + suffix))).summary, {
+  total: 0, acknowledgedSampleCount: 0, resolvedSampleCount: 0, meanAcknowledgeSeconds: null, meanResolveSeconds: null,
+});
+await operator.request(metricQuery(new Date(Date.parse(until) - 91 * 86_400_000).toISOString()), { expected: 400 });
 const servicePath = "/operations/services/" + service.id;
 const bindingsPath = servicePath + "/bindings";
 await guest.request(bindingsPath, { expected: 401 });
