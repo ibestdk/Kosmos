@@ -8,6 +8,7 @@ import { IncidentServices, IncidentWorkflow, type AffectedService } from "./oper
 import { IncidentEvidence } from "./investigation";
 import { AssetMetricsPanel } from "./asset-metrics";
 import { IncidentSummaryPanel } from "./incident-summary-panel";
+import { SocIncidentMetrics } from "./soc-incident-metrics";
 import { IncidentAlertPicker } from "./incident-alert-picker";
 import { NocWarRoomPanel } from "./noc-war-room";
 import { NocMarkdown } from "./noc-markdown";
@@ -239,6 +240,7 @@ export function Incidents({ query, navigate, revision, user, title, destination 
     {showWarRoom && <NocWarRoomPanel revision={revision} user={user} navigate={navigate} />}
     <Filters query={query} onApply={q => navigate(destination, q)}><Field label="Search" name="q" value={query.q} />
       {!fixedStatus && <Choice label="Status" name="status" options={incidentStates} value={query.status} optional="All statuses" />}</Filters>
+    {destination === "soc-incident-reports" && <SocIncidentMetrics query={query} revision={revision} onApply={next => navigate(destination, next)} />}
     {summaryMode && value && <IncidentSummaryPanel items={value.items} total={value.total} mode={summaryMode} />}
     {timeline && value && (
       <Panel title="Cross-incident chronological timeline">

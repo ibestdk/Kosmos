@@ -312,10 +312,20 @@ assert.equal(incidentMetrics.acknowledgedSampleCount, 1);
 assert.equal(incidentMetrics.resolvedSampleCount, 1);
 assert(incidentMetrics.meanAcknowledgeSeconds >= 0 && incidentMetrics.meanResolveSeconds >= 0);
 assert.deepEqual((await viewer.request(metricsPath)).summary, incidentMetrics);
+assert.equal((await viewer.request(metricsPath.replace("/incidents/metrics?", "/incidents?"))).total, incidentMetrics.total);
+assert.equal((await operator.request(metricQuery(new Date(Date.parse(completed.openedAt) + 1).toISOString()))).summary.total, 0);
 assert.deepEqual((await operator.request(metricQuery(from, "absent-" + suffix))).summary, {
   total: 0, acknowledgedSampleCount: 0, resolvedSampleCount: 0, meanAcknowledgeSeconds: null, meanResolveSeconds: null,
 });
 await operator.request(metricQuery(new Date(Date.parse(until) - 91 * 86_400_000).toISOString()), { expected: 400 });
+const openTitle = "Metrics open sample " + suffix;
+const pendingSample = await operator.request("/incidents", { method: "POST", expected: 201,
+  body: { title: openTitle, priority: 1, alertIds: [incidentDetail.alerts[0].id] } });
+const pendingMetrics = await operator.request("/incidents/metrics?" + new URLSearchParams({
+  from, until: new Date().toISOString(), q: pendingSample.title,
+}));
+assert.deepEqual(pendingMetrics.summary, { total: 1, acknowledgedSampleCount: 0, resolvedSampleCount: 0,
+  meanAcknowledgeSeconds: null, meanResolveSeconds: null });
 const servicePath = "/operations/services/" + service.id;
 const bindingsPath = servicePath + "/bindings";
 await guest.request(bindingsPath, { expected: 401 });

@@ -220,12 +220,18 @@ public static partial class Operations
     }
 
     private static async Task<IResult> Incidents(Store db, HttpContext http, string? q, string? status, bool? demo,
-        bool? mine, int? minPriority, int? page, CancellationToken ct)
+        bool? mine, int? minPriority, int? page, DateTimeOffset? from, DateTimeOffset? until, CancellationToken ct)
     {
         if (minPriority is < 0 or > 4) return Results.BadRequest();
         var username = mine == true ? http.User.Identity?.Name : null;
         if (mine == true && string.IsNullOrEmpty(username)) return Results.Forbid();
         var rows = FilterIncidents(db, q, status, demo, username, minPriority);
+        if (from.HasValue || until.HasValue)
+        {
+            if (from is not { } start || until is not { } end || !ValidIncidentWindow(start, end))
+                return InvalidIncidentWindow();
+            rows = IncidentWindow(rows, start, end);
+        }
         return await Page(rows.OrderByDescending(x => x.OpenedAt).ThenBy(x => x.Id), page, ct);
     }
 
@@ -248,17 +254,31 @@ public static partial class Operations
     private sealed record IncidentDurationSummary(long Total, long AcknowledgedSampleCount, long ResolvedSampleCount,
         double? MeanAcknowledgeSeconds, double? MeanResolveSeconds);
 
+    private static bool ValidIncidentWindow(DateTimeOffset from, DateTimeOffset until) =>
+        from < until && until <= DateTimeOffset.UtcNow && until - from <= TimeSpan.FromDays(90);
+
+    private static IResult InvalidIncidentWindow() => Results.BadRequest(new
+    {
+        error = "Choose a UTC reporting window of at most 90 days ending no later than now."
+    });
+
+    private static IQueryable<Incident> IncidentWindow(IQueryable<Incident> rows, DateTimeOffset from, DateTimeOffset until)
+    {
+        from = from.ToUniversalTime();
+        until = until.ToUniversalTime();
+        return rows.Where(x => x.OpenedAt >= from && x.OpenedAt < until);
+    }
+
     private static async Task<IResult> IncidentMetrics(Store db, HttpContext http, DateTimeOffset from, DateTimeOffset until,
         string? q, string? status, bool? demo, bool? mine, int? minPriority, CancellationToken ct)
     {
-        var now = DateTimeOffset.UtcNow;
-        if (from >= until || until > now || until - from > TimeSpan.FromDays(90) || minPriority is < 0 or > 4)
-            return Results.BadRequest(new { error = "Choose a UTC reporting window of at most 90 days ending no later than now." });
+        if (minPriority is < 0 or > 4) return Results.BadRequest();
+        if (!ValidIncidentWindow(from, until)) return InvalidIncidentWindow();
         var username = mine == true ? http.User.Identity?.Name : null;
         if (mine == true && string.IsNullOrEmpty(username)) return Results.Forbid();
 
-        var rows = FilterIncidents(db, q, status, demo, username, minPriority)
-            .Where(x => x.OpenedAt >= from && x.OpenedAt < until)
+        until = until.ToUniversalTime();
+        var rows = IncidentWindow(FilterIncidents(db, q, status, demo, username, minPriority), from, until)
             .Select(x => new
             {
                 Acknowledge = x.AcknowledgedAt >= x.OpenedAt && x.AcknowledgedAt <= until
