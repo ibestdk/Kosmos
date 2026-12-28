@@ -22,8 +22,9 @@ if (unknown.BaseScore is not null || unknown.Severity is not null)
     throw new InvalidOperationException("Invalid scores and labels must stay unknown.");
 Normalize($"[{hit}]", Result.ScopeMismatch, cluster: "other");
 Normalize($"[{hit}]", Result.ScopeMismatch, agent: "093");
+Normalize("[]", Result.ScopeMismatch, agent: "");
 Normalize($"[{hit},{hit}]", Result.Invalid);
 Normalize("[]", Result.Valid);
 Normalize("[", Result.Invalid);
 Normalize(new string(' ', 128 * 1024 + 1), Result.Invalid);
-Console.WriteLine("PASS 8 Wazuh projection, scope and bounds cases");
+Console.WriteLine("PASS 9 Wazuh projection, scope and bounds cases");

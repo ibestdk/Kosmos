@@ -14,6 +14,7 @@ internal static class WazuhInventoryProjection
     internal static Result NormalizePage(ReadOnlyMemory<byte> input, string agentId, string cluster, out Finding[] findings)
     {
         findings = [];
+        if (string.IsNullOrWhiteSpace(agentId) || string.IsNullOrWhiteSpace(cluster)) return Result.ScopeMismatch;
         if (input.Length is 0 or > 128 * 1024) return Result.Invalid;
         try
         {
