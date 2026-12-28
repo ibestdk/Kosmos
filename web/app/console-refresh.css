@@ -427,6 +427,28 @@ html:has(.console) { scroll-padding-top: 66px; }
 .noc-heatmap-cell[data-tone="ok"] { background: #10b981; }
 .noc-heatmap-cell[data-tone="warn"] { background: #f59e0b; }
 .noc-heatmap-cell[data-tone="crit"] { background: #f43f5e; }
+
+/* Visual IPAM & Subnet Utilization Grid */
+.noc-ipam-dot { display: inline-flex; align-items: center; gap: .3rem; }
+.noc-ipam-dot::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: color-mix(in srgb, var(--border) 75%, transparent); }
+.noc-ipam-dot[data-state="allocated"]::before { background: #10b981; }
+.noc-ipam-dot[data-state="observed"]::before { background: #38bdf8; }
+.noc-ipam-dot[data-state="conflict"]::before { background: #f43f5e; }
+.noc-ipam-dot[data-state="reserved"]::before { background: #64748b; }
+.noc-ipam-grid { display: grid; grid-template-columns: repeat(16, minmax(0, 1fr)); gap: 3px; }
+@media (max-width: 720px) { .noc-ipam-grid { grid-template-columns: repeat(8, minmax(0, 1fr)); } }
+.noc-ipam-cell {
+  height: 24px; border-radius: 4px; border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--card) 92%, var(--background)); color: var(--muted-foreground);
+  font-size: .64rem; font-variant-numeric: tabular-nums; cursor: pointer; padding: 0;
+  transition: transform 90ms ease, border-color 90ms ease;
+}
+.noc-ipam-cell:hover { transform: scale(1.06); border-color: #38bdf8; z-index: 1; }
+.noc-ipam-cell.is-active { box-shadow: 0 0 0 2px #38bdf8; border-color: #38bdf8; }
+.noc-ipam-cell[data-state="allocated"] { background: color-mix(in srgb, #10b981 26%, var(--card)); border-color: #10b981; color: var(--foreground); font-weight: 650; }
+.noc-ipam-cell[data-state="observed"] { background: color-mix(in srgb, #38bdf8 24%, var(--card)); border-color: #38bdf8; color: var(--foreground); font-weight: 650; }
+.noc-ipam-cell[data-state="conflict"] { background: color-mix(in srgb, #f43f5e 32%, var(--card)); border-color: #f43f5e; color: #f43f5e; font-weight: 700; }
+.noc-ipam-cell[data-state="reserved"] { background: color-mix(in srgb, #64748b 24%, var(--card)); color: var(--muted-foreground); }
 /* NOC Incident War Room */
 .noc-war-banner {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem;
