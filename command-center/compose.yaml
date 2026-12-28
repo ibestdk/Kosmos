@@ -1,0 +1,21 @@
+name: kosmos-engineering-command-center
+services:
+  dashboard:
+    build: .
+    ports:
+      - "127.0.0.1:4317:4317"
+    environment:
+      KOSMOS_GITHUB_TOKEN: ${KOSMOS_GITHUB_TOKEN:-}
+      KOSMOS_WEBHOOK_SECRET: ${KOSMOS_WEBHOOK_SECRET:-}
+      KOSMOS_HEARTBEAT_CODEX_PLUS: ${KOSMOS_HEARTBEAT_CODEX_PLUS:-}
+      KOSMOS_HEARTBEAT_OPENCODE_BUSINESS: ${KOSMOS_HEARTBEAT_OPENCODE_BUSINESS:-}
+      KOSMOS_HEARTBEAT_ANTIGRAVITY: ${KOSMOS_HEARTBEAT_ANTIGRAVITY:-}
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4317/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
