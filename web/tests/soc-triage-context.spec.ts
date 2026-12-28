@@ -46,6 +46,15 @@ test("SOC triage shortcuts and detail Back preserve only allowed queue filters",
   }
   expect(alerts.has("unexpected")).toBe(false);
 
+  await page.goto("/?view=soc-event-search&feed=wazuh&site=HQ&rule=5710&hours=72&page=2");
+  await page.getByRole("button", { name: alert.title, exact: true }).click();
+  await page.getByRole("button", { name: "Back to alerts" }).click();
+  await expect(page).toHaveURL(/view=soc-event-search/);
+  const eventSearch = new URL(page.url()).searchParams;
+  for (const [key, value] of Object.entries({ site: "HQ", rule: "5710", hours: "72", page: "2" })) {
+    expect(eventSearch.get(key)).toBe(value);
+  }
+
   await page.getByRole("button", { name: "SOC", exact: true }).click();
   await page.getByRole("button", { name: "My incidents", exact: true }).click();
   await expect(page).toHaveURL(/mine=true/);

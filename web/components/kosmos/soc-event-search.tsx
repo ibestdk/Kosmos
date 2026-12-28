@@ -3,6 +3,7 @@ import { type Navigate } from "./api";
 import { FirewallView } from "./firewall-view";
 import { State } from "./shared";
 import { socHours } from "./soc-workspace";
+import { queueContext } from "./soc-queue";
 import { AlertList, type ViewProps } from "./views";
 
 const feeds = [
@@ -24,7 +25,8 @@ export function SocEventSearch({ query, navigate, user, revision }: ViewProps) {
       return;
     }
     if (view === "alert") {
-      navigate(view, { ...params, from: "soc-event-search" });
+      navigate(view, { ...params, from: "soc-event-search", queue: "soc-event-search",
+        queueFilters: queueContext({ ...filters, hours }, "alert") });
       return;
     }
     navigate(view, params);

@@ -1,7 +1,7 @@
 import type { Query } from "./api";
 
 const alertKeys = ["q", "site", "severity", "status", "team", "agent", "rule", "hours", "sort", "page"];
-const incidentKeys = ["q", "status", "mine", "minPriority", "demo", "page"];
+const incidentKeys = ["q", "status", "mine", "minPriority", "demo", "from", "until", "page"];
 const incidentViews = new Set(["incidents", "soc-incident-analysis", "soc-incident-review", "soc-incident-reports"]);
 
 export function queueContext(query: Query, kind: "alert" | "incident") {
@@ -10,7 +10,9 @@ export function queueContext(query: Query, kind: "alert" | "incident") {
 }
 
 export function returnToQueue(detail: Query, kind: "alert" | "incident") {
-  const allowed = kind === "alert" ? detail.queue === "soc" : incidentViews.has(detail.queue);
+  const allowed = kind === "alert"
+    ? detail.queue === "soc" || (detail.queue === "soc-event-search" && detail.from === "soc-event-search")
+    : incidentViews.has(detail.queue);
   if (!allowed) return null;
   const keys = kind === "alert" ? alertKeys : incidentKeys;
   const params = new URLSearchParams(detail.queueFilters || "");
