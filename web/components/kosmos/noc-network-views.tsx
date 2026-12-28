@@ -12,6 +12,7 @@ import { NocRecordsPanel, statusTone, type NocRecordItem } from "./noc-records-p
 import { NocMarkdown } from "./noc-markdown";
 import { NocWanHeatmapPanel } from "./noc-wan-heatmap";
 import { NocSwitchPortMatrix } from "./noc-switch-matrix";
+import { NocIpamMapPanel } from "./noc-ipam-map";
 import { NocDiagnosticsWorkbench } from "./noc-diagnostics-workbench";
 import { cubicPath, FlowCanvas, FlowCard, flowColor, FlowEdge } from "./noc-flow-kit";
 
@@ -1150,6 +1151,7 @@ export function NocNetworkSectionView(props: ViewProps) {
           <p>Manage site VLAN IDs, IPv4/IPv6 CIDR allocations, gateways, and subnet assignments.</p>
         </div>
       </div>
+      <NocIpamMapPanel revision={revision} />
       <NocRecordsPanel
         domain="ipam-subnet"
         title="VLAN & Subnet Registry (IPAM)"
