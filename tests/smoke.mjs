@@ -299,6 +299,19 @@ assert.equal(incidentDetail.alerts.length, 2);
 assert(incidentDetail.incident.acknowledgedAt && incidentDetail.incident.checklist.includes("Triage evidence"));
 assert(incidentDetail.services.some(x => x.id === service.id));
 assert(incidentDetail.incident.closedAt && incidentDetail.activity.some(x => x.action === "Resolution updated"));
+const auditResolution = incidentDetail.activity.find(x => x.action === "Resolution updated");
+const activityFilters = new URLSearchParams({
+  entity: "Incident", actor: auditResolution.actor, action: auditResolution.action,
+  after: new Date(Date.parse(auditResolution.at) - 1000).toISOString(),
+  before: new Date(Date.parse(auditResolution.at) + 1000).toISOString(),
+});
+const activityPath = "/audit?" + activityFilters;
+await viewer.request(activityPath, { expected: 403 });
+await operator.request(activityPath, { expected: 403 });
+const filteredActivity = await client.request(activityPath);
+assert(filteredActivity.items.some(row => row.entityId === incident.id));
+assert(filteredActivity.items.every(row => row.actor === auditResolution.actor && row.action === auditResolution.action));
+await client.request("/audit?after=" + encodeURIComponent(activityFilters.get("after")), { expected: 400 });
 const servicePath = "/operations/services/" + service.id;
 const bindingsPath = servicePath + "/bindings";
 await guest.request(bindingsPath, { expected: 401 });
