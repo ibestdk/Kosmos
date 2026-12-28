@@ -11,6 +11,7 @@ import { ServiceDependencyMap } from "./service-dependency-map";
 import { SslUptimeOverview } from "./ssl-uptime-overview";
 import { NocStatusPagePanel } from "./noc-status-page";
 import { TransportDiagnostics } from "./transport-diagnostics";
+import { IncidentPicker } from "./investigation";
 
 type Correlation = {
   id: string; zabbixTitle: string; zabbixAt: string; wazuhId: string; wazuhTitle: string;
@@ -47,22 +48,34 @@ export function OperationsDesk(props: ViewProps) {
 function Triage({ user, navigate, revision }: ViewProps) {
   const correlations = useRead<Correlation[]>("/operations/correlations", revision);
   const notices = useRead<Notice[]>("/operations/notices", revision);
+  const [attaching, setAttaching] = useState("");
   return <div className="detail-grid">
     <Panel title="Suggested correlations">
       {!correlations.value ? <State error={correlations.error} retry={correlations.refresh} /> : !correlations.value.length ?
         <State>No unlinked Zabbix and Wazuh alerts match the same asset and time window.</State> :
-        <div className="ops-list">{correlations.value.map(x => <article key={x.id + x.wazuhId}>
-          <h3>{x.name} <small>{x.site}{x.demo ? " · Demo" : ""}</small></h3>
-          <p className="muted">Same registered asset within 30 minutes</p>
-          <div className="mini-list">
-            <button className="link-button" onClick={() => navigate("alert", { id: x.id })}>Zabbix · {x.zabbixTitle}<time>{date(x.zabbixAt)}</time></button>
-            <button className="link-button" onClick={() => navigate("alert", { id: x.wazuhId })}>Wazuh · {x.wazuhTitle}<time>{date(x.wazuhAt)}</time></button>
-          </div>
-          {user.role !== "Viewer" && <ActionForm submit="Confirm and open incident" onSubmit={async () => {
-            const incident = await request<Incident>("/operations/correlations", "POST", { zabbixId: x.id, wazuhId: x.wazuhId });
-            navigate("incident", { id: incident.id });
-          }} />}
-        </article>)}</div>}
+        <div className="ops-list">{correlations.value.map(x => {
+          const pair = `${x.id}:${x.wazuhId}`;
+          const seconds = Math.round(Math.abs(Date.parse(x.wazuhAt) - Date.parse(x.zabbixAt)) / 1000);
+          return <article key={pair}>
+            <h3>{x.name} <small>{x.site}{x.demo ? " · Demo" : ""}</small></h3>
+            <p className="muted">Same registered asset · {Number.isFinite(seconds)
+              ? `${Math.floor(seconds / 60)} min ${seconds % 60} s between last observations`
+              : "Last observations within 30 minutes"}. Both alerts were unlinked when the suggestion was generated.</p>
+            <div className="mini-list">
+              <button className="link-button" onClick={() => navigate("alert", { id: x.id })}>Zabbix · {x.zabbixTitle}<time>{date(x.zabbixAt)}</time></button>
+              <button className="link-button" onClick={() => navigate("alert", { id: x.wazuhId })}>Wazuh · {x.wazuhTitle}<time>{date(x.wazuhAt)}</time></button>
+            </div>
+            {user.role !== "Viewer" && <div className="stack">
+              <ActionForm submit="Confirm and open incident" onSubmit={async () => {
+                const incident = await request<Incident>("/operations/correlations", "POST", { zabbixId: x.id, wazuhId: x.wazuhId });
+                navigate("incident", { id: incident.id });
+              }} />
+              <div><Button type="button" variant="outline" aria-expanded={attaching === pair}
+                onClick={() => setAttaching(attaching === pair ? "" : pair)}>Attach to an existing incident</Button></div>
+              {attaching === pair && <AttachCorrelation correlation={x} navigate={navigate} />}
+            </div>}
+          </article>;
+        })}</div>}
     </Panel>
     {user.role !== "Viewer" && <Panel title="Operations notifications">
       {!notices.value ? <State error={notices.error} retry={notices.refresh} /> : !notices.value.length ?
@@ -81,6 +94,17 @@ function Triage({ user, navigate, revision }: ViewProps) {
         </article>)}</div>}
     </Panel>}
   </div>;
+}
+
+function AttachCorrelation({ correlation, navigate }: { correlation: Correlation; navigate: Navigate }) {
+  const [incident, setIncident] = useState<Incident | null>(null);
+  return <section className="stack" aria-label="Attach suggested alerts">
+    <IncidentPicker incident={incident} setIncident={setIncident} demo={correlation.demo} />
+    {incident && <ActionForm submit="Link both alerts" onSubmit={async () => {
+      await request("/incidents/" + encodeURIComponent(incident.id), "POST", { alertIds: [correlation.id, correlation.wazuhId] });
+      navigate("incident", { id: incident.id });
+    }} />}
+  </section>;
 }
 
 function DutySchedule({ admin, revision }: { admin: boolean; revision: number }) {
