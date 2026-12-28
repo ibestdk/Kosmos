@@ -622,3 +622,10 @@ html:has(.console) { scroll-padding-top: 66px; }
 .noc-diff-split-cell { display: grid; grid-template-columns: 42px minmax(0, 1fr); padding: 0 .5rem; white-space: pre-wrap; word-break: break-word; }
 .noc-diff-split-cell:first-child { border-right: 1px solid var(--border); }
 .noc-diff-split-cell.is-empty { background: color-mix(in srgb, var(--muted) 30%, transparent); }
+/* Shift Handover Command Board */
+.noc-handover-card {
+  border-radius: .65rem; border: 1px solid var(--border); padding: .85rem;
+  background: color-mix(in srgb, var(--card) 92%, var(--panel-shade));
+  display: flex; flex-direction: column; gap: .6rem;
+}
+.noc-handover-list { margin: .3rem 0 0; padding-left: 1.1rem; display: flex; flex-direction: column; gap: .25rem; font-size: .84rem; }

@@ -13,6 +13,7 @@ import {
   type HandoverNotice,
   type PipelineHealthSummary,
 } from "./shift-handover-model";
+import { NocShiftHandoverBoard } from "./noc-shift-handover-board";
 
 const formatHour = (hour: number) => `${String(hour).padStart(2, "0")}:00 UTC`;
 
@@ -149,6 +150,8 @@ export function ShiftHandoverView({ navigate, revision, user, title }: ViewProps
           </small>
         </div>
       </div>
+
+      <NocShiftHandoverBoard user={user} revision={revision} navigate={navigate} />
 
       <div className="detail-grid">
         <Panel
