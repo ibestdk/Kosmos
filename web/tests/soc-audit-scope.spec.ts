@@ -39,7 +39,15 @@ test("Login Audit exports only supported dates and Activity Audit preserves the 
 
   await page.getByRole("button", { name: "Activity audit", exact: true }).click();
   await page.getByLabel("Entity type").fill("Incident");
+  await page.getByLabel("Actor", { exact: true }).fill("sample-user");
+  await page.getByLabel("Action", { exact: true }).fill("Resolution updated");
+  await page.getByLabel("From (UTC, inclusive)").fill("2026-12-28T09:00");
+  await page.getByLabel("Before (UTC, exclusive)").fill("2026-12-28T10:00");
   await page.getByRole("button", { name: "Apply filters" }).click();
   await expect(page).toHaveURL(/entity=Incident/);
   await expect(page.getByLabel("Entity type")).toHaveValue("Incident");
+  const activity = new URL(page.url()).searchParams;
+  expect(activity.get("actor")).toBe("sample-user");
+  expect(activity.get("action")).toBe("Resolution updated");
+  expect(activity.get("after")).toBe("2026-12-28T09:00:00Z");
 });

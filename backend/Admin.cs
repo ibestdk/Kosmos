@@ -18,9 +18,7 @@ public static partial class Operations
         AuthAudit.Map(admin);
         OpenRouterSettings.Map(admin);
         Notifications.Map(admin);
-        admin.MapGet("/audit", (Store db, string? entity, int? page, CancellationToken ct) =>
-            Page(db.Activities.Where(x => entity == null || x.Entity == entity).Where(x => x.Entity != "Authentication").OrderByDescending(x => x.At)
-                .ThenByDescending(x => x.Id), page, ct));
+        admin.MapGet("/audit", ActivityAudit);
         admin.MapGet("/integrations", Integrations);
         admin.MapGet("/integrations/syslog-status", async (Store db, IConfiguration config, CancellationToken ct) =>
         {
@@ -45,6 +43,25 @@ public static partial class Operations
         admin.MapGet("/settings", async (Store db, CancellationToken ct) => await db.Settings.OrderBy(x => x.Key).ToListAsync(ct));
         admin.MapPost("/settings", SetSetting);
         admin.MapDelete("/demo", ResetDemo);
+    }
+
+    private static async Task<IResult> ActivityAudit(Store db, string? entity, string? actor, string? action,
+        DateTimeOffset? after, DateTimeOffset? before, int? page, CancellationToken ct)
+    {
+        if (entity?.Length > 128 || actor?.Length > 256 || action?.Length > 256 || after.HasValue != before.HasValue ||
+            (after is { } start && before is { } end && (start >= end || end - start > TimeSpan.FromDays(90))))
+            return Results.BadRequest(new { error = "Choose a valid UTC range of at most 90 days and check the audit filters." });
+        var rows = db.Activities.AsNoTracking().Where(x => x.Entity != "Authentication");
+        if (!string.IsNullOrEmpty(entity)) rows = rows.Where(x => x.Entity == entity);
+        if (!string.IsNullOrEmpty(actor)) rows = rows.Where(x => x.Actor == actor);
+        if (!string.IsNullOrEmpty(action)) rows = rows.Where(x => x.Action == action);
+        if (after.HasValue && before.HasValue)
+        {
+            var from = after.Value.ToUniversalTime();
+            var until = before.Value.ToUniversalTime();
+            rows = rows.Where(x => x.At >= from && x.At < until);
+        }
+        return await Page(rows.OrderByDescending(x => x.At).ThenByDescending(x => x.Id), page, ct);
     }
 
     private static async Task<IResult> Integrations(Store db, CancellationToken ct) => Results.Ok(await db.Integrations

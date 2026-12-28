@@ -26,10 +26,10 @@ type Setting = { key: string; value: string };
 
 type OpenVpnStatus = { state: string; sessions: number; usableSessions: number; checkedAt: string };
 
-function IntegrationStatus({ sources }: { sources: Integration[] | undefined }) {
+function IntegrationStatus({ sources }: { sources: ReturnType<typeof useRead<Integration[]>> }) {
   const vpn = useRead<OpenVpnStatus>("/integrations/openvpn-status");
   const syslog = useRead<{ enabled: boolean; lastReceived?: string }>("/integrations/syslog-status");
-  return <Panel title="Connection status" action={<Button size="sm" variant="outline" onClick={() => { vpn.refresh(); syslog.refresh(); }}>Refresh status</Button>}>
+  return <Panel title="Connection status" action={<Button size="sm" variant="outline" onClick={() => { vpn.refresh(); syslog.refresh(); sources.refresh(); }}>Refresh status</Button>}>
     <div className="table-wrap"><table><thead><tr><th>Connection</th><th>Status</th><th>Evidence</th></tr></thead><tbody>
       <tr><td>OPNsense OpenVPN</td><td><Pill>{vpn.value?.state || (vpn.error ? "Check failed" : "Checking")}</Pill></td>
         <td>{vpn.value?.state === "Connected" ? `${vpn.value.sessions} active client sessions · ${vpn.value.usableSessions} with a usable start time` : vpn.error}
@@ -37,10 +37,22 @@ function IntegrationStatus({ sources }: { sources: Integration[] | undefined }) 
       <tr><td>OPNsense Syslog</td><td><Pill>{syslog.error ? "Check failed" : !syslog.value ? "Checking" :
         !syslog.value.enabled ? "Disabled" : syslog.value.lastReceived ? "Data received" : "Awaiting data"}</Pill></td>
         <td>{syslog.value?.lastReceived ? "Last received " + date(syslog.value.lastReceived) : syslog.error}</td></tr>
-      {sources?.map(source => <tr key={source.id}><td>{source.name}<div className="muted">{source.source} / {source.instance}{source.demo && " · Demo"}</div></td>
-        <td><Pill>{!source.keyActive ? "Key revoked" : source.failures ? "Processing failures" : source.lastReceived ? "Data received" : "Awaiting data"}</Pill></td>
-        <td>{source.lastReceived ? "Last received " + date(source.lastReceived) : "No ingestion recorded"}</td></tr>)}
     </tbody></table></div>
+    <h3>Configured source evidence</h3>
+    {sources.error && <State error={sources.error} retry={sources.refresh} />}
+    {!sources.value && !sources.error && <State>Loading configured sources…</State>}
+    {sources.value?.length === 0 && <State>No configured ingestion sources.</State>}
+    {!!sources.value?.length && <div className="table-wrap"><table>
+      <thead><tr><th>Source</th><th>Site</th><th>Last received</th><th>Last processed</th><th>Failed deliveries</th><th>Key status</th></tr></thead>
+      <tbody>{sources.value.map(source => <tr key={source.id}>
+        <td>{source.name}<div className="muted">{source.source} / {source.instance}{source.demo && " · Demo"}</div></td>
+        <td>{source.site}</td>
+        <td>{source.lastReceived ? date(source.lastReceived) : "No receipt recorded"}</td>
+        <td>{source.lastProcessed ? date(source.lastProcessed) : "No processing recorded"}</td>
+        <td>{source.failures?.toLocaleString() ?? "Unavailable"}</td>
+        <td><Pill>{source.keyActive === true ? "Key active" : source.keyActive === false ? "Key revoked" : "Unavailable"}</Pill></td>
+      </tr>)}</tbody>
+    </table></div>}
   </Panel>;
 }
 
@@ -66,7 +78,7 @@ export function Integrations({ query, navigate, revision, title }: ViewProps) {
       <button aria-current={query.tab !== "status" ? "page" : undefined} onClick={() => navigate("integrations")}>Sources</button>
       <button aria-current={query.tab === "status" ? "page" : undefined} onClick={() => navigate("integrations", { tab: "status" })}>Connection status</button>
     </nav>
-    {query.tab === "status" ? <IntegrationStatus sources={data.value} /> : <div className="stack">
+    {query.tab === "status" ? <IntegrationStatus sources={data} /> : <div className="stack">
       {secret && <Panel title="Ingestion key" action={<Button size="sm" variant="ghost" onClick={() => setSecret(undefined)}>Dismiss</Button>}>
         <p>Copy this key to your n8n credential. Kosmos displays it once.</p><pre>{secret.key}</pre>
         <Button variant="outline" size="sm" onClick={async () => {
@@ -218,8 +230,7 @@ function Audit({ query, navigate, auth }: ViewProps & { auth: boolean }) {
   const after = auditDate(query.after);
   const before = auditDate(query.before);
   const exportIsScoped = [query.actor, query.ip, query.country, query.outcome].some(Boolean);
-  const validRange = (!query.after || after) && (!query.before || before) &&
-    (!after || !before || Date.parse(query.after) < Date.parse(query.before));
+  const validRange = (!query.after || after) && (!query.before || before) && validAuditRange(query.after, query.before, auth);
   const exportParams = searchString({ after: query.after || "", before: query.before || "" });
   const { value, error, refresh } = useRead<Page<Activity> & { maxMindAttribution?: boolean; dbIpAttribution?: boolean }>(
     (auth ? "/auth-audit?" : "/audit?") + searchString(query));
@@ -239,33 +250,36 @@ function Audit({ query, navigate, auth }: ViewProps & { auth: boolean }) {
     <form key={searchString(query)} className="filters" onSubmit={e => {
       e.preventDefault(); const f = new FormData(e.currentTarget);
       setInvalidRange(false);
-      if (!auth) {
-        navigate("settings", { tab, entity: field(f, "entity") });
-        return;
-      }
       const start = field(f, "after"), end = field(f, "before");
       const utcStart = start ? auditDate(start + "Z") : "";
       const utcEnd = end ? auditDate(end + "Z") : "";
-      if ((start && !utcStart) || (end && !utcEnd) || (utcStart && utcEnd && utcStart >= utcEnd)) {
+      const dates = { after: utcStart ? utcStart + "Z" : "", before: utcEnd ? utcEnd + "Z" : "" };
+      if ((start && !utcStart) || (end && !utcEnd) || !validAuditRange(dates.after, dates.before, auth)) {
         setInvalidRange(true);
         return;
       }
-      navigate("settings", { tab, actor: field(f, "actor"), ip: field(f, "ip"), country: field(f, "country").toUpperCase(),
-        outcome: field(f, "outcome"), after: utcStart ? utcStart + "Z" : "", before: utcEnd ? utcEnd + "Z" : "" });
+      navigate("settings", { tab, actor: field(f, "actor"), ...dates, ...(auth
+        ? { ip: field(f, "ip"), country: field(f, "country").toUpperCase(), outcome: field(f, "outcome") }
+        : { entity: field(f, "entity"), action: field(f, "action") }) });
     }}>
+      <Field label="Actor" name="actor" value={query.actor} />
       {auth ? <>
-        <Field label="Actor" name="actor" value={query.actor} /><Field label="IP address" name="ip" value={query.ip} />
+        <Field label="IP address" name="ip" value={query.ip} />
         <Field label="Country code" name="country" value={query.country} />
         <Choice label="Outcome" name="outcome" value={query.outcome} optional="Any" options={["Success", "Failure", "Denied"]} />
-        <label className="field"><span>From (UTC, inclusive)</span><input type="datetime-local" name="after" step="1" defaultValue={after} /></label>
-        <label className="field"><span>Before (UTC, exclusive)</span><input type="datetime-local" name="before" step="1" defaultValue={before} /></label>
-      </> : <Field label="Entity type" name="entity" value={query.entity} />}
+      </> : <>
+        <Field label="Entity type" name="entity" value={query.entity} />
+        <Field label="Action" name="action" value={query.action} />
+      </>}
+      <label className="field"><span>From (UTC, inclusive)</span><input type="datetime-local" name="after" step="1" defaultValue={after} /></label>
+      <label className="field"><span>Before (UTC, exclusive)</span><input type="datetime-local" name="before" step="1" defaultValue={before} /></label>
       <Button variant="outline" type="submit">Apply filters</Button><Button variant="ghost" type="button" onClick={() => {
         setInvalidRange(false);
         navigate("settings", { tab });
       }}>Clear</Button>
     </form>
-    {auth && (invalidRange || !validRange) && <State error="Choose a valid UTC range with From earlier than Before." />}
+    {(invalidRange || !validRange) && <State error={auth ? "Choose a valid UTC range with From earlier than Before."
+      : "Choose both UTC date bounds, no more than 90 days apart."} />}
     {!value ? <State error={error} retry={refresh} /> : !value.items.length ? <State>No audit events match this view.</State> :
       <div className="table-wrap"><table><thead><tr><th>Time</th><th>Actor</th><th>Action</th>
         {auth ? <><th>Method</th><th>Outcome</th><th>Observed IP / Location</th><th>Reported device</th></> : <><th>Entity</th><th>Detail</th><th>IP</th></>}<th>Evidence</th></tr></thead>
@@ -276,7 +290,10 @@ function Audit({ query, navigate, auth }: ViewProps & { auth: boolean }) {
               {(x.vpnType || x.vpnCommonName || x.vpnUsername) && <div className="muted">
                 {[x.vpnType || "OpenVPN", x.vpnCommonName || x.vpnUsername].filter(Boolean).join(" · ")}</div>}
               {x.network && <div className="muted">{x.network}{x.asn ? " · AS" + x.asn : ""}</div>}</td>
-            <td><span>{x.deviceName || "Unknown"}</span><div className="muted">{x.deviceSource}</div><div className="muted">{reportedClient(x)}</div></td></> : <><td>{x.entity}</td><td>{x.detail}</td><td>{x.ipAddress}</td></>}
+            <td><span>{x.deviceName || "Unknown"}</span><div className="muted">{x.deviceSource}</div><div className="muted">{reportedClient(x)}</div></td></> :
+            <><td>{x.entity === "Incident" && x.entityId && /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(x.entityId)
+              ? <button type="button" className="link-button" onClick={() => navigate("incident", { id: x.entityId! })}>Open incident</button> : x.entity}</td>
+              <td>{x.detail}</td><td>{x.ipAddress}</td></>}
           <td><details><summary>View</summary><Fields entries={[["Request ID", x.requestId], ["User agent", x.userAgent], ["Platform", x.platform],
             ["VPN type", x.vpnType || (x.vpnCommonName || x.vpnUsername || x.vpnPeerIp ? "OpenVPN" : undefined)], ["VPN username", x.vpnUsername], ["VPN certificate CN", x.vpnCommonName], ["VPN instance", x.vpnInstance],
             ["VPN peer IP", x.vpnPeerIp], ["City", x.city], ["Region", x.region], ["ASN", x.asn], ["ASN organization", x.network], ["Role", x.role], ["Issuer", x.issuer],
@@ -286,6 +303,12 @@ function Audit({ query, navigate, auth }: ViewProps & { auth: boolean }) {
     {auth && value?.maxMindAttribution && <p className="muted">This product includes GeoLite2 data created by <a href="https://www.maxmind.com">MaxMind</a>.</p>}
     {auth && value?.dbIpAttribution && <p className="muted"><a href="https://db-ip.com/">IP Geolocation by DB-IP</a></p>}
   </Panel>;
+}
+
+function validAuditRange(after: string | undefined, before: string | undefined, auth: boolean) {
+  if (!after || !before) return auth || !after && !before;
+  const milliseconds = Date.parse(before) - Date.parse(after);
+  return milliseconds > 0 && (auth || milliseconds <= 90 * 86_400_000);
 }
 
 function auditDate(value: string | undefined) {

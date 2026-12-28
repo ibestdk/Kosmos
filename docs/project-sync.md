@@ -37,6 +37,13 @@ Next action: Verify the fixture against the supported source
 <!-- /kosmos-status -->
 ```
 
+The same fields can also be written as Markdown list entries, with optional
+bold field labels. A closing PR can finish while CHECK is reading the issue
+and PR lists. When a merge into main is at or after the open issue snapshot's
+last update, CHECK rereads the issue. If closure is still pending, CHECK
+leaves the issue card's Status and Next Action unchanged until reconciliation.
+A standalone `Tracks` relationship does not trigger this behavior.
+
 Use a worktree name, not a private filesystem path. Link prerequisites using
 native GitHub dependencies. When work can proceed against fixtures but cannot
 pass live integration acceptance while a dependency is open, include

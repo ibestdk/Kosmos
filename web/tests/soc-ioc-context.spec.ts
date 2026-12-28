@@ -44,3 +44,36 @@ test("IOC evidence keeps source and restores the filtered watchlist after reload
   await expect(page.getByLabel("Matches only")).toBeChecked();
   await expect(page.getByLabel("Origin country")).toHaveValue("TH");
 });
+
+test("IOC import previews invalid addresses and duplicate IPv6 literals before sending", async ({ page }) => {
+  let writes = 0;
+  await page.route("**/hubs/updates**", route => route.abort());
+  await page.route("**/api/v1/**", route => {
+    const pathname = new URL(route.request().url()).pathname;
+    if (pathname.endsWith("/auth/me")) return route.fulfill({ json: { username: "admin", role: "Admin" } });
+    if (pathname.endsWith("/threat-intelligence")) return route.fulfill({ json: { indicators: [], limit: 1000 } });
+    if (pathname.endsWith("/threat-intelligence/indicators")) {
+      writes++;
+      return route.fulfill({ json: { added: 2, duplicates: 1 } });
+    }
+    return route.fulfill({ json: {} });
+  });
+  await page.goto("/?view=threat-intelligence");
+  await page.getByLabel("Origin country").selectOption("TH");
+  await expect(page).toHaveURL(/country=TH/);
+  await page.getByLabel("Origin country").selectOption("");
+  await page.getByRole("button", { name: "Import indicators" }).click();
+  await page.getByLabel("Label", { exact: true }).fill("Fixture");
+  await page.getByLabel("Intelligence source").fill("Fixture source");
+  const addresses = page.getByLabel("IPv4 or IPv6 addresses");
+  await addresses.fill("2001:db8::1\n2001:0db8:0:0:0:0:0:1\n192.0.2.5\n192.0.2.0/24");
+  await expect(page.getByText("Invalid addresses (1): 192.0.2.0/24")).toBeVisible();
+  await page.getByRole("button", { name: "Add to watchlist" }).click();
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("Fix invalid addresses");
+  expect(writes).toBe(0);
+  await addresses.fill("2001:db8::1\n2001:0db8:0:0:0:0:0:1\n192.0.2.5");
+  await expect(page.getByText(/2 candidate addresses · 1 duplicates/)).toBeVisible();
+  await page.getByRole("button", { name: "Add to watchlist" }).click();
+  await expect(page.getByText("2 added · 1 duplicates skipped")).toBeVisible();
+  expect(writes).toBe(1);
+});

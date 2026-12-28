@@ -204,6 +204,11 @@ await client.request(threatPath + "/indicators/" + indicator.id, { method: "DELE
 assert(!(await operator.request(threatPath)).indicators.some(x => x.id === indicator.id));
 console.log("PASS audited IP watchlist persistence, validation, duplicate handling and Wazuh correlation");
 const wazuhTimeline = await operator.request("/investigation/ip?" + new URLSearchParams({ ip: wazuh.sourceIp, site }));
+const wazuhMatch = wazuhTimeline.items.find(item => item.source === "Wazuh");
+assert(wazuhMatch?.at);
+assert.deepEqual(wazuhMatch.reference, { id: wazuhMatch.id, source: "Wazuh" });
+assert.equal(wazuhMatch.occurredAt, null);
+assert.equal(wazuhMatch.receivedAt, null);
 assert(wazuhTimeline.items.some(x => x.source === "Wazuh" && x.id === wazuh.id));
 assert(!(await operator.request("/investigation/ip?" + new URLSearchParams({ ip: wazuh.sourceIp, site: "other-site" })))
   .items.some(x => x.source === "Wazuh"));
@@ -302,6 +307,19 @@ assert.equal(incidentDetail.alerts.length, 2);
 assert(incidentDetail.incident.acknowledgedAt && incidentDetail.incident.checklist.includes("Triage evidence"));
 assert(incidentDetail.services.some(x => x.id === service.id));
 assert(incidentDetail.incident.closedAt && incidentDetail.activity.some(x => x.action === "Resolution updated"));
+const auditResolution = incidentDetail.activity.find(x => x.action === "Resolution updated");
+const activityFilters = new URLSearchParams({
+  entity: "Incident", actor: auditResolution.actor, action: auditResolution.action,
+  after: new Date(Date.parse(auditResolution.at) - 1000).toISOString(),
+  before: new Date(Date.parse(auditResolution.at) + 1000).toISOString(),
+});
+const activityPath = "/audit?" + activityFilters;
+await viewer.request(activityPath, { expected: 403 });
+await operator.request(activityPath, { expected: 403 });
+const filteredActivity = await client.request(activityPath);
+assert(filteredActivity.items.some(row => row.entityId === incident.id));
+assert(filteredActivity.items.every(row => row.actor === auditResolution.actor && row.action === auditResolution.action));
+await client.request("/audit?after=" + encodeURIComponent(activityFilters.get("after")), { expected: 400 });
 const servicePath = "/operations/services/" + service.id;
 const bindingsPath = servicePath + "/bindings";
 await guest.request(bindingsPath, { expected: 401 });
@@ -731,6 +749,12 @@ const wanHm = await viewer.request("/noc/wan/heatmap?hours=24");
 assert.equal(wanHm.hours, 24);
 assert(Array.isArray(wanHm.buckets) && wanHm.buckets.length === 24);
 assert(Array.isArray(wanHm.links));
+const ipamBad = await viewer.request("/noc/ipam/subnet-map?cidr=invalid", { expected: 400 });
+assert(ipamBad.error);
+const ipamMap = await operator.request("/noc/ipam/subnet-map?cidr=10.20.100.0/24");
+assert.equal(ipamMap.cidr, "10.20.100.0/24");
+assert.equal(ipamMap.usableCount, 254);
+assert.equal(ipamMap.slots.length, 256);
 const wrViewer = await viewer.request("/noc/war-room");
 assert(Array.isArray(wrViewer.checklist) && wrViewer.checklist.length >= 5);
 if (wrViewer.correlated) assert.equal(wrViewer.correlated.firewallBlocks, null);
@@ -747,6 +771,40 @@ assert.equal(synthCreated.title, "Edge Health Smoke");
 const synthList = await viewer.request("/noc/synthetic");
 assert(synthList.some(p => p.id === synthCreated.id));
 await operator.request("/noc/synthetic/" + synthCreated.id, { method: "DELETE", expected: 204 });
+await viewer.request("/noc/diagnostics/history", { expected: 403 });
+await viewer.request("/noc/diagnostics/run", { method: "POST", expected: 403, body: { mode: "dns", target: "example.com" } });
+await operator.request("/noc/diagnostics/run", { method: "POST", expected: 400, body: { mode: "invalid", target: "example.com" } });
+await operator.request("/noc/diagnostics/run", { method: "POST", expected: 400, body: { mode: "latency", target: "127.0.0.1", port: 80 } });
+await operator.request("/noc/diagnostics/run", { method: "POST", expected: 400, body: { mode: "tls", target: "169.254.169.254", port: 443 } });
+const diagHist = await operator.request("/noc/diagnostics/history");
+assert(Array.isArray(diagHist.items));
+const capForecast = await viewer.request("/noc/capacity/forecast?days=14");
+assert.equal(capForecast.days, 14);
+assert(capForecast.summary && typeof capForecast.summary.totalAssets === "number");
+assert(Array.isArray(capForecast.items));
+await viewer.request("/noc/config-backups", { expected: 403 });
+const cfg1 = await operator.request("/noc/config-backups", { method: "POST", expected: 201,
+  body: { device: "smoke-sw-01", site: "HQ", content: "hostname smoke-sw-01\nvlan 100\n", notes: "initial baseline", setAsBaseline: true } });
+assert.equal(cfg1.isBaseline, true);
+assert.equal(cfg1.version, 1);
+const cfg2 = await operator.request("/noc/config-backups", { method: "POST", expected: 201,
+  body: { device: "smoke-sw-01", site: "HQ", content: "hostname smoke-sw-01\nvlan 100\nvlan 200\n", notes: "added vlan 200" } });
+assert.equal(cfg2.driftDetected, true);
+assert.equal(cfg2.version, 2);
+const cfgDiff = await operator.request(`/noc/config-backups/diff?fromId=${cfg1.id}&toId=${cfg2.id}`);
+assert.equal(cfgDiff.identical, false);
+await operator.request(`/noc/config-backups/${cfg2.id}/baseline`, { method: "POST", expected: 200 });
+await operator.request(`/noc/config-backups/${cfg1.id}`, { method: "DELETE", expected: 204 });
+await operator.request(`/noc/config-backups/${cfg2.id}`, { method: "DELETE", expected: 204 });
+const shBrief = await viewer.request("/noc/shift-handover/brief");
+assert(shBrief.kpis && typeof shBrief.kpis.openIncidents === "number");
+assert(Array.isArray(shBrief.recentSignoffs));
+await viewer.request("/noc/shift-handover/signoff", { method: "POST", expected: 403,
+  body: { shiftName: "Denied Shift", incomingEngineer: "bob" } });
+const shSigned = await operator.request("/noc/shift-handover/signoff", { method: "POST", expected: 201,
+  body: { shiftName: "Smoke Night->Day", incomingEngineer: "incoming-op", site, notes: "All links nominal", checklistVerified: true } });
+assert.equal(shSigned.shiftName, "Smoke Night->Day");
+assert.equal(shSigned.incomingEngineer, "incoming-op");
 console.log("PASS NOC Platform APIs (records RBAC/CRUD, topology, unified logs, database health, capacity, AI insights)");
 
 await client.request("/integrations/" + integrations.zabbix.id + "/credential/revoke", { method: "POST", expected: 204 });

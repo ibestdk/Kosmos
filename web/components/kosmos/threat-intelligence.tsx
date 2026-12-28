@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { date, request, searchString, useRead, type Navigate, type Query, type User } from "./api";
 import { ActionForm, field, Panel, State } from "./shared";
 import { watchlistFilters } from "./watchlist-filters";
+import { previewIndicatorImport } from "./ioc-import-preview";
 
 const WorldMap = dynamic(() => import("./connections-map").then(mod => mod.WorldMap), {
   ssr: false,
@@ -34,10 +35,12 @@ export function ThreatIntelligence({ query, navigate, user }: { query: Query; na
   const { value, error, refresh } = useRead<Result>(endpoint + "?" + new URLSearchParams({ hours }));
   const [importOpen, setImportOpen] = useState(false);
   const [imported, setImported] = useState("");
+  const [addresses, setAddresses] = useState("");
   const [remove, setRemove] = useState<string | null>(null);
   const admin = user.role === "Admin";
   const filters = watchlistFilters({ ...query, hours });
   const { country } = filters;
+  const preview = importOpen ? previewIndicatorImport(addresses, (value?.indicators ?? []).map(row => row.ip)) : null;
 
   function updateFilters(changes: Query) {
     navigate("threat-intelligence", watchlistFilters({ ...filters, page: "", ...changes }));
@@ -91,8 +94,11 @@ export function ThreatIntelligence({ query, navigate, user }: { query: Query; na
       </div>
     </div>
     {importOpen && admin && <Panel title="Import IP indicators">
-      <ActionForm submit="Add to watchlist" onSaved={() => { refresh(); if (filters.page) updateFilters({}); }}
+      <ActionForm submit="Add to watchlist" onSaved={() => { setAddresses(""); refresh(); if (filters.page) updateFilters({}); }}
         onSubmit={async form => {
+          if (!preview?.count || preview.count > 100 || preview.invalid.length) {
+            throw new Error("Fix invalid addresses and provide between 1 and 100 entries before importing.");
+          }
           const result = await request<{ added: number; duplicates: number }>(endpoint + "/indicators", "POST",
             { addresses: field(form, "addresses"), label: field(form, "label"), source: field(form, "source") });
           setImported(`${result.added} added · ${result.duplicates} duplicates skipped`);
@@ -100,7 +106,14 @@ export function ThreatIntelligence({ query, navigate, user }: { query: Query; na
         <label className="field"><span>Label</span><input name="label" required maxLength={160} placeholder="Campaign or advisory" /></label>
         <label className="field"><span>Intelligence source</span><input name="source" required maxLength={160} placeholder="Publisher or report URL" /></label>
         <label className="field wide"><span>IPv4 or IPv6 addresses</span>
-          <textarea name="addresses" required maxLength={10000} rows={4} placeholder="Paste up to 100 IPs, separated by a new line or comma" /></label>
+          <textarea name="addresses" required maxLength={10000} rows={4} placeholder="Paste up to 100 IPs, separated by a new line or comma"
+            value={addresses} onChange={event => { setAddresses(event.target.value); setImported(""); }} /></label>
+        {preview && preview.count > 0 && <div className="wide" aria-live="polite">
+          {preview.count > 100 ? <p>Enter at most 100 IP addresses. {preview.count} entries were pasted.</p> : <>
+            <p>{preview.newCount} candidate addresses · {preview.duplicates} duplicates in this input or the loaded watchlist</p>
+            {preview.invalid.length > 0 && <p>Invalid addresses ({preview.invalid.length}): {preview.invalid.slice(0, 10).join(", ")}{preview.invalid.length > 10 && " …"}</p>}
+          </>}
+        </div>}
       </ActionForm>
       {imported && <p role="status" className="muted">{imported}</p>}
     </Panel>}
@@ -111,43 +124,25 @@ export function ThreatIntelligence({ query, navigate, user }: { query: Query; na
         {totals.map(row => <div key={row.label}><span>{row.label}{row.label === "Wazuh" ? " alert groups" : " records"}</span>
           <strong>{number(row.count)}</strong></div>)}
       </div>
-      <Panel title="Matched IP origins" action={<span className="muted">Last {hours}h</span>}>
-        <div className="connection-map-grid threat-map-grid">
-          <div className="connection-map-visual">
-            <WorldMap mapped={mapped} selected={country || null} onSelect={selectCountry} label="World map of matched IPs by country" />
-            <div className="connection-map-caption"><span>Distinct matched IPs by GeoIP</span><span className="muted">
-              {value.maxMindAttribution && <>GeoLite2 by <a href="https://www.maxmind.com">MaxMind</a> · </>}{value.dbIpAttribution && <><a href="https://db-ip.com/">IP Geolocation by DB-IP</a> · </>}Natural Earth</span></div>
-          </div>
-          <div className="connection-map-ranking">
-            <label className="field"><span>Origin country</span>
-              <select value={country} onChange={event => selectCountry(event.target.value)}>
-                <option value="">All countries</option>
-                {[...new Set(["TH", ...countries.map(row => row.country), ...(country ? [country] : [])])].filter(code => code !== "unknown")
-                  .map(code => <option key={code} value={code}>{countryName(code)}</option>)}
-                <option value="unknown">Unknown origin</option>
-              </select>
-            </label>
-            {countries.length ? <ul className="connection-country-list">
-              {countries.slice(0, 8).map(row => <li key={row.country}>
-                <button type="button" aria-pressed={country === row.country} onClick={() => selectCountry(country === row.country ? null : row.country)}>
-                  <span>{row.country === "unknown" ? "Unknown origin" : <Country code={row.country} />}</span><strong>{number(row.count)}</strong>
-                </button>
-              </li>)}
-            </ul> : <p className="muted">No watched IPs were seen in this window.</p>}
-            {!value.geoIpConfigured && <p className="muted">Configure GeoIP to filter matches by country.</p>}
-          </div>
-        </div>
-      </Panel>
       <Panel title="IP watchlist" action={<span className="muted">{number(value.indicators.length)} / {number(value.limit)}</span>}>
         {error && <State error={error} retry={refresh} />}
         <p className="muted">Select an IP for all evidence, or a nonzero count for one source. Matches are observations and do not indicate a blocking decision.</p>
         <form key={searchString(filters)} className="filters" onSubmit={event => {
           event.preventDefault();
           const form = new FormData(event.currentTarget);
-          updateFilters({ q: field(form, "q"), matches: form.has("matches") ? "1" : "", source: field(form, "source"), sort: field(form, "sort") });
+          updateFilters({ q: field(form, "q"), matches: form.has("matches") ? "1" : "",
+            source: field(form, "source"), sort: field(form, "sort") });
         }}>
           <label className="field"><span>Search indicators</span>
             <input name="q" type="search" maxLength={160} defaultValue={filters.q} placeholder="IP, label or source" /></label>
+          <label className="field"><span>Origin country</span>
+            <select value={country} onChange={event => selectCountry(event.target.value)}>
+              <option value="">All countries</option>
+              {[...new Set(["TH", ...countries.map(row => row.country), ...(country ? [country] : [])])].filter(code => code !== "unknown")
+                .map(code => <option key={code} value={code}>{countryName(code)}</option>)}
+              <option value="unknown">Unknown origin</option>
+            </select>
+          </label>
           <label className="field"><span>Evidence source</span><select name="source" defaultValue={filters.source}>
             <option value="">All sources</option>
             {sources.map(item => <option key={item.key} value={item.filter}>{item.label}</option>)}
@@ -188,6 +183,25 @@ export function ThreatIntelligence({ query, navigate, user }: { query: Query; na
             <Button size="sm" variant="outline" disabled={current === pages} onClick={() => updateFilters({ page: String(current + 1) })}>Next</Button>
           </div>}
         </> : <State>{value.indicators.length ? "No indicators match these filters." : "Import IP indicators to start matching local events."}</State>}
+      </Panel>
+      <Panel title="Matched IP origins" action={<span className="muted">Last {hours}h</span>}>
+        <div className="connection-map-grid threat-map-grid">
+          <div className="connection-map-visual">
+            <WorldMap mapped={mapped} selected={country || null} onSelect={selectCountry} label="World map of matched IPs by country" />
+            <div className="connection-map-caption"><span>Distinct matched IPs by GeoIP</span><span className="muted">
+              {value.maxMindAttribution && <>GeoLite2 by <a href="https://www.maxmind.com">MaxMind</a> · </>}{value.dbIpAttribution && <><a href="https://db-ip.com/">IP Geolocation by DB-IP</a> · </>}Natural Earth</span></div>
+          </div>
+          <div className="connection-map-ranking">
+            {countries.length ? <ul className="connection-country-list">
+              {countries.slice(0, 8).map(row => <li key={row.country}>
+                <button type="button" aria-pressed={country === row.country} onClick={() => selectCountry(country === row.country ? null : row.country)}>
+                  <span>{row.country === "unknown" ? "Unknown origin" : <Country code={row.country} />}</span><strong>{number(row.count)}</strong>
+                </button>
+              </li>)}
+            </ul> : <p className="muted">No watched IPs were seen in this window.</p>}
+            {!value.geoIpConfigured && <p className="muted">Configure GeoIP to filter matches by country.</p>}
+          </div>
+        </div>
       </Panel>
     </>}
   </div>;

@@ -300,10 +300,10 @@ export function Console() {
     case "noc-ai": content = <NocAiAssistantView {...props} />; break;
     case "noc-reports": content = <NocReportsView {...props} />; break;
     case "noc-integrations": content = <NocIntegrationsExtraView {...props} />; break;
-    case "incidents": content = <Incidents {...props} />; break;
-    case "soc-incident-analysis": content = <Incidents {...props} title="Root Cause Analysis" destination={view} />; break;
-    case "soc-incident-review": content = <Incidents {...props} title="Post-Incident Review" destination={view} fixedStatus="Closed" />; break;
-    case "soc-incident-reports": content = <Incidents {...props} title="Incident Reports" destination={view} />; break;
+    case "incidents": content = <Incidents {...props} preserveQueue={!noc} />; break;
+    case "soc-incident-analysis": content = <Incidents {...props} title="Root Cause Analysis" destination={view} preserveQueue />; break;
+    case "soc-incident-review": content = <Incidents {...props} title="Post-Incident Review" destination={view} fixedStatus="Closed" preserveQueue />; break;
+    case "soc-incident-reports": content = <Incidents {...props} title="Incident Reports" destination={view} preserveQueue />; break;
     case "incident": content = <IncidentDetail {...props} />; break;
     case "firewall": content = user.role === "Viewer" ? <State error="Operator access required." /> :
       <FirewallView {...props} query={{ hours: scope, ...query }} />; break;

@@ -139,6 +139,11 @@ export async function verifySyslog(fixture, origin, username, password) {
   assert(!JSON.stringify(origins).includes("192.0.2.3"), "The origin API exposes aggregate counts only");
   const timeline = await admin.request("/investigation/ip?ip=192.0.2.3&hours=1&firewall=firewall-test");
   assert.deepEqual(timeline.items.map(x => x.source).sort(), ["Firewall", "Firewall", "Suricata"]);
+  for (const item of timeline.items) {
+    assert.deepEqual(item.reference, { id: item.id, source: item.source });
+    assert(item.receivedAt);
+    assert.equal(item.at, item.occurredAt ?? item.receivedAt);
+  }
   const networkTimeline = await admin.request("/investigation/ip?ip=192.0.2.3&hours=1&networkOnly=true");
   assert.deepEqual(networkTimeline.items, timeline.items);
   assert.deepEqual(networkTimeline.counts, timeline.counts.filter(x => x.source !== "Wazuh"));
