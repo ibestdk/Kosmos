@@ -92,7 +92,7 @@ export function AlertList({ query, navigate, user, revision, source, title, evid
           <input aria-label="Select all alerts on this page" type="checkbox" checked={ids.length === data.items.length}
             onChange={e => setSelected(e.target.checked ? data.items.map(x => x.id) : [])} /></th>}
           <th>Alert</th><th>Severity</th><th>Source</th><th>Source status</th><th>Team status</th>
-          {source && <><th>Agent</th><th>Rule</th></>}{evidenceSearch && <th>Source IP</th>}<th>Occurrences</th><th>Last seen</th></tr></thead>
+          {source && <><th>Agent</th><th>Rule</th></>}{evidenceSearch && <><th>Source IP</th><th>Evidence preview</th></>}<th>Occurrences</th><th>Last seen</th></tr></thead>
           <tbody>{data.items.map(row => <tr key={row.id}>{canEdit && <td><input type="checkbox" aria-label={"Select " + row.title}
             checked={ids.includes(row.id)} onChange={e => setSelected(e.target.checked ? [...ids, row.id] : ids.filter(x => x !== row.id))} /></td>}
             <td><button className="link-button" onClick={() => navigate("alert", {
@@ -105,7 +105,11 @@ export function AlertList({ query, navigate, user, revision, source, title, evid
             {evidenceSearch && <td>{row.sourceIp && user.role !== "Viewer" ?
               <button type="button" className="ip-link" onClick={() => navigate("investigation", {
                 ip: row.sourceIp!, hours: query.hours, source: "Wazuh", site: row.site,
-              })}>{row.sourceIp}</button> : row.sourceIp || "—"}</td>}
+               })}>{row.sourceIp}</button> : row.sourceIp || "—"}</td>}
+            {evidenceSearch && <td><details><summary>Preview alert</summary>
+              <Fields entries={[["First seen", date(row.firstSeen)], ["Last seen", date(row.lastSeen)],
+                ["Occurrences", row.occurrences.toLocaleString()], ["Description", row.description]]} />
+            </details></td>}
             <td>{row.occurrences}</td><td>{date(row.lastSeen)}</td></tr>)}</tbody></table></div>}
       {data && !(evidenceSearch && error) && <Paging data={data} onPage={page => setQuery({ ...query, page: String(page) })} />}
     </Panel>
