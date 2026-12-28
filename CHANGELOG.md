@@ -1,5 +1,32 @@
 # Changelog
 
+## v0.23.0
+
+### NOC & Network Operations Platform
+- Add full-stack NOC operational views across all 101 NOC routes with PostgreSQL-backed `NocRecords`, live topology & service dependency maps, latency/packet-loss history charts, NetBird peer availability, and built-in read-only Proxmox VE & Kubernetes/K3s live pollers.
+- Add animated Ingress Traffic Flow widget (`Internet → Firewall → Traefik / NPM / K3s / Other`), animated WorldMap origin arcs to Thailand with country-to-IP drill-down, 6 dedicated per-source WorldMap widgets (Wazuh, OPNsense Firewall, Suricata, HAProxy, Login Audit, All Sources), and SignalR live event pulse animations.
+- Add Enterprise NOC operational capabilities:
+  - **Built-in Synthetic Monitoring & SSL/API Active Prober** with 48-bar uptime strips.
+  - **Interactive Switch Port Faceplate Matrix** & clickable 42U Rack drill-down.
+  - **Live Service Status Page** with 30-day uptime bars and active maintenance banners.
+  - **NOC Incident War Room** & automated blast-radius correlation view.
+  - **Multi-ISP WAN Failover Graphic** & 24-hour latency/packet-loss heatmap.
+  - **Visual IPAM & 256-slot Subnet Utilization Map** with conflict and exhaustion detection (`/noc/network/vlan-and-ipam`).
+  - **Live Network Diagnostics & Deep TLS Certificate Inspector Workbench** (5-sample TCP latency/jitter, DNS A/AAAA/CNAME, live `SslStream` TLS chain/SAN inspector with SSRF protection).
+  - **Capacity Forecasting & Days-to-Full Linear Regression Predictor** (`GET /api/v1/noc/capacity/forecast` with SVG actual vs 30-day trend projection).
+  - **Network Config Backup Diff Viewer & Golden Baseline Drift Detection** (SHA-256 versioning, Golden Baseline promotion, unified & side-by-side LCS diff).
+  - **Automated NOC Shift Handover Command Board** with immutable sign-off log, Markdown export, print view, and NOC Executive SLA/Incident Report.
+
+### SOC & Cybersecurity Operations
+- Add **SOC Workspace**, **Event Search** with independent source filters and inline evidence previews, **Observed Detections** with latest observed rule timestamps, actionable queue totals, triage shortcuts, and return-to-queue filter preservation.
+- Add **OPNsense & Suricata evidence presets**, per-page Suricata signature breakdown, source/receipt timestamps on **IP Investigation**, client-side **IOC import preview**, and Admin-only **Activity Audit** actor/action/UTC period filters.
+- Add shared read-only **Incident Cohort Metrics** (`GET /api/v1/incidents/metrics`), **Post-Incident Review** template, **Structured Incident Follow-Ups**, and explicit **Review-Ready Lifecycle** (`None → ReadyForReview → Reviewed`).
+- Add **Wazuh 4.12 Vulnerability Inventory** end-to-end: enrolled exporter streams, bounded snapshot staging & transactional finalization (`WazuhSnapshotRules`, `WazuhInventoryProjection`), default-deny **Vulnerability Site Grants**, and the **Vulnerability Management** SOC menu.
+
+### Core Platform & Operations
+- Add standalone **KOSMOS Engineering Command Center** web app (`command-center/`) with real-time SSE, GitHub Project `#1` sync, optional HMAC-SHA256 webhooks, and per-agent heartbeat monitoring.
+- Add verified PostgreSQL restore drill history, GitHub Project `#1` CHECK reconciliation (`scripts/check.mjs`), and five additive EF Core migrations (`LatencyPacketLossTelemetry`, `NocPlatformRecords`, `VulnerabilitySiteGrants`, `IncidentFollowUpsAndReviewState`, `WazuhVulnerabilityInventory`).
+
 ## v0.22.5
 
 - Publish a PostgreSQL 17.12 image that uses Debian setpriv in place of gosu, preserving the existing data mount.
