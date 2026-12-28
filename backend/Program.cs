@@ -190,6 +190,7 @@ Ingestion.Map(app);
 Operations.Map(app);
 IncidentFollowUps.Map(app);
 VulnerabilitySiteAccess.Map(app);
+VulnerabilityInventory.Map(app);
 InfraLivePollers.Map(app);
 ExecutiveReport.Map(app);
 WanHeatmap.Map(app);

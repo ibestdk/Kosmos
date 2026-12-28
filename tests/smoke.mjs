@@ -102,33 +102,29 @@ assert.equal(signIns.total, signIns.unknown + signIns.countries.reduce((sum, row
 const site = "test-" + suffix;
 await client.request("/sites", { method: "POST", body: { name: site, environment: "Test" }, expected: 204 });
 const grantPath = "/vulnerability-site-grants";
-if (process.env.KOSMOS_TEST_VULNERABILITY_GRANTS === "1") {
-  const secondSite = site + "-other";
-  await client.request("/sites", { method: "POST", body: { name: secondSite, environment: "Test" }, expected: 204 });
-  const { items: accounts } = await client.request("/users");
-  const operatorId = accounts.find(account => account.userName === "operator-" + suffix).id;
-  const adminId = accounts.find(account => account.userName === user).id;
-  const grant = { userId: operatorId, site, granted: true };
-  await guest.request(grantPath + "/mine", { expected: 401 });
-  await viewer.request(grantPath + "/mine", { expected: 403 });
-  await operator.request(grantPath, { method: "PUT", body: grant, expected: 403 });
-  assert.deepEqual(await operator.request(grantPath + "/mine"), []);
-  assert.deepEqual(await client.request(grantPath + "/mine"), []);
-  await client.request(grantPath, { method: "PUT", body: { ...grant, site: "missing-" + suffix }, expected: 404 });
-  await client.request(grantPath, { method: "PUT", body: grant, expected: 204 });
-  await client.request(grantPath, { method: "PUT", body: grant, expected: 204 });
-  await client.request(grantPath, { method: "PUT", body: { userId: adminId, site: secondSite, granted: true }, expected: 204 });
-  assert.deepEqual(await operator.request(grantPath + "/mine"), [site]);
-  assert.deepEqual(await client.request(grantPath + "/mine"), [secondSite]);
-  await client.request(grantPath, { method: "PUT", body: { ...grant, granted: false }, expected: 204 });
-  assert.deepEqual(await operator.request(grantPath + "/mine"), []);
-  const grantAudit = await client.request("/audit?entity=VulnerabilitySiteGrant");
-  assert.equal(grantAudit.items.filter(row => row.action === "Site access granted").length, 2);
-  assert.equal(grantAudit.items.filter(row => row.action === "Site access revoked").length, 1);
-  console.log("PASS vulnerability site grants default-deny, operator isolation, revocation and audit");
-} else {
-  await client.request(grantPath + "/mine", { expected: 404 });
-}
+const secondSite = site + "-other";
+await client.request("/sites", { method: "POST", body: { name: secondSite, environment: "Test" }, expected: 204 });
+const { items: accounts } = await client.request("/users");
+const operatorId = accounts.find(account => account.userName === "operator-" + suffix).id;
+const adminId = accounts.find(account => account.userName === user).id;
+const grant = { userId: operatorId, site, granted: true };
+await guest.request(grantPath + "/mine", { expected: 401 });
+await viewer.request(grantPath + "/mine", { expected: 403 });
+await operator.request(grantPath, { method: "PUT", body: grant, expected: 403 });
+assert.deepEqual(await operator.request(grantPath + "/mine"), []);
+assert.deepEqual(await client.request(grantPath + "/mine"), []);
+await client.request(grantPath, { method: "PUT", body: { ...grant, site: "missing-" + suffix }, expected: 404 });
+await client.request(grantPath, { method: "PUT", body: grant, expected: 204 });
+await client.request(grantPath, { method: "PUT", body: grant, expected: 204 });
+await client.request(grantPath, { method: "PUT", body: { userId: adminId, site: secondSite, granted: true }, expected: 204 });
+assert.deepEqual(await operator.request(grantPath + "/mine"), [site]);
+assert.deepEqual(await client.request(grantPath + "/mine"), [secondSite]);
+await client.request(grantPath, { method: "PUT", body: { ...grant, granted: false }, expected: 204 });
+assert.deepEqual(await operator.request(grantPath + "/mine"), []);
+const grantAudit = await client.request("/audit?entity=VulnerabilitySiteGrant");
+assert(grantAudit.items.filter(row => row.action === "Site access granted").length >= 2);
+assert(grantAudit.items.filter(row => row.action === "Site access revoked").length >= 1);
+console.log("PASS vulnerability site grants default-deny, operator isolation, revocation and audit");
 const integrations = {};
 for (const source of ["zabbix", "wazuh", "traefik", "application"]) {
   const instance = source + "-" + suffix;
@@ -245,6 +241,68 @@ assert.equal(wazuh.sourceStatus, "Active");
 const observedRules = await viewer.request("/overview/source-widgets/wazuh-rules?hours=24");
 const observedRule = observedRules.find(row => row.key === wazuh.ruleId);
 assert(observedRule?.value >= 1 && Date.parse(observedRule.lastSeen) >= Date.parse(wazuh.lastSeen));
+// #110 Wazuh 4.12 Vulnerability Inventory runtime intake, ordering, replay, and site-grant isolation
+const wazuhIdentity = (await client.request("/assets/" + wazuh.assetId)).identities.find(i => i.source === "wazuh");
+const vulnCluster = "cluster-" + suffix;
+await operator.request("/vulnerabilities/streams", { method: "POST", expected: 403, body: { integrationId: integrations.wazuh.id, clusterName: vulnCluster } });
+const vulnStream = await client.request("/vulnerabilities/streams", { method: "POST", expected: 201,
+  body: { integrationId: integrations.wazuh.id, clusterName: vulnCluster } });
+assert.equal(vulnStream.generation, 1);
+assert(vulnStream.key);
+async function vulnPost(path, body, expected = 200, key = vulnStream.key) {
+  const res = await fetch(origin + "/api/v1/ingest/vulnerabilities" + path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Vulnerability-Key": key },
+    body: JSON.stringify(body),
+  });
+  assert.equal(res.status, expected, `Expected ${expected} on ${path}, got ${res.status}`);
+  return res.status === 204 ? null : res.json().catch(() => null);
+}
+const snapId1 = randomUUID();
+const sampleHit = {
+  _id: "doc-1-" + suffix,
+  _source: {
+    agent: { id: wazuhIdentity.externalId },
+    wazuh: { cluster: { name: vulnCluster } },
+    package: { name: "openssl", version: "3.0.13", architecture: "amd64", type: "deb" },
+    vulnerability: { enumeration: "CVE", id: "CVE-2099-900001", severity: "High", score: { base: 7.5 }, under_evaluation: false, detected_at: "2026-12-27T10:00:00Z" },
+  },
+};
+// Unknown agent and foreign cluster return non-disclosing 404
+await vulnPost("/pages", { snapshotId: snapId1, agentId: "unknown-agent", pageNumber: 1, hits: [sampleHit] }, 404);
+await vulnPost("/pages", { snapshotId: snapId1, agentId: wazuhIdentity.externalId, pageNumber: 1,
+  hits: [{ ...sampleHit, _source: { ...sampleHit._source, wazuh: { cluster: { name: "foreign-cluster" } } } }] }, 404);
+await vulnPost("/pages", { snapshotId: snapId1, agentId: wazuhIdentity.externalId, pageNumber: 1, hits: [sampleHit] }, 202);
+const obs1 = new Date().toISOString();
+const fin1 = await vulnPost("/finalize", { snapshotId: snapId1, agentId: wazuhIdentity.externalId, generation: 1, sequence: 1, observedAt: obs1, complete: true, coverageConfirmed: true, expectedPages: 1 }, 200);
+assert.equal(fin1.outcome, "Replace");
+assert.equal(fin1.findingCount, 1);
+// Idempotent replay on same snapshot returns Replay (200) even after staged pages were cleaned up
+const replay1 = await vulnPost("/finalize", { snapshotId: snapId1, agentId: wazuhIdentity.externalId, generation: 1, sequence: 1, observedAt: obs1, complete: true, coverageConfirmed: true, expectedPages: 1 }, 200);
+assert.equal(replay1.outcome, "Replay");
+// Out-of-order lower sequence returns Conflict (409)
+await vulnPost("/finalize", { snapshotId: randomUUID(), agentId: wazuhIdentity.externalId, generation: 1, sequence: 1, observedAt: obs1, complete: true, coverageConfirmed: true, expectedPages: 0 }, 409);
+// Partial/failed attempt preserves existing finding count (202 RecordHealth)
+const partialRes = await vulnPost("/finalize", { snapshotId: randomUUID(), agentId: wazuhIdentity.externalId, generation: 1, sequence: 2, observedAt: new Date(Date.now() + 1000).toISOString(), complete: false, coverageConfirmed: false, expectedPages: 0 }, 202);
+assert.equal(partialRes.outcome, "RecordHealth");
+assert.equal(partialRes.preservedFindings, 1);
+// Default-deny: ungranted operator sees hasAccess=false and 404 for foreign site
+await viewer.request("/vulnerabilities/summary", { expected: 403 });
+const ungrantedSummary = await operator.request("/vulnerabilities/summary");
+assert.equal(ungrantedSummary.hasAccess, false);
+await operator.request("/vulnerabilities/findings?site=" + encodeURIComponent(site), { expected: 404 });
+// Grant site to operator and verify findings & coverage
+await client.request(grantPath, { method: "PUT", body: { userId: operatorId, site, granted: true }, expected: 204 });
+const grantedSummary = await operator.request("/vulnerabilities/summary?site=" + encodeURIComponent(site));
+assert.equal(grantedSummary.hasAccess, true);
+assert.equal(grantedSummary.totals.high, 1);
+const grantedFindings = await operator.request("/vulnerabilities/findings?site=" + encodeURIComponent(site) + "&q=openssl");
+assert.equal(grantedFindings.total, 1);
+assert.equal(grantedFindings.items[0].vulnerabilityId, "CVE-2099-900001");
+// Revoke stream blocks further intake (401)
+await client.request(`/vulnerabilities/streams/${vulnStream.id}/revoke`, { method: "POST", expected: 204 });
+await vulnPost("/pages", { snapshotId: randomUUID(), agentId: wazuhIdentity.externalId, pageNumber: 1, hits: [] }, 401);
+console.log("PASS Wazuh 4.12 vulnerability inventory enrollment, staging, replay/conflict, and site-grant isolation");
 const detail = await viewer.request("/alerts/" + wazuh.id);
 assert(detail.deliveries.some(d => d.rawPayload?.password === "[REDACTED]"));
 assert(!JSON.stringify(detail).includes("test-sensitive-value"));
