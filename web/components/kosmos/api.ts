@@ -75,7 +75,9 @@ export type Asset = { id: string; name: string; site: string; environment: strin
 export type Incident = { id: string; title: string; description?: string; status: string; priority: number;
   owner?: string; resolution?: string; openedAt: string; closedAt?: string; demo: boolean;
   acknowledgedAt?: string; acknowledgedBy?: string; checklist?: string[]; reviewedAnalysisId?: string;
-  analysisDecision?: "Approved" | "Rejected"; analysisReviewedBy?: string };
+  analysisDecision?: "Approved" | "Rejected"; analysisReviewedBy?: string;
+  reviewState?: "None" | "ReadyForReview" | "Reviewed"; reviewRequestedAt?: string | null;
+  reviewCompletedAt?: string | null; reviewedBy?: string | null };
 export type Activity = { id: number; at: string; action: string; actor: string; detail?: string; entity?: string; entityId?: string;
   vpnType?: string; vpnUsername?: string; vpnCommonName?: string; vpnInstance?: string; vpnPeerIp?: string;
   ipAddress?: string; userAgent?: string; outcome?: string; authenticationMethod?: string; country?: string; region?: string;

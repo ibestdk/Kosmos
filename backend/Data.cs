@@ -15,6 +15,7 @@ public sealed partial class Store(DbContextOptions<Store> options) : IdentityDbC
     public DbSet<Metric> Metrics => Set<Metric>();
     public DbSet<Alert> Alerts => Set<Alert>();
     public DbSet<Incident> Incidents => Set<Incident>();
+    public DbSet<IncidentFollowUp> IncidentFollowUps => Set<IncidentFollowUp>();
     public DbSet<IncidentAlert> IncidentAlerts => Set<IncidentAlert>();
     public DbSet<IncidentEvidence> IncidentEvidence => Set<IncidentEvidence>();
     public DbSet<Activity> Activities => Set<Activity>();
@@ -67,6 +68,9 @@ public sealed partial class Store(DbContextOptions<Store> options) : IdentityDbC
         b.Entity<IncidentAlert>().HasOne<Alert>().WithMany().HasForeignKey(x => x.AlertId);
         b.Entity<IncidentEvidence>().HasKey(x => new { x.IncidentId, x.Source, x.EventId });
         b.Entity<IncidentEvidence>().HasOne<Incident>().WithMany().HasForeignKey(x => x.IncidentId);
+        b.Entity<IncidentFollowUp>().HasOne<Incident>().WithMany().HasForeignKey(x => x.IncidentId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<IncidentFollowUp>().HasIndex(x => new { x.IncidentId, x.Status });
+        b.Entity<IncidentFollowUp>().HasIndex(x => new { x.OwnerUsername, x.Status, x.DueAt });
         b.Entity<Activity>().HasIndex(x => new { x.Entity, x.EntityId, x.At });
         b.Entity<Activity>().HasIndex(x => new { x.Entity, x.At, x.Id });
         b.Entity<Activity>().HasIndex(x => new { x.Entity, x.IpAddress, x.At });
@@ -212,6 +216,24 @@ public sealed class Incident
     public Guid? ReviewedAnalysisId { get; set; }
     public string? AnalysisDecision { get; set; }
     public string? AnalysisReviewedBy { get; set; }
+    public string ReviewState { get; set; } = "None";
+    public DateTimeOffset? ReviewRequestedAt { get; set; }
+    public DateTimeOffset? ReviewCompletedAt { get; set; }
+    public string? ReviewedBy { get; set; }
+}
+
+public sealed class IncidentFollowUp
+{
+    public Guid Id { get; set; }
+    public Guid IncidentId { get; set; }
+    public string Title { get; set; } = "";
+    public string? OwnerUsername { get; set; }
+    public DateTimeOffset? DueAt { get; set; }
+    public string Status { get; set; } = "Open";
+    public string CreatedBy { get; set; } = "";
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
+    public DateTimeOffset? CompletedAt { get; set; }
 }
 
 public sealed class IncidentAlert
