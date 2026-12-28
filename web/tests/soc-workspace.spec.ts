@@ -23,6 +23,8 @@ async function mockSoc(page: Page, role: "Admin" | "Operator" | "Viewer", empty 
         return route.fulfill({ json: { enabled: false, totals: [], items: [] } });
       case "/api/v1/threat-intelligence":
         return route.fulfill({ json: { indicators: [], limit: 1000 } });
+      case "/api/v1/noc/war-room":
+        return route.fulfill({ json: { queue: [], checklist: [], incident: null } });
       case "/api/v1/integrations":
       case "/api/v1/sites":
       case "/api/v1/operations/correlations":
@@ -51,7 +53,7 @@ test("Admin can open the SOC workspace, scoped Wazuh alerts and existing review/
   await page.goBack();
   await expect(page.getByRole("heading", { name: "SOC Dashboard" })).toBeVisible();
   await workflows.getByRole("button", { name: "Post-Incident Review" }).click();
-  await expect(page.getByRole("heading", { name: "Post-Incident Review" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Post-Incident Review", exact: true })).toBeVisible();
   await expect.poll(() => requests.findLast(url => url.pathname === "/api/v1/incidents")?.searchParams.get("status")).toBe("Closed");
   await page.getByRole("button", { name: "SOC", exact: true }).click();
   await workflows.getByRole("button", { name: "Incident Reports" }).click();
@@ -66,6 +68,8 @@ test("every Admin menu entry opens its intended working destination", async ({ p
   const workflows = page.getByRole("navigation", { name: "SOC workflows" });
   const destinations = [
     ["Wazuh alerts", "Security operations", "view=soc"],
+    ["Event Search", "Event Search", "view=soc-event-search"],
+    ["Observed Detections", "Observed Detections", "view=soc-detections"],
     ["Alert correlation and triage", "Suggested correlations", "tab=Triage"],
     ["Threat Intelligence and IOC watchlist", "IP watchlist", "view=threat-intelligence"],
     ["IP Investigation", "IP Investigation", "view=investigation"],
