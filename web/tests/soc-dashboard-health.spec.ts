@@ -34,8 +34,8 @@ test("integration health distinguishes receipt, processing and failed delivery e
         return route.fulfill({ json: { username: "admin", role: "Admin" } });
       case "/api/v1/integrations":
         return route.fulfill({ json: [
-          { id: "first", name: "Exporter A", source: "wazuh", instance: "a", site: "HQ", lastReceived: "2026-12-28T09:00:00Z", failures: 2 },
-          { id: "second", name: "Exporter B", source: "wazuh", instance: "b", site: "HQ", failures: 0 },
+          { id: "first", name: "Exporter A", source: "wazuh", instance: "a", site: "HQ", lastReceived: "2026-12-28T09:00:00Z", failures: 2, keyActive: false },
+          { id: "second", name: "Exporter B", source: "wazuh", instance: "b", site: "HQ", failures: 0, keyActive: true },
         ] });
       case "/api/v1/integrations/syslog-status":
         return route.fulfill({ json: { enabled: false } });
@@ -49,8 +49,10 @@ test("integration health distinguishes receipt, processing and failed delivery e
   const first = page.getByRole("row", { name: /Exporter A/ });
   await expect(first.getByRole("cell", { name: "No processing recorded" })).toBeVisible();
   await expect(first.getByRole("cell", { name: "2", exact: true })).toBeVisible();
+  await expect(first.getByRole("cell", { name: "Key revoked" })).toBeVisible();
   const second = page.getByRole("row", { name: /Exporter B/ });
   await expect(second.getByRole("cell", { name: "No receipt recorded" })).toBeVisible();
   await expect(second.getByRole("cell", { name: "0", exact: true })).toBeVisible();
+  await expect(second.getByRole("cell", { name: "Key active" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Rotate", exact: true })).toHaveCount(0);
 });

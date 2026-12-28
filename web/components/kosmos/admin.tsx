@@ -43,13 +43,14 @@ function IntegrationStatus({ sources }: { sources: ReturnType<typeof useRead<Int
     {!sources.value && !sources.error && <State>Loading configured sources…</State>}
     {sources.value?.length === 0 && <State>No configured ingestion sources.</State>}
     {!!sources.value?.length && <div className="table-wrap"><table>
-      <thead><tr><th>Source</th><th>Site</th><th>Last received</th><th>Last processed</th><th>Failed deliveries</th></tr></thead>
+      <thead><tr><th>Source</th><th>Site</th><th>Last received</th><th>Last processed</th><th>Failed deliveries</th><th>Key status</th></tr></thead>
       <tbody>{sources.value.map(source => <tr key={source.id}>
         <td>{source.name}<div className="muted">{source.source} / {source.instance}{source.demo && " · Demo"}</div></td>
         <td>{source.site}</td>
         <td>{source.lastReceived ? date(source.lastReceived) : "No receipt recorded"}</td>
         <td>{source.lastProcessed ? date(source.lastProcessed) : "No processing recorded"}</td>
         <td>{source.failures?.toLocaleString() ?? "Unavailable"}</td>
+        <td><Pill>{source.keyActive === true ? "Key active" : source.keyActive === false ? "Key revoked" : "Unavailable"}</Pill></td>
       </tr>)}</tbody>
     </table></div>}
   </Panel>;
