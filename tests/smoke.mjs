@@ -744,6 +744,20 @@ assert.equal(synthCreated.title, "Edge Health Smoke");
 const synthList = await viewer.request("/noc/synthetic");
 assert(synthList.some(p => p.id === synthCreated.id));
 await operator.request("/noc/synthetic/" + synthCreated.id, { method: "DELETE", expected: 204 });
+await viewer.request("/noc/config-backups", { expected: 403 });
+const cfg1 = await operator.request("/noc/config-backups", { method: "POST", expected: 201,
+  body: { device: "smoke-sw-01", site: "HQ", content: "hostname smoke-sw-01\nvlan 100\n", notes: "initial baseline", setAsBaseline: true } });
+assert.equal(cfg1.isBaseline, true);
+assert.equal(cfg1.version, 1);
+const cfg2 = await operator.request("/noc/config-backups", { method: "POST", expected: 201,
+  body: { device: "smoke-sw-01", site: "HQ", content: "hostname smoke-sw-01\nvlan 100\nvlan 200\n", notes: "added vlan 200" } });
+assert.equal(cfg2.driftDetected, true);
+assert.equal(cfg2.version, 2);
+const cfgDiff = await operator.request(`/noc/config-backups/diff?fromId=${cfg1.id}&toId=${cfg2.id}`);
+assert.equal(cfgDiff.identical, false);
+await operator.request(`/noc/config-backups/${cfg2.id}/baseline`, { method: "POST", expected: 200 });
+await operator.request(`/noc/config-backups/${cfg1.id}`, { method: "DELETE", expected: 204 });
+await operator.request(`/noc/config-backups/${cfg2.id}`, { method: "DELETE", expected: 204 });
 console.log("PASS NOC Platform APIs (records RBAC/CRUD, topology, unified logs, database health, capacity, AI insights)");
 
 await client.request("/integrations/" + integrations.zabbix.id + "/credential/revoke", { method: "POST", expected: 204 });

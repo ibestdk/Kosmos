@@ -9,6 +9,7 @@ import { ActionForm, Field, Panel, Pill, State, field } from "./shared";
 import type { ViewProps } from "./views";
 import { NocRecordsPanel, statusTone, type NocRecordItem } from "./noc-records-panel";
 import { NocSwitchPortMatrix } from "./noc-switch-matrix";
+import { NocConfigDiffPanel } from "./noc-config-diff";
 import { NocMarkdown } from "./noc-markdown";
 
 type RestoreDrill = { id: number; verifiedAt: string; outcome: string; notes?: string | null; actor: string };
@@ -71,6 +72,10 @@ export function NocBackupView({ query, revision, user, title }: ViewProps) {
         <div><span>Last verified restore</span><strong>{health.value?.lastRestore ? date(health.value.lastRestore) : "None"}</strong></div>
         <div><span>Pipeline issues</span><strong>{health.value?.issues.length ?? 0}</strong></div>
       </div>
+
+      {(section === "overview" || section === "history") && (
+        <NocConfigDiffPanel user={user} revision={revision} />
+      )}
 
       {(section === "overview" || section === "restore" || section === "history") && (
         <div className="detail-grid">

@@ -530,3 +530,35 @@ html:has(.console) { scroll-padding-top: 66px; }
 .noc-uptime-bar[data-state="up"] { background: #10b981; }
 .noc-uptime-bar[data-state="warn"] { background: #f59e0b; }
 .noc-uptime-bar[data-state="down"] { background: #f43f5e; }
+/* Network Config Backup Diff & Golden Baseline Drift */
+.noc-config-form {
+  display: flex; flex-direction: column; gap: .65rem; padding: .85rem;
+  border-radius: .65rem; border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--card) 92%, var(--panel-shade));
+}
+.noc-config-textarea {
+  width: 100%; border-radius: .5rem; border: 1px solid var(--border);
+  background: var(--background); color: var(--foreground); padding: .6rem .75rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .8rem; line-height: 1.45;
+}
+.noc-diff-box {
+  border-radius: .65rem; border: 1px solid var(--border); overflow: hidden;
+  background: color-mix(in srgb, var(--card) 94%, var(--panel-shade));
+}
+.noc-diff-head {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: .5rem; padding: .7rem .85rem; border-bottom: 1px solid var(--border);
+}
+.noc-diff-code, .noc-diff-split {
+  max-height: 360px; overflow: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .78rem; line-height: 1.5;
+}
+.noc-diff-line { display: grid; grid-template-columns: 42px 42px 20px minmax(0, 1fr); padding: 0 .6rem; white-space: pre-wrap; word-break: break-word; }
+.noc-diff-line.is-add, .noc-diff-split-cell.is-add { background: color-mix(in srgb, #10b981 18%, transparent); }
+.noc-diff-line.is-remove, .noc-diff-split-cell.is-remove { background: color-mix(in srgb, #f43f5e 18%, transparent); }
+.noc-diff-ln { color: var(--muted-foreground); text-align: right; padding-right: .5rem; user-select: none; font-variant-numeric: tabular-nums; }
+.noc-diff-sign { font-weight: 700; text-align: center; user-select: none; }
+.noc-diff-split-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); border-bottom: 1px solid color-mix(in srgb, var(--border) 40%, transparent); }
+.noc-diff-split-cell { display: grid; grid-template-columns: 42px minmax(0, 1fr); padding: 0 .5rem; white-space: pre-wrap; word-break: break-word; }
+.noc-diff-split-cell:first-child { border-right: 1px solid var(--border); }
+.noc-diff-split-cell.is-empty { background: color-mix(in srgb, var(--muted) 30%, transparent); }
