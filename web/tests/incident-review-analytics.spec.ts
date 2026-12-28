@@ -44,6 +44,32 @@ test("renders Post-Incident Review analytics, missing-resolution badge, and Inci
   await expect(page.getByRole("heading", { name: "Incident report summary" })).toBeVisible();
 });
 
+test("SOC Incident Reports applies one UTC period to both list and all-page metrics", async ({ page }) => {
+  const paths: URL[] = [];
+  await page.route("**/hubs/updates**", route => route.abort());
+  await page.route("**/api/v1/**", route => {
+    const url = new URL(route.request().url());
+    paths.push(url);
+    if (url.pathname.endsWith("/auth/me")) return route.fulfill({ json: { username: "operator", role: "Operator" } });
+    if (url.pathname.endsWith("/incidents/metrics")) return route.fulfill({ json: {
+      summary: { total: 43, acknowledgedSampleCount: 12, resolvedSampleCount: 0,
+        meanAcknowledgeSeconds: 3600, meanResolveSeconds: null },
+    } });
+    if (url.pathname.endsWith("/incidents")) return route.fulfill({ json: { page: 1, pageSize: 25, total: 43, items: [] } });
+    return route.fulfill({ json: {} });
+  });
+  await page.goto("/?view=soc-incident-reports&q=router&status=Open&page=2");
+  await page.getByLabel("Opened from (UTC)").fill("2026-01-01T00:00");
+  await page.getByLabel("Opened before (UTC)").fill("2026-02-01T00:00");
+  await page.getByRole("button", { name: "Apply report period" }).click();
+  await expect(page.getByText("12 eligible samples", { exact: true })).toBeVisible();
+  await expect(page.getByText("0 eligible samples", { exact: true })).toBeVisible();
+  const metrics = paths.find(url => url.pathname.endsWith("/incidents/metrics"));
+  expect(metrics?.searchParams.get("page")).toBeNull();
+  expect(metrics?.searchParams.get("q")).toBe("router");
+  expect(paths.some(url => url.pathname.endsWith("/incidents") && url.searchParams.get("from") === metrics?.searchParams.get("from"))).toBe(true);
+});
+
 test("closed incidents can start a review without replacing existing resolution notes", async ({ page }) => {
   let resolution = "";
   let writes = 0;

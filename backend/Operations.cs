@@ -31,6 +31,7 @@ public static partial class Operations
         NocPlatform.Map(api);
         api.MapPost("/identities/{id:guid}/link", LinkIdentity).RequireAuthorization("Admin");
         api.MapGet("/incidents", Incidents);
+        api.MapGet("/incidents/metrics", IncidentMetrics);
         api.MapPost("/incidents", CreateIncident).RequireAuthorization("Operate");
         api.MapGet("/incidents/{id:guid}", IncidentDetail);
         api.MapPost("/incidents/{id:guid}", EditIncident).RequireAuthorization("Operate");
@@ -219,22 +220,77 @@ public static partial class Operations
     }
 
     private static async Task<IResult> Incidents(Store db, HttpContext http, string? q, string? status, bool? demo,
-        bool? mine, int? minPriority, int? page, CancellationToken ct)
+        bool? mine, int? minPriority, int? page, DateTimeOffset? from, DateTimeOffset? until, CancellationToken ct)
+    {
+        if (minPriority is < 0 or > 4) return Results.BadRequest();
+        var username = mine == true ? http.User.Identity?.Name : null;
+        if (mine == true && string.IsNullOrEmpty(username)) return Results.Forbid();
+        var rows = FilterIncidents(db, q, status, demo, username, minPriority);
+        if (from.HasValue || until.HasValue)
+        {
+            if (from is not { } start || until is not { } end || !ValidIncidentWindow(start, end))
+                return InvalidIncidentWindow();
+            rows = IncidentWindow(rows, start, end);
+        }
+        return await Page(rows.OrderByDescending(x => x.OpenedAt).ThenBy(x => x.Id), page, ct);
+    }
+
+    private static IQueryable<Incident> FilterIncidents(Store db, string? q, string? status, bool? demo,
+        string? username, int? minPriority)
     {
         var rows = db.Incidents.AsNoTracking();
         if (q is { Length: > 0 and <= 200 }) rows = rows.Where(x => EF.Functions.ILike(x.Title, Pattern(q)));
         if (status is not null) rows = rows.Where(x => x.Status == status);
         if (demo is not null) rows = rows.Where(x => x.Demo == demo);
-        if (minPriority is < 0 or > 4) return Results.BadRequest();
         if (minPriority is not null) rows = rows.Where(x => x.Priority >= minPriority);
-        if (mine == true)
+        if (username is not null)
         {
-            var username = http.User.Identity?.Name;
-            if (string.IsNullOrEmpty(username)) return Results.Forbid();
             var normalized = username.ToUpperInvariant();
             rows = rows.Where(x => x.Owner != null && x.Owner.ToUpper() == normalized);
         }
-        return await Page(rows.OrderByDescending(x => x.OpenedAt).ThenBy(x => x.Id), page, ct);
+        return rows;
+    }
+
+    private sealed record IncidentDurationSummary(long Total, long AcknowledgedSampleCount, long ResolvedSampleCount,
+        double? MeanAcknowledgeSeconds, double? MeanResolveSeconds);
+
+    private static bool ValidIncidentWindow(DateTimeOffset from, DateTimeOffset until) =>
+        from < until && until <= DateTimeOffset.UtcNow && until - from <= TimeSpan.FromDays(90);
+
+    private static IResult InvalidIncidentWindow() => Results.BadRequest(new
+    {
+        error = "Choose a UTC reporting window of at most 90 days ending no later than now."
+    });
+
+    private static IQueryable<Incident> IncidentWindow(IQueryable<Incident> rows, DateTimeOffset from, DateTimeOffset until)
+    {
+        from = from.ToUniversalTime();
+        until = until.ToUniversalTime();
+        return rows.Where(x => x.OpenedAt >= from && x.OpenedAt < until);
+    }
+
+    private static async Task<IResult> IncidentMetrics(Store db, HttpContext http, DateTimeOffset from, DateTimeOffset until,
+        string? q, string? status, bool? demo, bool? mine, int? minPriority, CancellationToken ct)
+    {
+        if (minPriority is < 0 or > 4) return Results.BadRequest();
+        if (!ValidIncidentWindow(from, until)) return InvalidIncidentWindow();
+        var username = mine == true ? http.User.Identity?.Name : null;
+        if (mine == true && string.IsNullOrEmpty(username)) return Results.Forbid();
+
+        until = until.ToUniversalTime();
+        var rows = IncidentWindow(FilterIncidents(db, q, status, demo, username, minPriority), from, until)
+            .Select(x => new
+            {
+                Acknowledge = x.AcknowledgedAt >= x.OpenedAt && x.AcknowledgedAt <= until
+                    ? (double?)(x.AcknowledgedAt!.Value - x.OpenedAt).TotalSeconds : null,
+                Resolve = x.ClosedAt >= x.OpenedAt && x.ClosedAt <= until
+                    ? (double?)(x.ClosedAt!.Value - x.OpenedAt).TotalSeconds : null,
+            });
+        var summary = await rows.GroupBy(_ => 1).Select(group => new IncidentDurationSummary(
+            group.LongCount(), group.LongCount(row => row.Acknowledge != null), group.LongCount(row => row.Resolve != null),
+            group.Average(row => row.Acknowledge), group.Average(row => row.Resolve))).SingleOrDefaultAsync(ct);
+        return Results.Ok(new { from = from.ToUniversalTime(), until = until.ToUniversalTime(),
+            summary = summary ?? new IncidentDurationSummary(0, 0, 0, null, null) });
     }
 
     private static async Task<IResult> CreateIncident(IncidentInput input, Store db, HttpContext c, UserManager<IdentityUser> users, CancellationToken ct)
