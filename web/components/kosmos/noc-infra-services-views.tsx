@@ -9,6 +9,7 @@ import type { ViewProps } from "./views";
 import { NocRecordsPanel, statusTone, type NocRecordItem } from "./noc-records-panel";
 import { NocMarkdown } from "./noc-markdown";
 import { NocConnectorCard } from "./noc-connector-card";
+import { NocDiagnosticsWorkbench } from "./noc-diagnostics-workbench";
 import { cubicPath, FlowCanvas, FlowCard, flowColor, FlowEdge } from "./noc-flow-kit";
 
 type DbHealthResponse = {
@@ -312,6 +313,7 @@ export function NocServicesExtraView({ query, navigate, revision, user, title }:
         )}
       </div>
       {dnsNotice && <p className="muted" role="status">{dnsNotice}</p>}
+      <NocDiagnosticsWorkbench user={user} revision={revision} defaultMode="dns" />
       <NocRecordsPanel
         domain="dns-probe"
         title="DNS resolvers & zone checks"

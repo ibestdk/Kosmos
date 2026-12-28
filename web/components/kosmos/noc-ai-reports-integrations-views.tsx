@@ -8,6 +8,7 @@ import { Fields, Panel, Pill, State } from "./shared";
 import type { ViewProps } from "./views";
 import { downloadCsv, NocRecordsPanel, statusTone } from "./noc-records-panel";
 import { NocExecutiveReportPanel } from "./noc-executive-report";
+import { NocCapacityForecastPanel } from "./noc-capacity-forecast";
 
 type AiInsightsResponse = {
   aiEnabled: boolean;
@@ -414,6 +415,7 @@ export function NocReportsView({ query, navigate, revision, user, title }: ViewP
       </div>
 
       {section === "performance" && <NocExecutiveReportPanel revision={revision} user={user} />}
+      {section === "capacity" && <NocCapacityForecastPanel revision={revision} navigate={navigate} />}
 
       {section === "performance" && (
         <Panel title="Service SLA & availability report">
