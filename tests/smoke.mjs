@@ -209,6 +209,9 @@ assert(!(await operator.request("/investigation/ip?" + new URLSearchParams({ ip:
   .items.some(x => x.source === "Wazuh"));
 assert.equal(alerts.find(x => x.title === "Recovery delivered first")?.sourceStatus, "Recovered");
 assert.equal(wazuh.sourceStatus, "Active");
+const observedRules = await viewer.request("/overview/source-widgets/wazuh-rules?hours=24");
+const observedRule = observedRules.find(row => row.key === wazuh.ruleId);
+assert(observedRule?.value >= 1 && Date.parse(observedRule.lastSeen) >= Date.parse(wazuh.lastSeen));
 const detail = await viewer.request("/alerts/" + wazuh.id);
 assert(detail.deliveries.some(d => d.rawPayload?.password === "[REDACTED]"));
 assert(!JSON.stringify(detail).includes("test-sensitive-value"));
