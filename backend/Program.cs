@@ -194,6 +194,7 @@ WanHeatmap.Map(app);
 IncidentWarRoom.Map(app);
 StatusPage.Map(app);
 NocSyntheticProber.Map(app);
+NocIpam.Map(app);
 UptimeAgents.Map(app);
 AiApi.Map(app);
 await app.RunAsync();
