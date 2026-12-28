@@ -7,6 +7,7 @@ namespace Kosmos;
 public sealed partial class Store(DbContextOptions<Store> options) : IdentityDbContext<IdentityUser>(options)
 {
     public DbSet<Site> Sites => Set<Site>();
+    public DbSet<VulnerabilitySiteGrant> VulnerabilitySiteGrants => Set<VulnerabilitySiteGrant>();
     public DbSet<Integration> Integrations => Set<Integration>();
     public DbSet<Delivery> Deliveries => Set<Delivery>();
     public DbSet<Asset> Assets => Set<Asset>();
@@ -48,6 +49,9 @@ public sealed partial class Store(DbContextOptions<Store> options) : IdentityDbC
             .IncludeProperties(x => new { x.Kind, x.Firewall, x.OccurredAt, x.Id })
             .IsCreatedConcurrently();
         b.Entity<Site>().HasKey(x => x.Name);
+        b.Entity<VulnerabilitySiteGrant>().HasKey(x => new { x.UserId, x.Site });
+        b.Entity<VulnerabilitySiteGrant>().HasOne<IdentityUser>().WithMany().HasForeignKey(x => x.UserId);
+        b.Entity<VulnerabilitySiteGrant>().HasOne<Site>().WithMany().HasForeignKey(x => x.Site);
         b.Entity<Integration>().HasIndex(x => x.KeyHash).IsUnique();
         b.Entity<Delivery>().HasIndex(x => new { x.IntegrationId, x.ExternalEventId, x.EventType }).IsUnique();
         b.Entity<Delivery>().HasIndex(x => new { x.State, x.DueAt });

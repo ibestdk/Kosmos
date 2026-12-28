@@ -1554,6 +1554,21 @@ namespace Kosmos.Api.Migrations
                     b.ToTable("Usage");
                 });
 
+            modelBuilder.Entity("Kosmos.VulnerabilitySiteGrant", b =>
+                {
+                    b.Property<string>("UserId")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Site")
+                        .HasColumnType("text");
+
+                    b.HasKey("UserId", "Site");
+
+                    b.HasIndex("Site");
+
+                    b.ToTable("VulnerabilitySiteGrants");
+                });
+
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRole", b =>
                 {
                     b.Property<string>("Id")
@@ -1879,6 +1894,21 @@ namespace Kosmos.Api.Migrations
                     b.HasOne("Kosmos.UptimeCheck", null)
                         .WithMany()
                         .HasForeignKey("CheckId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Kosmos.VulnerabilitySiteGrant", b =>
+                {
+                    b.HasOne("Kosmos.Site", null)
+                        .WithMany()
+                        .HasForeignKey("Site")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

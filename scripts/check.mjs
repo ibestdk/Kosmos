@@ -41,6 +41,8 @@ function collect(query, variables, connection) {
 
 const pageInfo = "pageInfo { hasNextPage endCursor }";
 const trustedAssociations = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
+const statusFields = new Map(["Status", "Branch", "Worktree", "Blocker", "Dependency gate", "Next action"]
+  .map(field => [field.toLowerCase(), field]));
 const issueQuery = `query($cursor:String) {
   repository(owner:"ibestdk", name:"Kosmos") {
     issues(first:50,after:$cursor) {
@@ -59,14 +61,14 @@ const prQuery = `query($cursor:String) {
     pullRequests(first:50,after:$cursor) {
       ${pageInfo}
       nodes { id number title url state isDraft updatedAt reviewDecision mergeStateStatus
-        headRefName headRefOid mergeCommit { oid } body
+        headRefName headRefOid baseRefName mergedAt mergeCommit { oid } body
         closingIssuesReferences(first:50) { nodes { id } ${pageInfo} }
       }
     }
   }
 }`;
 
-function report(issue) {
+export function report(issue) {
   const reports = [{ body: issue.body, authorAssociation: issue.authorAssociation },
     ...issue.comments.nodes];
   const fields = {};
@@ -74,12 +76,27 @@ function report(issue) {
     const blocks = entry.body.matchAll(/<!-- kosmos-status -->\s*([\s\S]*?)\s*<!-- \/kosmos-status -->/g);
     for (const [, block] of blocks) {
       for (const line of block.split(/\r?\n/)) {
-        const match = /^(Status|Branch|Worktree|Blocker|Dependency gate|Next action):\s*(.+)$/.exec(line);
-        if (match) fields[match[1]] = match[2].trim();
+        const field = line.trim().replace(/^[-*+]\s+/, "");
+        const match = /^(?:\*\*)?([^:*]+?)(?:\*\*)?:\s*(?:\*\*\s+)?(.+)$/.exec(field);
+        if (!match) continue;
+        const name = statusFields.get(match[1].trim().toLowerCase());
+        if (name && match[2].trim()) fields[name] = match[2].trim();
       }
     }
   }
   return fields;
+}
+
+function closurePending(issue, prs) {
+  return issue.state === "OPEN" && prs.some(pr => pr.state === "MERGED" && pr.baseRefName === "main"
+    && pr.mergedAt && pr.mergedAt >= issue.updatedAt
+    && pr.closingIssuesReferences.nodes.some(ref => ref.id === issue.id));
+}
+
+export function reconcileIssueClosure(issue, prs, reread) {
+  if (!closurePending(issue, prs)) return { issue, pending: false };
+  const current = { ...issue, ...reread(issue.id) };
+  return { issue: current, pending: closurePending(current, prs) };
 }
 
 export function recordedReview(head, comments) {
@@ -192,7 +209,12 @@ function snapshot() {
   }
 
   const dependencies = issue => issue.blockedBy.nodes.filter(dep => dep.state !== "CLOSED").map(dep => dep.url);
-  const rows = tasks.map(({ issue, labels, owners, progress, linked }) => {
+  const rows = tasks.map(({ issue: earlier, labels, owners, progress, linked }) => {
+    const { issue, pending } = reconcileIssueClosure(earlier, linked, id => {
+      const { node } = graphql(`query($id:ID!) { node(id:$id) { ... on Issue { state updatedAt } } }`, { id });
+      if (!node?.state || !node.updatedAt) throw new Error(`Could not verify issue ${earlier.url} after its closing PR merged.`);
+      return node;
+    });
     const blockers = dependencies(issue);
     const status = taskStatus(issue, labels, progress, blockers, linked);
     const current = linked.filter(pr => pr.state === "OPEN");
@@ -200,7 +222,7 @@ function snapshot() {
     return { id: issue.id, title: issue.title, url: issue.url, fields: {
       Agent: owners.length === 1 ? owners[0] : "",
       Priority: issue.title.match(/^\[(P[012])\]/)?.[1] ?? "",
-      Status: status,
+      ...(pending ? {} : { Status: status }),
       Dependencies: issue.blockedBy.nodes.map(dep => dep.url).join(" · "),
       Blocker: [progress.Blocker, ...blockers].filter(value => value && value !== "None").join(" · "),
       Branch: visible.map(pr => pr.headRefName).join(" · ")
@@ -210,10 +232,10 @@ function snapshot() {
       "CI/CD": visible.map(pr => pr.evidence.details).join(" | "),
       "Last Activity": [issue.updatedAt, ...issue.comments.nodes.map(comment => comment.updatedAt),
         ...linked.map(pr => pr.evidence.activity)].sort().at(-1),
-      "Next Action": ["Backlog", "Ready", "In Progress", "Blocked"].includes(status)
+      ...(!pending && { "Next Action": ["Backlog", "Ready", "In Progress", "Blocked"].includes(status)
         ? progress["Next action"] || nextActions[status]
         : status === "In Review" && current.some(pr => pr.evidence.ci.startsWith("Failed"))
-          ? "Fix failed CI and verify the new head" : nextActions[status],
+          ? "Fix failed CI and verify the new head" : nextActions[status] }),
     } };
   });
   for (const pr of relevant.values()) {

@@ -15,7 +15,8 @@ const firewall = process.argv.includes("--browser");
 const proxyPort = process.env.KOSMOS_TEST_PORT || "18080";
 const tlsPort = process.env.KOSMOS_TEST_TLS_PORT || "18443";
 const origin = oidc ? "https://localhost:" + tlsPort : "http://" + (firewall ? "127.0.0.1:" : "localhost:") + proxyPort;
-const files = ["compose.yaml", "compose.build.yaml", ...(mock ? ["tests/compose.mock.yaml"] : []),
+const files = ["compose.yaml", "compose.build.yaml", ...(process.env.KOSMOS_TEST_VULNERABILITY_GRANTS === "1" ? ["tests/compose.vulnerability-grants.yaml"] : []),
+  ...(mock ? ["tests/compose.mock.yaml"] : []),
   ...(oidc ? ["tests/compose.oidc.yaml"] : []), ...(firewall ? ["compose.opnsense.yaml", "tests/compose.uptime.yaml", "tests/compose.geoip.yaml"] : [])]
   .join(process.platform === "win32" ? ";" : ":");
 const version = (await readFile(new URL("../VERSION", import.meta.url), "utf8")).trim();

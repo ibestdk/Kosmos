@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { planSync, recordedReview, taskStatus } from "../scripts/check.mjs";
+import { planSync, reconcileIssueClosure, recordedReview, report, taskStatus } from "../scripts/check.mjs";
 
 const text = ["Dependencies", "Blocker", "Branch", "Worktree", "Pull Request", "CI/CD", "Last Activity", "Next Action"];
 const fields = [
@@ -103,4 +103,58 @@ test("repeated sync leaves a saved current-head review status intact", () => {
   const saved = persisted([{ field: { id: "status" }, optionId: "changes" }]);
   assert.deepEqual(planSync(schema, [saved], [row, row]), []);
   assert.deepEqual(planSync(schema, [saved], [row]), []);
+});
+
+test("reads canonical and Markdown progress fields only from trusted reports", () => {
+  const parsed = report({
+    authorAssociation: "OWNER",
+    body: "<!-- kosmos-status -->\nStatus: Ready\nWorktree: Existing\n<!-- /kosmos-status -->",
+    comments: { nodes: [
+      { authorAssociation: "MEMBER", body: [
+        "<!-- kosmos-status -->", "- **Status:** In Progress", "- **Branch**: feature/noc-example",
+        "* Next Action: Recheck the fixture", "+ Dependency gate: Integration",
+        "- Agent: Ignored", "- Prefix status: Blocked", "<!-- /kosmos-status -->",
+      ].join("\r\n") },
+      { authorAssociation: "NONE", body: "<!-- kosmos-status -->\n- Status: Blocked\n<!-- /kosmos-status -->" },
+    ] },
+  });
+  assert.deepEqual(parsed, {
+    Status: "In Progress", Worktree: "Existing", Branch: "feature/noc-example",
+    "Next action": "Recheck the fixture", "Dependency gate": "Integration",
+  });
+});
+
+const beforeMerge = { id: "issue-node", state: "OPEN", updatedAt: "2026-12-27T16:31:00Z" };
+const closingPr = {
+  state: "MERGED", baseRefName: "main", mergedAt: "2026-12-27T16:33:31Z",
+  closingIssuesReferences: { nodes: [{ id: beforeMerge.id }] },
+};
+
+test("an interleaved merge preserves the existing review status until closure is visible", () => {
+  const first = reconcileIssueClosure(beforeMerge, [closingPr], id => {
+    assert.equal(id, beforeMerge.id);
+    return beforeMerge;
+  });
+  assert.equal(first.pending, true);
+  const schema = fields.map(field => field.name === "Status"
+    ? { ...field, options: [...field.options, { name: "In Review", id: "review" }, { name: "Done", id: "done" }] } : field);
+  const saved = persisted([{ field: { id: "status" }, optionId: "review" }]);
+  assert.deepEqual(planSync(schema, [saved], [{ ...task, fields: {} }]), []);
+
+  const after = reconcileIssueClosure(beforeMerge, [closingPr],
+    () => ({ state: "CLOSED", updatedAt: closingPr.mergedAt }));
+  assert.equal(after.pending, false);
+  const row = { ...task, fields: { Status: taskStatus(after.issue, [], {}, [], [closingPr]) } };
+  assert.deepEqual(planSync(schema, [saved], [row])[0].writes, [["status", "singleSelectOptionId", "done"]]);
+  assert.deepEqual(planSync(schema, [persisted([{ field: { id: "status" }, optionId: "done" }])], [row]), []);
+});
+
+test("a tracking link, non-main merge, or later reopened issue leaves the issue state authoritative", () => {
+  const check = (issue, pr) => {
+    const result = reconcileIssueClosure(issue, [pr], () => assert.fail("Unexpected issue refresh"));
+    assert.deepEqual(result, { issue, pending: false });
+  };
+  check(beforeMerge, { ...closingPr, closingIssuesReferences: { nodes: [] } });
+  check(beforeMerge, { ...closingPr, baseRefName: "preview" });
+  check({ ...beforeMerge, updatedAt: "2026-12-27T16:35:00Z" }, closingPr);
 });

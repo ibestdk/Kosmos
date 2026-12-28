@@ -23,7 +23,10 @@ internal static class IpInvestigation
     private static readonly string[] Sources = ["Firewall", "Suricata", "HAProxy", "Wazuh"];
 
     private sealed record Match(Guid Id, string Source, string SourceIp, string Origin, DateTimeOffset At,
-        string Summary, string Detail, bool Demo = false);
+        string Summary, string Detail, bool Demo = false, DateTimeOffset? OccurredAt = null, DateTimeOffset? ReceivedAt = null)
+    {
+        public Selection Reference => new(Id, Source);
+    }
     private sealed record SourceCount(string Source, long Count);
     private sealed record Selection(Guid Id, string Source);
     private sealed record EvidenceInput(string Ip, int? Hours, string? Firewall, string? Site, Selection[] Events,
@@ -179,8 +182,9 @@ internal static class IpInvestigation
             row.Kind == "HAProxy" ? $"HTTP {row.HttpStatus} · {row.Frontend} → {row.Backend}/{row.BackendServer}" :
             row.Kind == "Suricata" ? row.Signature ?? "Suricata alert" :
             $"{row.Action} → {row.DestinationIp}{(row.DestinationPort is int port ? $" port {port}" : "")}",
-            row.Kind == "HAProxy" ? row.DurationMs is int ms ? $"{ms} ms" : "" :
-            string.Join(" · ", new[] { row.Interface, row.Direction, row.Protocol, row.Rule }.Where(x => x.Length > 0)));
+             row.Kind == "HAProxy" ? row.DurationMs is int ms ? $"{ms} ms" : "" :
+             string.Join(" · ", new[] { row.Interface, row.Direction, row.Protocol, row.Rule }.Where(x => x.Length > 0)),
+             OccurredAt: row.OccurredAt, ReceivedAt: row.ReceivedAt);
 
     private static Match WazuhMatch(Alert row) =>
         new(row.Id, "Wazuh", row.SourceIp!, row.Site, row.LastSeen, row.Title,
