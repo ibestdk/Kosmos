@@ -1,7 +1,7 @@
 name: kosmos
 
 x-api: &api
-  image: ${KOSMOS_IMAGE_REPOSITORY:-ghcr.io/ibestdk/kosmos}-api:${KOSMOS_VERSION:-0.25.4}
+  image: ${KOSMOS_IMAGE_REPOSITORY:-ghcr.io/ibestdk/kosmos}-api:${KOSMOS_VERSION:-0.25.5}
   environment: &api-env
     ConnectionStrings__Kosmos: Host=db;Database=kosmos;Username=kosmos
     DB_PASSWORD: ${KOSMOS_DB_PASSWORD:-}
@@ -9,7 +9,7 @@ x-api: &api
 
 services:
   db:
-    image: ${KOSMOS_POSTGRES_IMAGE:-${KOSMOS_IMAGE_REPOSITORY:-ghcr.io/ibestdk/kosmos}-postgres:${KOSMOS_VERSION:-0.25.4}}
+    image: ${KOSMOS_POSTGRES_IMAGE:-${KOSMOS_IMAGE_REPOSITORY:-ghcr.io/ibestdk/kosmos}-postgres:${KOSMOS_VERSION:-0.25.5}}
     restart: unless-stopped
     shm_size: ${KOSMOS_PG_SHM_SIZE:-1gb}
     command:
@@ -112,6 +112,11 @@ services:
       OPERATIONS_NOTIFY_URL: ${OPERATIONS_NOTIFY_URL:-}
       OPERATIONS_NOTIFY_TOKEN: ${OPERATIONS_NOTIFY_TOKEN:-}
       KOSMOS_QUERY_CACHE_SECONDS: ${KOSMOS_QUERY_CACHE_SECONDS:-15}
+      KOSMOS_IMAGE_REPOSITORY: ${KOSMOS_IMAGE_REPOSITORY:-ghcr.io/ibestdk/kosmos}
+      KOSMOS_AGENT_OFFLINE_MINUTES: ${KOSMOS_AGENT_OFFLINE_MINUTES:-3}
+      KOSMOS_HOST_DISK_WARN_PCT: ${KOSMOS_HOST_DISK_WARN_PCT:-88}
+      KOSMOS_HOST_DISK_CRIT_PCT: ${KOSMOS_HOST_DISK_CRIT_PCT:-94}
+      KOSMOS_HOST_RAM_WARN_PCT: ${KOSMOS_HOST_RAM_WARN_PCT:-92}
       FIREWALL_PASSED_RETENTION_DAYS: ${FIREWALL_PASSED_RETENTION_DAYS:-3}
       FIREWALL_RAW_RETENTION_DAYS: ${FIREWALL_RAW_RETENTION_DAYS:-14}
       FIREWALL_ROLLUP_BACKFILL_DAYS: ${FIREWALL_ROLLUP_BACKFILL_DAYS:-7}
@@ -124,7 +129,7 @@ services:
     security_opt: [no-new-privileges:true]
 
   web:
-    image: ${KOSMOS_IMAGE_REPOSITORY:-ghcr.io/ibestdk/kosmos}-web:${KOSMOS_VERSION:-0.25.4}
+    image: ${KOSMOS_IMAGE_REPOSITORY:-ghcr.io/ibestdk/kosmos}-web:${KOSMOS_VERSION:-0.25.5}
     restart: unless-stopped
     networks: [core]
     security_opt: [no-new-privileges:true]

@@ -8,7 +8,7 @@ import { copyToClipboard } from "./clipboard";
 import { ActionForm, Choice, Field, Fields, Paging, Panel, Pill, State, field, optional } from "./shared";
 import { notifyError, notifySuccess } from "./toast";
 import type { ViewProps } from "./views";
-import { buildAgentDeploySnippet } from "./v0250-models";
+import { buildAgentAutoUpdateSnippet, buildAgentDeploySnippet } from "./v0250-models";
 
 const NotificationSettings = dynamic(() => import("./notifications").then(mod => mod.NotificationSettings), {
   loading: () => <State>Loading notification settings…</State>,
@@ -107,10 +107,10 @@ export function Integrations({ query, navigate, revision, title }: ViewProps) {
   const state = query.state || "Failed";
   const jobs = useRead<Page<Job>>("/jobs?" + searchString({ state, page: query.page || "" }), revision);
   const [secret, setSecret] = useState<{ id: string; key: string; name?: string; source?: string; instance?: string; site?: string }>();
-  const [copiedPart, setCopiedPart] = useState<"" | "key" | "snippet">("");
+  const [copiedPart, setCopiedPart] = useState<"" | "key" | "snippet" | "autoupdate">("");
   const [confirm, setConfirm] = useState("");
 
-  async function handleCopy(text: string, part: "key" | "snippet", label: string) {
+  async function handleCopy(text: string, part: "key" | "snippet" | "autoupdate", label: string) {
     const ok = await copyToClipboard(text);
     if (ok) {
       setCopiedPart(part);
@@ -164,6 +164,7 @@ export function Integrations({ query, navigate, revision, title }: ViewProps) {
       {secret && (() => {
         const origin = typeof window === "undefined" ? "https://kosmos.example.internal" : window.location.origin;
         const snippet = secret.source ? buildAgentDeploySnippet(secret.source, secret.key, origin, secret.instance) : null;
+        const autoUpdateSnippet = secret.source ? buildAgentAutoUpdateSnippet(secret.source) : null;
         return <Panel
           title={`Ingestion key${secret.name ? ` · ${secret.name}` : ""}`}
           action={<Button size="sm" variant="ghost" onClick={() => setSecret(undefined)}>Dismiss</Button>}
@@ -189,6 +190,16 @@ export function Integrations({ query, navigate, revision, title }: ViewProps) {
                 <Button variant="outline" size="sm" onClick={() => void handleCopy(snippet, "snippet", "Deploy snippet")}>
                   {copiedPart === "snippet" ? <Check size={14} /> : <Copy size={14} />}
                   {copiedPart === "snippet" ? "Copied snippet" : "Copy deploy snippet"}
+                </Button>
+              </div>
+            </>}
+            {autoUpdateSnippet && <>
+              <p className="muted">Enable Server-Synced Auto-Update (ISO 27001-safe host systemd timer, syncs to KOSMOS server version every 5m):</p>
+              <pre>{autoUpdateSnippet}</pre>
+              <div>
+                <Button variant="outline" size="sm" onClick={() => void handleCopy(autoUpdateSnippet, "autoupdate", "Auto-update command")}>
+                  {copiedPart === "autoupdate" ? <Check size={14} /> : <Copy size={14} />}
+                  {copiedPart === "autoupdate" ? "Copied auto-update" : "Copy auto-update command"}
                 </Button>
               </div>
             </>}

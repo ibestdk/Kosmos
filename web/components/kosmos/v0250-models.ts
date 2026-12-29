@@ -78,3 +78,11 @@ export function buildAgentDeploySnippet(
   }
   return null;
 }
+
+export function buildAgentAutoUpdateSnippet(
+  source: string,
+  composePath = "/root/kosmos/compose.kosmos-agent.yaml",
+): string | null {
+  if (source !== "traefik" && source !== "npm" && source !== "netbird-router") return null;
+  return `curl -fsSL https://raw.githubusercontent.com/ibestdk/Kosmos/main/ops/install-agent-autoupdate.sh | sudo bash -s -- --compose ${composePath} --run-now`;
+}

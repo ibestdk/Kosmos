@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Kosmos;
 
-internal sealed record HostHealthPoint(
+public sealed record HostHealthPoint(
     DateTimeOffset At,
     double CpuPct,
     double RamPct,
@@ -13,7 +13,7 @@ internal sealed record HostHealthPoint(
     double NetRxMbps,
     double NetTxMbps);
 
-internal sealed record HostHealthSnapshot(
+public sealed record HostHealthSnapshot(
     DateTimeOffset SampledAtUtc,
     string Hostname,
     string OsDescription,
@@ -36,7 +36,7 @@ internal sealed record HostHealthSnapshot(
     long UptimeSeconds,
     IReadOnlyList<HostHealthPoint> History);
 
-internal sealed class HostHealthStore
+public sealed class HostHealthStore
 {
     private readonly object _gate = new();
     private readonly Queue<HostHealthPoint> _history = new(64);
