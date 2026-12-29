@@ -2,7 +2,7 @@ name: kosmos-npm-agent
 
 services:
   kosmos-npm-agent:
-    image: ${KOSMOS_IMAGE_REPOSITORY:-ghcr.io/ibestdk/kosmos}-api:${KOSMOS_VERSION:-0.25.1}
+    image: ${KOSMOS_IMAGE_REPOSITORY:-ghcr.io/ibestdk/kosmos}-api:${KOSMOS_VERSION:-0.25.2}
     command: ["ingress-agent"]
     restart: unless-stopped
     environment:

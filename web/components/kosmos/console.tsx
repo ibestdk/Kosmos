@@ -43,6 +43,7 @@ import {
 import { NocAiAssistantView, NocIntegrationsExtraView, NocReportsView } from "./noc-ai-reports-integrations-views";
 import { canOpenNoc, nocDetail, nocDevices, nocHome, nocPages, nocTarget, type NocPage } from "./noc-routes";
 import { NocSidebar } from "./noc-sidebar";
+import { SOC_VIEWS, SocSidebar } from "./soc-sidebar";
 import { NocCommandPalette } from "./noc-command-palette";
 import { LoginCosmos } from "./login-cosmos";
 
@@ -238,12 +239,6 @@ export function Console() {
     return () => { active = false; };
   }, [realtime, username]);
 
-  function search(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const q = String(new FormData(e.currentTarget).get("q") || "").trim();
-    if (q) navigate("alerts", { q });
-  }
-
   function range(value: string) {
     setScope(value);
     localStorage.setItem("kosmos.hours", value);
@@ -331,7 +326,8 @@ export function Console() {
     default: content = <Overview hours={query.hours || scope} revision={realtime} navigate={navigate}
       admin={user.role === "Admin"} operate={user.role !== "Viewer"} mode={noc?.title} />;
   }
-  return <div className={`console${sidebar.collapsed ? " sidebar-collapsed" : ""}${mobileMenu ? " mobile-menu-open" : ""}${noc ? " noc-console" : ""}`}
+  const isSocWorkspace = !noc && (SOC_VIEWS.has(view) || query.soc === "1");
+  return <div className={`console${sidebar.collapsed ? " sidebar-collapsed" : ""}${mobileMenu ? " mobile-menu-open" : ""}${noc || isSocWorkspace ? " noc-console" : ""}`}
     style={{ "--sidebar-width": sidebar.width + "px" } as CSSProperties}>
     <a className="skip-console" href="#console-main">Skip to content</a>
     {mobileMenu && <button type="button" tabIndex={-1} className="sidebar-backdrop" aria-label="Close navigation"
@@ -346,13 +342,16 @@ export function Console() {
       </div>
       {noc ? <NocSidebar active={noc} role={user.role} revision={realtime} openPage={page => changeRoute(page.path)} exit={() => changeRoute("/")}
         expand={() => sidebar.collapsed && window.matchMedia("(min-width: 911px)").matches ? sidebar.toggle() : setMobileMenu(true)} /> :
+      isSocWorkspace ? <SocSidebar activeView={view} activeQuery={query} role={user.role} hours={query.hours || scope} revision={realtime}
+        navigate={navigate} exit={() => changeRoute("/")}
+        expand={() => sidebar.collapsed && window.matchMedia("(min-width: 911px)").matches ? sidebar.toggle() : setMobileMenu(true)} /> :
       <nav aria-label="Main navigation">{links.filter(x => (!x.admin || user.role === "Admin") &&
         (!x.operate || user.role !== "Viewer")).map(({ title, view, icon: Icon }) =>
         <Button key={view} variant="ghost" className="nav-link" title={title} aria-label={title} aria-current={view === active ? "page" : undefined}
-          onClick={() => view === "noc" ? changeRoute(nocHome.path) : changeRoute("/", { view })}><Icon size={17} /><span>{title}</span></Button>)}</nav>}
-      <div className="sidebar-version-row" title={`KOSMOS core ${user.version ? `v${user.version}` : "v0.25.1"}`}>
+          onClick={() => view === "noc" ? changeRoute(nocHome.path) : view === "soc-dashboard" ? changeRoute("/", { view, soc: "1" }) : changeRoute("/", { view })}><Icon size={17} /><span>{title}</span></Button>)}</nav>}
+      <div className="sidebar-version-row" title={`KOSMOS core ${user.version ? `v${user.version}` : "v0.25.2"}`}>
         <span className="sidebar-version-label">KOSMOS core</span>
-        <span className="version-chip" data-testid="kosmos-version-badge">v{user.version || "0.25.1"}</span>
+        <span className="version-chip" data-testid="kosmos-version-badge">v{user.version || "0.25.2"}</span>
       </div>
       <footer><div className="avatar" aria-hidden>{user.username[0]?.toUpperCase()}</div><div className="account"><strong>{user.username}</strong><span>{user.role}</span></div>
         <Button size="icon-sm" variant="ghost" aria-label="Sign out" onClick={logout}><LogOut /></Button></footer>
@@ -364,12 +363,13 @@ export function Console() {
           <Button ref={navTrigger} type="button" className="sidebar-trigger" size="icon-sm" variant="outline"
             aria-label="Open navigation" aria-controls="console-sidebar" aria-expanded={mobileMenu}
             onClick={() => setMobileMenu(x => !x)}><Menu /></Button>
-          <Activity size={16} /><span>{noc && "NOC / "}{page?.title || "Overview"}</span>{demo && <span className="demo">Demo data</span>}</div>
+          <Activity size={16} /><span>{noc ? "NOC / " : isSocWorkspace ? "SOC / " : ""}{page?.title || "Overview"}</span>{demo && <span className="demo">Demo data</span>}</div>
         <div className="toolbar-actions">
-          <Button type="button" size="sm" variant="outline" className="toolbar-kbd" aria-label="Quick navigation" onClick={() => setPaletteOpen(true)}>
-            <Search size={14} aria-hidden="true" /><span>Jump…</span><kbd>Ctrl+K</kbd>
+          <Button type="button" size="sm" variant="outline" className="toolbar-global-search" aria-label="Quick navigation" onClick={() => setPaletteOpen(true)}>
+            <Search size={14} aria-hidden="true" />
+            <span className="toolbar-search-label">Search IPs, domains, users, alerts, pages…</span>
+            <kbd>Ctrl+K</kbd>
           </Button>
-          <form className="global-search" onSubmit={search}><Search size={15} /><Input aria-label="Search alerts" name="q" placeholder="Search alerts…" maxLength={200} /></form>
           {timeRangeViews.has(view) && <label className="range"><Clock3 size={15} /><select aria-label="Time range" value={query.hours || scope} onChange={e => range(e.target.value)}>
             <option value="1">Last hour</option><option value="24">Last 24 hours</option><option value="72">Last 3 days</option><option value="168">Last 7 days</option><option value="720">Last 30 days</option>
           </select><ChevronDown size={13} /></label>}
@@ -397,7 +397,7 @@ export function Console() {
         </div>
       </header>
       <main className="workspace-body" id="console-main" tabIndex={-1} ref={main} aria-busy={pending}>
-        <div className="connection" title="Live updates over SignalR"><span className={online ? "online" : ""} /><span role="status">{online ? "Live updates" : "Disconnected · polling"}</span><span className="timezone">Asia/Bangkok</span><span className="version-chip">v{user.version || "0.25.1"}</span></div>
+        <div className="connection" title="Live updates over SignalR"><span className={online ? "online" : ""} /><span role="status">{online ? "Live updates" : "Disconnected · polling"}</span><span className="timezone">Asia/Bangkok</span><span className="version-chip">v{user.version || "0.25.2"}</span></div>
         {failed && <State error={failed} retry={loadUser} />}
         <div className="console-page" key={(noc?.path ?? "/") + ":" + view}>
           <ConsoleErrorBoundary resetKey={(noc?.path ?? "/") + ":" + view}>{content}</ConsoleErrorBoundary>
