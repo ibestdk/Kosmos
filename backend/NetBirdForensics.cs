@@ -506,6 +506,7 @@ internal static class NetBirdForensics
         int? limit,
         string? format,
         Store db,
+        GeoIp geo,
         CancellationToken ct)
     {
         var windowHours = Math.Clamp(hours ?? 24, 1, 720); // up to 30 days
@@ -565,11 +566,35 @@ internal static class NetBirdForensics
             hours = windowHours,
             totalReturned = items.Count,
             summary = new { internalCount, externalCount, anomalyCount, totalBytes },
-            items,
+            items = items.Select(x => new
+            {
+                x.Id,
+                x.RouterName,
+                x.OccurredAt,
+                x.SourcePeerIp,
+                x.SourcePort,
+                sourceCountry = TrafficEvidence.ResolveCountry(geo, x.SourcePeerIp),
+                x.NatSourceIp,
+                x.NatSourcePort,
+                x.DestinationIp,
+                x.DestinationPort,
+                destinationCountry = TrafficEvidence.ResolveCountry(geo, x.DestinationIp),
+                x.Protocol,
+                x.DestinationScope,
+                x.MatchedResource,
+                x.PeerName,
+                x.UserEmail,
+                x.UserName,
+                x.PeerGroups,
+                x.BytesSent,
+                x.BytesReceived,
+                x.Action,
+                x.AnomalyTag,
+            }),
         });
     }
 
-    private static async Task<IResult> GetUserDossier(string query, int? hours, Store db, CancellationToken ct)
+    private static async Task<IResult> GetUserDossier(string query, int? hours, Store db, GeoIp geo, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(query) || query.Length > 200)
             return Results.BadRequest(new { error = "Provide a user email, peer hostname, or NetBird overlay IP." });
@@ -605,6 +630,7 @@ internal static class NetBirdForensics
             .Select(g => new
             {
                 g.Key.DestinationIp,
+                destinationCountry = TrafficEvidence.ResolveCountry(geo, g.Key.DestinationIp),
                 g.Key.DestinationPort,
                 g.Key.DestinationScope,
                 g.Key.MatchedResource,

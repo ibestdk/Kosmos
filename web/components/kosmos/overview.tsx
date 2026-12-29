@@ -42,6 +42,42 @@ const Iso27001ReadinessWidget = dynamic(() => import("./host-iso-widgets").then(
   ssr: false,
   loading: () => <Panel title={widgetTitles["iso27001-readiness"]}><State>Loading ISO 27001 readiness…</State></Panel>,
 });
+const HostCpuWidget = dynamic(() => import("./telemetry-widgets").then(mod => mod.HostCpuWidget), {
+  ssr: false,
+  loading: () => <Panel title={widgetTitles["host-cpu"]}><State>Loading CPU monitor…</State></Panel>,
+});
+const HostRamWidget = dynamic(() => import("./telemetry-widgets").then(mod => mod.HostRamWidget), {
+  ssr: false,
+  loading: () => <Panel title={widgetTitles["host-ram"]}><State>Loading memory monitor…</State></Panel>,
+});
+const HostDiskWidget = dynamic(() => import("./telemetry-widgets").then(mod => mod.HostDiskWidget), {
+  ssr: false,
+  loading: () => <Panel title={widgetTitles["host-disk"]}><State>Loading disk monitor…</State></Panel>,
+});
+const HostIoWidget = dynamic(() => import("./telemetry-widgets").then(mod => mod.HostIoWidget), {
+  ssr: false,
+  loading: () => <Panel title={widgetTitles["host-io"]}><State>Loading disk I/O…</State></Panel>,
+});
+const HostNetworkWidget = dynamic(() => import("./telemetry-widgets").then(mod => mod.HostNetworkWidget), {
+  ssr: false,
+  loading: () => <Panel title={widgetTitles["host-network"]}><State>Loading bandwidth monitor…</State></Panel>,
+});
+const LogWriteRateWidget = dynamic(() => import("./telemetry-widgets").then(mod => mod.LogWriteRateWidget), {
+  ssr: false,
+  loading: () => <Panel title={widgetTitles["log-write-rate"]}><State>Loading log write volume…</State></Panel>,
+});
+const DiskForecastWidget = dynamic(() => import("./telemetry-widgets").then(mod => mod.DiskForecastWidget), {
+  ssr: false,
+  loading: () => <Panel title={widgetTitles["disk-forecast"]}><State>Forecasting disk capacity…</State></Panel>,
+});
+const FirewallPeakTrafficWidget = dynamic(() => import("./telemetry-widgets").then(mod => mod.FirewallPeakTrafficWidget), {
+  ssr: false,
+  loading: () => <Panel title={widgetTitles["firewall-peak-traffic"]}><State>Loading peak traffic…</State></Panel>,
+});
+const IngressTrafficRankWidget = dynamic(() => import("./telemetry-widgets").then(mod => mod.IngressTrafficRankWidget), {
+  ssr: false,
+  loading: () => <Panel title={widgetTitles["ingress-traffic-rank"]}><State>Loading ingress rank…</State></Panel>,
+});
 
 type OverviewData = { now: string; freshness: string; hours: number; active: number; assets: number;
   availability?: number; security: number; openIncidents: number; latestReceived?: string;
@@ -162,6 +198,33 @@ export function Overview({ hours, revision, navigate, admin, operate, mode }: {
     "iso27001-readiness": operate
       ? <Iso27001ReadinessWidget revision={revision} navigate={navigate} />
       : <Panel title={widgetTitles["iso27001-readiness"]}><State>Available to operators and administrators.</State></Panel>,
+    "host-cpu": operate
+      ? <HostCpuWidget revision={revision} />
+      : <Panel title={widgetTitles["host-cpu"]}><State>Available to operators and administrators.</State></Panel>,
+    "host-ram": operate
+      ? <HostRamWidget revision={revision} />
+      : <Panel title={widgetTitles["host-ram"]}><State>Available to operators and administrators.</State></Panel>,
+    "host-disk": operate
+      ? <HostDiskWidget revision={revision} />
+      : <Panel title={widgetTitles["host-disk"]}><State>Available to operators and administrators.</State></Panel>,
+    "host-io": operate
+      ? <HostIoWidget revision={revision} />
+      : <Panel title={widgetTitles["host-io"]}><State>Available to operators and administrators.</State></Panel>,
+    "host-network": operate
+      ? <HostNetworkWidget revision={revision} />
+      : <Panel title={widgetTitles["host-network"]}><State>Available to operators and administrators.</State></Panel>,
+    "log-write-rate": operate
+      ? <LogWriteRateWidget revision={revision} />
+      : <Panel title={widgetTitles["log-write-rate"]}><State>Available to operators and administrators.</State></Panel>,
+    "disk-forecast": operate
+      ? <DiskForecastWidget revision={revision} />
+      : <Panel title={widgetTitles["disk-forecast"]}><State>Available to operators and administrators.</State></Panel>,
+    "firewall-peak-traffic": operate
+      ? <FirewallPeakTrafficWidget revision={revision} openEvents={() => navigate("firewall", { hours })} />
+      : <Panel title={widgetTitles["firewall-peak-traffic"]}><State>Available to operators and administrators.</State></Panel>,
+    "ingress-traffic-rank": operate
+      ? <IngressTrafficRankWidget hours={data.hours} revision={revision} navigate={navigate} investigate={ip => navigate("investigation", { ip, hours })} />
+      : <Panel title={widgetTitles["ingress-traffic-rank"]}><State>Available to operators and administrators.</State></Panel>,
   };
 
   if (mode === "TV / Wallboard Mode") return <div ref={wallboard} className="noc-wallboard stack">

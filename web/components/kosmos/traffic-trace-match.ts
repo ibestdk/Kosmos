@@ -4,6 +4,7 @@ export type Trace = {
   requestId: string;
   occurredAt: string;
   clientIp: string;
+  clientCountry?: string | null;
   host: string;
   router: string;
   service: string;
@@ -18,6 +19,7 @@ export type Proxy = {
   receivedAt: string;
   firewall: string;
   sourceIp: string;
+  sourceCountry?: string | null;
   frontend?: string;
   backend?: string;
   backendServer?: string;

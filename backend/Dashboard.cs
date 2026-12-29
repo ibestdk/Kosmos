@@ -22,7 +22,9 @@ internal static class Dashboard
         "map-wazuh", "map-opnsense", "map-haproxy", "map-suricata", "map-sign-ins", "map-other", "ingress-flow",
         "trend", "severity", "health", "affected-assets", "recent-incidents", "integrations", "ai", "firewall", "haproxy",
         "firewall-ports", "ids-signatures", "proxy-errors", "proxy-latency", "wazuh-rules", "zabbix-sites",
-        "incident-queue", "sign-in-outcomes", "kosmos-host-health", "iso27001-readiness"
+        "incident-queue", "sign-in-outcomes", "kosmos-host-health", "iso27001-readiness",
+        "host-cpu", "host-ram", "host-disk", "host-io", "host-network",
+        "log-write-rate", "disk-forecast", "firewall-peak-traffic", "ingress-traffic-rank"
     }.Concat(ChartWidgets.Ids).Concat(DashboardGraphs.WidgetIds), StringComparer.Ordinal);
 
     internal sealed record Widget(string Id, int X, int Y, int W, int H);

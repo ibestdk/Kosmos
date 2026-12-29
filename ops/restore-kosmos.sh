@@ -12,7 +12,7 @@ set -euo pipefail
 BACKUP_FILE=""
 PASSPHRASE_FILE="${KOSMOS_BACKUP_KEY_FILE:-}"
 DRILL_MODE="false"
-PG_IMAGE="${KOSMOS_POSTGRES_IMAGE:-ghcr.io/ibestdk/kosmos-postgres:0.25.5}"
+PG_IMAGE="${KOSMOS_POSTGRES_IMAGE:-ghcr.io/ibestdk/kosmos-postgres:0.25.6}"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in

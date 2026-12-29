@@ -73,24 +73,36 @@ public static class TrafficTrace
         return Results.Json(new { duplicate = inserted == 0 }, statusCode: inserted == 0 ? 200 : 202);
     }
 
-    private static async Task<IResult> Search(Store db, string? q, CancellationToken ct)
+    private static async Task<IResult> Search(Store db, GeoIp geo, string? q, CancellationToken ct)
     {
         if (q?.Length > 253) return Results.BadRequest();
         var start = DateTimeOffset.UtcNow.AddHours(-24);
         var items = db.TrafficTraceEvents.AsNoTracking().Where(x => x.ReceivedAt >= start);
         if (!string.IsNullOrWhiteSpace(q))
             items = items.Where(x => x.RequestId == q || x.ClientIp == q || x.Host == q);
-        var traces = await items.OrderByDescending(x => x.ReceivedAt).Take(100).ToListAsync(ct);
-        var ids = traces.Select(x => x.RequestId).Distinct().ToArray();
-        var proxies = await db.FirewallEvents.AsNoTracking()
+        var rawTraces = await items.OrderByDescending(x => x.ReceivedAt).Take(100).ToListAsync(ct);
+        var ids = rawTraces.Select(x => x.RequestId).Distinct().ToArray();
+        var rawProxies = await db.FirewallEvents.AsNoTracking()
             .Where(x => x.Kind == "HAProxy" && x.RequestId != null && ids.Contains(x.RequestId) && x.ReceivedAt >= start)
             .OrderByDescending(x => x.ReceivedAt).ToListAsync(ct);
-        var integrationIds = traces.Select(x => x.IntegrationId).Distinct().ToArray();
+        var integrationIds = rawTraces.Select(x => x.IntegrationId).Distinct().ToArray();
         var bindings = await db.TrafficAssetBindings.AsNoTracking().Where(x => integrationIds.Contains(x.IntegrationId)).ToListAsync(ct);
         var assetIds = bindings.Select(x => x.AssetId).Distinct().ToArray();
         var assets = await db.Assets.AsNoTracking().Where(x => assetIds.Contains(x.Id)).Select(x => new { x.Id, x.Name, x.Site }).ToListAsync(ct);
         var applications = await db.ApplicationTraceEvents.AsNoTracking().Where(x => ids.Contains(x.RequestId) &&
             assetIds.Contains(x.AssetId) && x.ReceivedAt >= start).ToListAsync(ct);
+        var traces = rawTraces.Select(x => new
+        {
+            x.Id, x.IntegrationId, x.EventId, x.OccurredAt, x.ReceivedAt, x.RequestId,
+            x.ClientIp, clientCountry = TrafficEvidence.ResolveCountry(geo, x.ClientIp),
+            x.Host, x.Router, x.Service, x.BackendAddress, x.Status, x.DurationMs,
+        });
+        var proxies = rawProxies.Select(x => new
+        {
+            x.Id, x.ReceivedAt, x.OccurredAt, x.Firewall, x.SourceIp,
+            sourceCountry = TrafficEvidence.ResolveCountry(geo, x.SourceIp),
+            x.Frontend, x.Backend, x.BackendServer, x.HttpStatus, x.DurationMs, x.RequestId,
+        });
         return Results.Ok(new { traces, proxies, bindings, assets, applications });
     }
 }

@@ -3,12 +3,15 @@ import { AlertTriangle, Download, FileText, Network, RefreshCw, Search, ShieldAl
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { type Navigate, type Query, date, searchString, useRead } from "./api";
+import { IpWithFlag } from "./country";
 import { Panel, Pill, State } from "./shared";
 import { formatBytes } from "./v0250-models";
 
 type FlowRow = {
   id: string; routerName: string; occurredAt: string; sourcePeerIp: string; sourcePort?: number | null;
+  sourceCountry?: string | null;
   natSourceIp?: string | null; destinationIp: string; destinationPort?: number | null; protocol: string;
+  destinationCountry?: string | null;
   destinationScope: string; matchedResource?: string | null; peerName?: string | null;
   userEmail?: string | null; userName?: string | null; peerGroups: string[];
   bytesSent: number; bytesReceived: number; action: string; anomalyTag?: string | null;
@@ -37,7 +40,7 @@ type DossierResponse = {
       anomalyFlows: number; totalBytesSent: number; totalBytesReceived: number; distinctDestinations: number;
     };
     topDestinations: {
-      destinationIp: string; destinationPort?: number | null; destinationScope: string;
+      destinationIp: string; destinationCountry?: string | null; destinationPort?: number | null; destinationScope: string;
       matchedResource?: string | null; connections: number; bytesSent: number; bytesReceived: number; anomalies: number;
     }[];
     recentFlows: FlowRow[];
@@ -179,12 +182,12 @@ export function NetBirdForensicsView({ query, navigate, revision }: {
                           <td className="cell-nowrap">{date(f.occurredAt)}</td>
                           <td className="cell-nowrap">
                             <strong>{f.userEmail || f.peerName || f.sourcePeerIp}</strong>
-                            <div className="muted"><code className="cell-mono">{f.sourcePeerIp}</code>{f.peerName ? ` · ${f.peerName}` : ""}</div>
+                            <div className="muted"><IpWithFlag ip={f.sourcePeerIp} country={f.sourceCountry} />{f.peerName ? ` · ${f.peerName}` : ""}</div>
                           </td>
-                          <td className="cell-nowrap">{f.routerName}{f.natSourceIp && <div className="muted">NAT {f.natSourceIp}</div>}</td>
+                          <td className="cell-nowrap">{f.routerName}{f.natSourceIp && <div className="muted">NAT <IpWithFlag ip={f.natSourceIp} /></div>}</td>
                           <td>
                             <strong>{f.matchedResource || f.destinationIp}</strong>
-                            <div className="muted"><code>{f.destinationIp}:{f.destinationPort ?? "*"}</code> ({f.protocol.toUpperCase()})</div>
+                            <div className="muted"><IpWithFlag ip={f.destinationIp} country={f.destinationCountry} port={f.destinationPort} /> ({f.protocol.toUpperCase()})</div>
                           </td>
                           <td><Pill>{f.destinationScope}</Pill></td>
                           <td>↑ {formatBytes(f.bytesSent)}<div className="muted">↓ {formatBytes(f.bytesReceived)}</div></td>
@@ -240,7 +243,7 @@ export function NetBirdForensicsView({ query, navigate, revision }: {
                       <tbody>
                         {dossier.value.dossier.topDestinations.map(d => (
                           <tr key={`${d.destinationIp}:${d.destinationPort}`}>
-                            <td><code>{d.destinationIp}:{d.destinationPort ?? "*"}</code></td>
+                            <td><IpWithFlag ip={d.destinationIp} country={d.destinationCountry} port={d.destinationPort} /></td>
                             <td>{d.matchedResource || "—"}</td>
                             <td><Pill>{d.destinationScope}</Pill></td>
                             <td>{d.connections}</td>

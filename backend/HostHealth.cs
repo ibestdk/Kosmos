@@ -11,7 +11,10 @@ public sealed record HostHealthPoint(
     double RamPct,
     double DiskPct,
     double NetRxMbps,
-    double NetTxMbps);
+    double NetTxMbps,
+    double DiskReadMbps,
+    double DiskWriteMbps,
+    double DiskIops);
 
 public sealed record HostHealthSnapshot(
     DateTimeOffset SampledAtUtc,
@@ -29,6 +32,10 @@ public sealed record HostHealthSnapshot(
     double DiskTotalGb,
     double DiskPct,
     string DiskMount,
+    double DiskReadMbps,
+    double DiskWriteMbps,
+    double DiskReadIops,
+    double DiskWriteIops,
     double NetRxMbps,
     double NetTxMbps,
     long NetTotalRxBytes,
@@ -47,6 +54,10 @@ public sealed class HostHealthStore
     private long _prevCpuIdle;
     private long _prevNetRx;
     private long _prevNetTx;
+    private long _prevDiskReadSectors;
+    private long _prevDiskWriteSectors;
+    private long _prevDiskReads;
+    private long _prevDiskWrites;
     private DateTimeOffset _prevSampleAt;
     private TimeSpan _prevProcCpu;
 
@@ -57,13 +68,16 @@ public sealed class HostHealthStore
         var (load1, load5, load15) = ReadLoadAverage();
         var (ramUsedGb, ramTotalGb, ramPct) = ReadMemory();
         var (diskUsedGb, diskTotalGb, diskPct, diskMount) = ReadDisk();
+        var (diskReadMbps, diskWriteMbps, diskReadIops, diskWriteIops) = ReadDiskIo(now);
         var (rxMbps, txMbps, totalRx, totalTx) = ReadNetwork(now);
         var uptimeSec = ReadUptimeSeconds();
 
         lock (_gate)
         {
             _prevSampleAt = now;
-            _history.Enqueue(new HostHealthPoint(now, cpuPct, ramPct, diskPct, rxMbps, txMbps));
+            _history.Enqueue(new HostHealthPoint(
+                now, cpuPct, ramPct, diskPct, rxMbps, txMbps,
+                diskReadMbps, diskWriteMbps, Math.Round(diskReadIops + diskWriteIops, 1)));
             while (_history.Count > 60) _history.Dequeue();
 
             _latest = new HostHealthSnapshot(
@@ -82,6 +96,10 @@ public sealed class HostHealthStore
                 DiskTotalGb: diskTotalGb,
                 DiskPct: diskPct,
                 DiskMount: diskMount,
+                DiskReadMbps: diskReadMbps,
+                DiskWriteMbps: diskWriteMbps,
+                DiskReadIops: diskReadIops,
+                DiskWriteIops: diskWriteIops,
                 NetRxMbps: rxMbps,
                 NetTxMbps: txMbps,
                 NetTotalRxBytes: totalRx,
@@ -227,6 +245,64 @@ public sealed class HostHealthStore
         return (0, 0, 0, "/");
     }
 
+    private (double ReadMbps, double WriteMbps, double ReadIops, double WriteIops) ReadDiskIo(DateTimeOffset now)
+    {
+        long reads = 0, readSectors = 0, writes = 0, writeSectors = 0;
+        try
+        {
+            if (File.Exists("/proc/diskstats"))
+            {
+                foreach (var line in File.ReadLines("/proc/diskstats"))
+                {
+                    var cols = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                    if (cols.Length < 10) continue;
+                    var dev = cols[2];
+                    // Include physical / virtual whole disks only (avoid double-counting partitions or loop/ram devices)
+                    var isWholeDisk =
+                        (dev.StartsWith("sd", StringComparison.Ordinal) && dev.Length == 3) ||
+                        (dev.StartsWith("vd", StringComparison.Ordinal) && dev.Length == 3) ||
+                        (dev.StartsWith("xvd", StringComparison.Ordinal) && dev.Length == 4) ||
+                        (dev.StartsWith("nvme", StringComparison.Ordinal) && !dev.Contains('p'));
+                    if (!isWholeDisk) continue;
+                    if (long.TryParse(cols[3], out var r) &&
+                        long.TryParse(cols[5], out var rs) &&
+                        long.TryParse(cols[7], out var w) &&
+                        long.TryParse(cols[9], out var ws))
+                    {
+                        reads += r;
+                        readSectors += rs;
+                        writes += w;
+                        writeSectors += ws;
+                    }
+                }
+            }
+        }
+        catch { /* non-fatal */ }
+
+        lock (_gate)
+        {
+            var elapsedSec = _prevSampleAt == default ? 0 : (now - _prevSampleAt).TotalSeconds;
+            var dReads = reads >= _prevDiskReads ? reads - _prevDiskReads : 0;
+            var dWrites = writes >= _prevDiskWrites ? writes - _prevDiskWrites : 0;
+            var dReadSec = readSectors >= _prevDiskReadSectors ? readSectors - _prevDiskReadSectors : 0;
+            var dWriteSec = writeSectors >= _prevDiskWriteSectors ? writeSectors - _prevDiskWriteSectors : 0;
+            _prevDiskReads = reads;
+            _prevDiskWrites = writes;
+            _prevDiskReadSectors = readSectors;
+            _prevDiskWriteSectors = writeSectors;
+            if (elapsedSec > 0.5)
+            {
+                // Linux /proc/diskstats sectors are 512 bytes each -> MB/s = sectors * 512 / (1024*1024) / sec
+                var readMb = Math.Round(dReadSec * 512.0 / (1024.0 * 1024.0 * elapsedSec), 2);
+                var writeMb = Math.Round(dWriteSec * 512.0 / (1024.0 * 1024.0 * elapsedSec), 2);
+                var rIops = Math.Round(dReads / elapsedSec, 1);
+                var wIops = Math.Round(dWrites / elapsedSec, 1);
+                return (readMb, writeMb, rIops, wIops);
+            }
+            return (0, 0, 0, 0);
+        }
+    }
+
     private (double RxMbps, double TxMbps, long TotalRx, long TotalTx) ReadNetwork(DateTimeOffset now)
     {
         long totalRx = 0, totalTx = 0;
@@ -315,10 +391,20 @@ internal sealed class HostHealthSamplerWorker(HostHealthStore store) : Backgroun
 internal static class HostHealthApi
 {
     private sealed record DbFootprintRow(long SizeBytes, int ActiveConnections);
+    private sealed record TableSizeRow(string TableName, long TotalBytes, long EstRows);
+    private sealed record BucketCountRow(DateTimeOffset Bucket, long Count);
+    private sealed record PeakBucketRow(DateTimeOffset Bucket, long Passed, long Blocked, long Total);
+    private sealed record RankDomainRow(string Host, string Provider, long Requests, long Errors5xx, long Errors4xx, double AvgMs);
+    private sealed record RankNodeRow(string NodeName, string Provider, long Requests, long Errors5xx, double AvgMs);
+    private sealed record RankClientRow(string ClientIp, long Requests, long Errors5xx, long Suspicious, double AvgMs);
+    private sealed record RankBackendRow(string Service, string BackendAddress, string Provider, long Requests, long Errors5xx, double AvgMs);
 
     public static void Map(WebApplication app)
     {
         app.MapGet("/api/v1/overview/host-health", GetHostHealth).RequireAuthorization("Operate");
+        app.MapGet("/api/v1/overview/host-telemetry", GetHostTelemetry).RequireAuthorization("Operate");
+        app.MapGet("/api/v1/overview/firewall-peak", GetFirewallPeak).RequireAuthorization("Operate");
+        app.MapGet("/api/v1/overview/ingress-rank", GetIngressRank).RequireAuthorization("Operate");
     }
 
     private static async Task<IResult> GetHostHealth(HostHealthStore store, Store db, IConfiguration config, CancellationToken ct)
@@ -340,7 +426,7 @@ internal static class HostHealthApi
         }
         catch { /* non-fatal */ }
 
-        var version = config["KOSMOS_VERSION"] ?? typeof(HostHealthApi).Assembly.GetName().Version?.ToString(3) ?? "0.25.0";
+        var version = config["KOSMOS_VERSION"] ?? IngressAgentRunner.AgentVersion;
 
         return Results.Ok(new
         {
@@ -352,11 +438,522 @@ internal static class HostHealthApi
             snap.CpuPct,
             loadAverage = new { m1 = snap.Load1m, m5 = snap.Load5m, m15 = snap.Load15m },
             memory = new { usedGb = snap.RamUsedGb, totalGb = snap.RamTotalGb, pct = snap.RamPct },
-            disk = new { usedGb = snap.DiskUsedGb, totalGb = snap.DiskTotalGb, pct = snap.DiskPct, mount = snap.DiskMount },
-            network = new { rxMbps = snap.NetRxMbps, txMbps = snap.NetTxMbps, totalRxBytes = snap.NetTotalRxBytes, totalTxBytes = snap.NetTotalTxBytes },
+            disk = new
+            {
+                usedGb = snap.DiskUsedGb,
+                totalGb = snap.DiskTotalGb,
+                freeGb = Math.Round(Math.Max(0, snap.DiskTotalGb - snap.DiskUsedGb), 1),
+                pct = snap.DiskPct,
+                mount = snap.DiskMount,
+                readMbps = snap.DiskReadMbps,
+                writeMbps = snap.DiskWriteMbps,
+                readIops = snap.DiskReadIops,
+                writeIops = snap.DiskWriteIops,
+            },
+            network = new
+            {
+                rxMbps = snap.NetRxMbps,
+                txMbps = snap.NetTxMbps,
+                totalMbps = Math.Round(snap.NetRxMbps + snap.NetTxMbps, 2),
+                totalRxBytes = snap.NetTotalRxBytes,
+                totalTxBytes = snap.NetTotalTxBytes,
+            },
             database = new { sizeMb = Math.Round(dbBytes / (1024.0 * 1024.0), 1), activeConnections = dbConns },
             uptimeSeconds = snap.UptimeSeconds,
             history = snap.History,
         });
+    }
+
+    private static (string Key, int Hours, int StepMinutes) ParseTelemetryWindow(string? raw) =>
+        (raw ?? "24h").Trim().ToLowerInvariant() switch
+        {
+            "1h" => ("1h", 1, 5),
+            "2h" => ("2h", 2, 10),
+            "4h" => ("4h", 4, 15),
+            "8h" => ("8h", 8, 30),
+            "12h" => ("12h", 12, 60),
+            "24h" => ("24h", 24, 60),
+            "7d" => ("7d", 168, 360),
+            "14d" => ("14d", 336, 720),
+            "30d" => ("30d", 720, 1440),
+            _ => ("24h", 24, 60),
+        };
+
+    private static async Task<IResult> GetHostTelemetry(
+        string? window,
+        HostHealthStore store,
+        Store db,
+        QueryCache cache,
+        FirewallRollupService rollups,
+        CancellationToken ct)
+    {
+        var (winKey, hours, stepMinutes) = ParseTelemetryWindow(window);
+
+        var (payload, _) = await cache.GetOrCreateAsync(
+            $"overview:host-telemetry:{winKey}",
+            async token =>
+            {
+                var now = DateTimeOffset.UtcNow;
+                var start = now.AddHours(-hours);
+                var currentHour = FirewallRollupService.TruncateToHour(now);
+                var startHour = FirewallRollupService.TruncateToHour(start);
+
+                // Use Rollups for FirewallEvents when step >= 60m and rollups exist, else raw for short windows
+                var useRollup = stepMinutes >= 60 && await rollups.IsWindowCoveredAsync(db, startHour, currentHour, token);
+                // Even if 14d/30d isn't fully covered back to day 30, still prefer rollups + live hour over scanning 300M raw rows
+                var hasAnyRollups = stepMinutes >= 60 && await db.FirewallRollupHours.AsNoTracking().AnyAsync(x => x.BucketHour >= startHour, token);
+
+                List<BucketCountRow> fwBuckets;
+                if (useRollup || (hours > 24 && hasAnyRollups))
+                {
+                    fwBuckets = await db.Database.SqlQuery<BucketCountRow>($"""
+                        WITH combined AS (
+                            SELECT date_bin({stepMinutes} * INTERVAL '1 minute', "BucketHour", TIMESTAMPTZ 'epoch') AS b, "EventCount" AS c
+                            FROM "FirewallHourlyRollups"
+                            WHERE "BucketHour" >= {startHour} AND "BucketHour" < {currentHour}
+                            UNION ALL
+                            SELECT date_bin({stepMinutes} * INTERVAL '1 minute', "ReceivedAt", TIMESTAMPTZ 'epoch') AS b, COUNT(*)::bigint AS c
+                            FROM "FirewallEvents"
+                            WHERE "ReceivedAt" >= {currentHour} AND "ReceivedAt" <= {now}
+                            GROUP BY 1
+                        )
+                        SELECT b AS "Bucket", SUM(c)::bigint AS "Count"
+                        FROM combined
+                        GROUP BY 1
+                        ORDER BY 1 ASC
+                        """).ToListAsync(token);
+                }
+                else
+                {
+                    fwBuckets = await db.Database.SqlQuery<BucketCountRow>($"""
+                        SELECT date_bin({stepMinutes} * INTERVAL '1 minute', "ReceivedAt", TIMESTAMPTZ 'epoch') AS "Bucket",
+                               COUNT(*)::bigint AS "Count"
+                        FROM "FirewallEvents"
+                        WHERE "ReceivedAt" >= {start} AND "ReceivedAt" <= {now}
+                        GROUP BY 1
+                        ORDER BY 1 ASC
+                        """).ToListAsync(token);
+                }
+
+                var ingressBuckets = await db.Database.SqlQuery<BucketCountRow>($"""
+                    SELECT date_bin({stepMinutes} * INTERVAL '1 minute', "ReceivedAt", TIMESTAMPTZ 'epoch') AS "Bucket",
+                           COUNT(*)::bigint AS "Count"
+                    FROM "TrafficTraceEvents"
+                    WHERE "ReceivedAt" >= {start} AND "ReceivedAt" <= {now}
+                    GROUP BY 1
+                    ORDER BY 1 ASC
+                    """).ToListAsync(token);
+
+                var netbirdBuckets = await db.Database.SqlQuery<BucketCountRow>($"""
+                    SELECT date_bin({stepMinutes} * INTERVAL '1 minute', "ReceivedAt", TIMESTAMPTZ 'epoch') AS "Bucket",
+                           COUNT(*)::bigint AS "Count"
+                    FROM "NetBirdFlowEvents"
+                    WHERE "ReceivedAt" >= {start} AND "ReceivedAt" <= {now}
+                    GROUP BY 1
+                    ORDER BY 1 ASC
+                    """).ToListAsync(token);
+
+                var alertCount = await db.Alerts.AsNoTracking().LongCountAsync(a => a.LastSeen >= start, token);
+
+                var merged = new SortedDictionary<DateTimeOffset, (long Fw, long Ingress, long NetBird)>();
+                foreach (var r in fwBuckets) merged[r.Bucket] = (r.Count, 0, 0);
+                foreach (var r in ingressBuckets)
+                {
+                    var cur = merged.GetValueOrDefault(r.Bucket);
+                    merged[r.Bucket] = (cur.Fw, cur.Ingress + r.Count, cur.NetBird);
+                }
+                foreach (var r in netbirdBuckets)
+                {
+                    var cur = merged.GetValueOrDefault(r.Bucket);
+                    merged[r.Bucket] = (cur.Fw, cur.Ingress, cur.NetBird + r.Count);
+                }
+
+                var fwTotal = fwBuckets.Sum(x => x.Count);
+                var ingressTotal = ingressBuckets.Sum(x => x.Count);
+                var nbTotal = netbirdBuckets.Sum(x => x.Count);
+                var totalEvents = fwTotal + ingressTotal + nbTotal + alertCount;
+                var eventsPerHour = Math.Round((double)totalEvents / Math.Max(1, hours), 1);
+                var eventsPerSec = Math.Round((double)totalEvents / Math.Max(1, hours * 3600.0), 2);
+
+                // Disk exhaustion forecast based on real DB footprint + 24h ingestion velocity + active retention policies
+                var snap = store.GetLatest();
+                var tableSizes = await db.Database.SqlQuery<TableSizeRow>($"""
+                    SELECT relname AS "TableName",
+                           pg_total_relation_size(relid)::bigint AS "TotalBytes",
+                           GREATEST(0, COALESCE(n_live_tup, 0))::bigint AS "EstRows"
+                    FROM pg_stat_user_tables
+                    WHERE relname IN ('FirewallEvents', 'TrafficTraceEvents', 'NetBirdFlowEvents', 'FirewallHourlyRollups', 'FirewallSourceIpHourly', 'FirewallDestHourly')
+                    """).ToListAsync(token);
+
+                var dbTotalBytes = await db.Database.SqlQuery<long>($"""SELECT pg_database_size(current_database())::bigint AS "Value" """).SingleOrDefaultAsync(token);
+                var fwTable = tableSizes.FirstOrDefault(x => x.TableName == "FirewallEvents");
+                var trTable = tableSizes.FirstOrDefault(x => x.TableName == "TrafficTraceEvents");
+                var nbTable = tableSizes.FirstOrDefault(x => x.TableName == "NetBirdFlowEvents");
+                var rollupBytes = tableSizes.Where(x => x.TableName.StartsWith("Firewall", StringComparison.Ordinal) && x.TableName != "FirewallEvents").Sum(x => x.TotalBytes);
+
+                // Compute 24h row velocity (always 24h regardless of selected chart window)
+                var dayAgo = now.AddHours(-24);
+                var dayStartHour = FirewallRollupService.TruncateToHour(dayAgo);
+                var fw24h = await rollups.IsWindowCoveredAsync(db, dayStartHour, currentHour, token)
+                    ? await db.Database.SqlQuery<long>($"""
+                        SELECT (
+                            COALESCE((SELECT SUM("EventCount") FROM "FirewallHourlyRollups" WHERE "BucketHour" >= {dayStartHour} AND "BucketHour" < {currentHour}), 0)
+                            + COALESCE((SELECT COUNT(*) FROM "FirewallEvents" WHERE "ReceivedAt" >= {currentHour}), 0)
+                        )::bigint AS "Value"
+                        """).SingleAsync(token)
+                    : (hours == 24 ? fwTotal : await db.FirewallEvents.AsNoTracking().LongCountAsync(x => x.ReceivedAt >= dayAgo, token));
+
+                var ingress24h = hours == 24 ? ingressTotal : await db.TrafficTraceEvents.AsNoTracking().LongCountAsync(x => x.ReceivedAt >= dayAgo, token);
+                var nb24h = hours == 24 ? nbTotal : await db.NetBirdFlowEvents.AsNoTracking().LongCountAsync(x => x.ReceivedAt >= dayAgo, token);
+
+                var fwBytesPerRow = fwTable is { EstRows: > 1000 } ? (double)fwTable.TotalBytes / fwTable.EstRows : 420.0;
+                var trBytesPerRow = trTable is { EstRows: > 100 } ? (double)trTable.TotalBytes / trTable.EstRows : 600.0;
+                var nbBytesPerRow = nbTable is { EstRows: > 100 } ? (double)nbTable.TotalBytes / nbTable.EstRows : 750.0;
+
+                const double gib = 1024.0 * 1024.0 * 1024.0;
+                var dailyFwGb = (fw24h * fwBytesPerRow) / gib;
+                var dailyIngressGb = (ingress24h * trBytesPerRow) / gib;
+                var dailyNbGb = (nb24h * nbBytesPerRow) / gib;
+                var dailyWriteGb = Math.Round(dailyFwGb + dailyIngressGb + dailyNbGb, 2);
+
+                var fwPassedDays = Math.Clamp(int.TryParse(Environment.GetEnvironmentVariable("FIREWALL_PASSED_RETENTION_DAYS"), out var p1) ? p1 : 3, 1, 365);
+                var fwRawDays = Math.Clamp(int.TryParse(Environment.GetEnvironmentVariable("FIREWALL_RAW_RETENTION_DAYS"), out var p2) ? p2 : 14, 1, 365);
+                var ingressDays = Math.Clamp(int.TryParse(Environment.GetEnvironmentVariable("INGRESS_LOG_RETENTION_DAYS"), out var p3) ? p3 : 30, 1, 365);
+                var nbDays = Math.Clamp(int.TryParse(Environment.GetEnvironmentVariable("NETBIRD_FLOW_RETENTION_DAYS"), out var p4) ? p4 : 30, 1, 365);
+
+                // Weighted steady-state ceiling: ~88% Firewall is Passed (kept fwPassedDays), ~12% Blocked/Other (kept fwRawDays)
+                var effectiveFwDays = fwPassedDays * 0.88 + fwRawDays * 0.12;
+                var steadyStateDbGb = Math.Round(dailyFwGb * effectiveFwDays + dailyIngressGb * ingressDays + dailyNbGb * nbDays + 0.5, 1);
+                var dbTotalGb = Math.Round(dbTotalBytes / gib, 2);
+                var nonDbUsedGb = Math.Max(0, snap.DiskUsedGb - dbTotalGb);
+                var projectedSteadyDiskGb = Math.Round(nonDbUsedGb + steadyStateDbGb, 1);
+                var diskFreeGb = Math.Round(Math.Max(0, snap.DiskTotalGb - snap.DiskUsedGb), 1);
+
+                // Days to full under unretented/gross write rate vs net growth towards ceiling
+                var willExceedDisk = snap.DiskTotalGb > 0 && projectedSteadyDiskGb >= snap.DiskTotalGb * 0.92;
+                var isShrinkingTowardCeiling = dbTotalGb > steadyStateDbGb * 1.15;
+                int? estimatedDaysToFull = null;
+                DateTimeOffset? projectedFullAt = null;
+                if (dailyWriteGb >= 0.05 && diskFreeGb > 0)
+                {
+                    var grossDays = (int)Math.Ceiling(diskFreeGb / dailyWriteGb);
+                    if (willExceedDisk || snap.DiskPct >= 85)
+                    {
+                        estimatedDaysToFull = Math.Max(1, grossDays);
+                        projectedFullAt = now.AddDays(estimatedDaysToFull.Value);
+                    }
+                    else if (!isShrinkingTowardCeiling && projectedSteadyDiskGb > snap.DiskUsedGb)
+                    {
+                        // Show worst-case gross days if retention were ever paused
+                        estimatedDaysToFull = grossDays;
+                    }
+                }
+
+                var steadyPct = snap.DiskTotalGb > 0 ? Math.Round(Math.Clamp(100.0 * projectedSteadyDiskGb / snap.DiskTotalGb, 0, 150), 1) : 0;
+                var riskLevel = snap.DiskPct >= 90 || steadyPct >= 95 ? "Critical"
+                    : snap.DiskPct >= 80 || steadyPct >= 82 ? "High"
+                    : snap.DiskPct >= 65 || steadyPct >= 65 ? "Moderate"
+                    : "Low";
+                var riskPct = (int)Math.Clamp(Math.Round(Math.Max(snap.DiskPct, steadyPct * 0.9)), 5, 100);
+
+                var verdict = riskLevel switch
+                {
+                    "Critical" => $"Disk at high exhaustion risk ({snap.DiskPct:0.1}% used). Steady-state target ({projectedSteadyDiskGb:0.1} GiB) approaches or exceeds {snap.DiskTotalGb:0.1} GiB capacity.",
+                    "High" => $"Watch disk capacity closely: writing {dailyWriteGb:0.2} GiB/day; steady-state projection is {projectedSteadyDiskGb:0.1} / {snap.DiskTotalGb:0.1} GiB.",
+                    _ when isShrinkingTowardCeiling => $"Safe — retention is actively trimming DB ({dbTotalGb:0.1} GiB → ~{steadyStateDbGb:0.1} GiB steady-state). Disk will stabilize around {steadyPct:0.0}%.",
+                    _ => $"Safe — at {dailyWriteGb:0.2} GiB/day with active retention ({fwPassedDays}d Passed / {fwRawDays}d Blocked / {ingressDays}d Ingress), disk stabilizes around {projectedSteadyDiskGb:0.1} / {snap.DiskTotalGb:0.1} GiB ({steadyPct:0.0}%).",
+                };
+
+                object res = new
+                {
+                    generatedAt = now,
+                    logWrite = new
+                    {
+                        window = winKey,
+                        hours,
+                        stepMinutes,
+                        totalEvents,
+                        eventsPerHour,
+                        eventsPerSecond = eventsPerSec,
+                        breakdown = new { firewall = fwTotal, ingress = ingressTotal, netbird = nbTotal, alerts = alertCount },
+                        buckets = merged.Select(kv => new
+                        {
+                            at = kv.Key,
+                            firewall = kv.Value.Fw,
+                            ingress = kv.Value.Ingress,
+                            netbird = kv.Value.NetBird,
+                            total = kv.Value.Fw + kv.Value.Ingress + kv.Value.NetBird,
+                        }).ToArray(),
+                    },
+                    diskForecast = new
+                    {
+                        diskUsedGb = snap.DiskUsedGb,
+                        diskTotalGb = snap.DiskTotalGb,
+                        diskFreeGb,
+                        diskPct = snap.DiskPct,
+                        dbTotalGb,
+                        tables = new
+                        {
+                            firewallGb = Math.Round((fwTable?.TotalBytes ?? 0) / gib, 2),
+                            ingressGb = Math.Round((trTable?.TotalBytes ?? 0) / gib, 2),
+                            netbirdGb = Math.Round((nbTable?.TotalBytes ?? 0) / gib, 2),
+                            rollupsGb = Math.Round(rollupBytes / gib, 3),
+                        },
+                        dailyWriteGb,
+                        steadyStateDbGb,
+                        projectedSteadyDiskGb,
+                        steadyStateDiskPct = steadyPct,
+                        willFillUp = willExceedDisk,
+                        isTrimming = isShrinkingTowardCeiling,
+                        estimatedDaysToFull,
+                        projectedFullAt,
+                        riskLevel,
+                        riskPct,
+                        retention = new { firewallPassedDays = fwPassedDays, firewallRawDays = fwRawDays, ingressDays, netbirdDays = nbDays },
+                        verdict,
+                    },
+                };
+                return (res, totalEvents);
+            },
+            shouldCache: r => r.totalEvents >= 50,
+            ct: ct);
+
+        return Results.Ok(payload);
+    }
+
+    private static async Task<IResult> GetFirewallPeak(
+        int? hours,
+        Store db,
+        QueryCache cache,
+        FirewallRollupService rollups,
+        CancellationToken ct)
+    {
+        var allowed = new[] { 1, 2, 4, 6, 8, 10, 12, 24 };
+        var requested = hours ?? 24;
+        var windowHours = allowed.OrderBy(x => Math.Abs(x - requested)).First();
+        var stepMinutes = windowHours switch
+        {
+            <= 2 => 5,
+            <= 8 => 15,
+            <= 12 => 30,
+            _ => 60,
+        };
+
+        var (payload, _) = await cache.GetOrCreateAsync(
+            $"overview:firewall-peak:{windowHours}",
+            async token =>
+            {
+                var now = DateTimeOffset.UtcNow;
+                var start = now.AddHours(-windowHours);
+                var (useRollup, rollupStartHour, currentHour) = stepMinutes >= 60
+                    ? await rollups.ResolveHybridWindowAsync(db, windowHours, now, token)
+                    : (false, default, default);
+
+                List<PeakBucketRow> buckets;
+                if (useRollup)
+                {
+                    buckets = await db.Database.SqlQuery<PeakBucketRow>($"""
+                        WITH combined AS (
+                            SELECT "BucketHour" AS b,
+                                   CASE WHEN "Action" = 'Passed' THEN "EventCount" ELSE 0 END AS p,
+                                   CASE WHEN "Action" = 'Blocked' THEN "EventCount" ELSE 0 END AS blk,
+                                   "EventCount" AS t
+                            FROM "FirewallHourlyRollups"
+                            WHERE "Kind" = 'Firewall' AND "Direction" = 'in'
+                              AND "BucketHour" >= {rollupStartHour} AND "BucketHour" < {currentHour}
+                            UNION ALL
+                            SELECT date_bin(INTERVAL '60 minutes', "ReceivedAt", TIMESTAMPTZ 'epoch') AS b,
+                                   COUNT(*) FILTER (WHERE "Action" = 'Passed')::bigint AS p,
+                                   COUNT(*) FILTER (WHERE "Action" = 'Blocked')::bigint AS blk,
+                                   COUNT(*)::bigint AS t
+                            FROM "FirewallEvents"
+                            WHERE "Kind" = 'Firewall' AND "Direction" = 'in'
+                              AND "ReceivedAt" >= {currentHour} AND "ReceivedAt" <= {now}
+                            GROUP BY 1
+                        )
+                        SELECT b AS "Bucket", SUM(p)::bigint AS "Passed", SUM(blk)::bigint AS "Blocked", SUM(t)::bigint AS "Total"
+                        FROM combined
+                        GROUP BY 1
+                        ORDER BY 1 ASC
+                        """).ToListAsync(token);
+                }
+                else
+                {
+                    buckets = await db.Database.SqlQuery<PeakBucketRow>($"""
+                        SELECT date_bin({stepMinutes} * INTERVAL '1 minute', "ReceivedAt", TIMESTAMPTZ 'epoch') AS "Bucket",
+                               COUNT(*) FILTER (WHERE "Action" = 'Passed')::bigint AS "Passed",
+                               COUNT(*) FILTER (WHERE "Action" = 'Blocked')::bigint AS "Blocked",
+                               COUNT(*)::bigint AS "Total"
+                        FROM "FirewallEvents"
+                        WHERE "Kind" = 'Firewall' AND "Direction" = 'in'
+                          AND "ReceivedAt" >= {start} AND "ReceivedAt" <= {now}
+                        GROUP BY 1
+                        ORDER BY 1 ASC
+                        """).ToListAsync(token);
+                }
+
+                var totalConn = buckets.Sum(x => x.Total);
+                var passedTotal = buckets.Sum(x => x.Passed);
+                var blockedTotal = buckets.Sum(x => x.Blocked);
+                var peak = buckets.OrderByDescending(x => x.Total).FirstOrDefault();
+                var avgPerBucket = buckets.Count > 0 ? Math.Round((double)totalConn / buckets.Count, 1) : 0;
+
+                object res = new
+                {
+                    hours = windowHours,
+                    stepMinutes,
+                    totalConnections = totalConn,
+                    passedTotal,
+                    blockedTotal,
+                    blockedRatioPct = totalConn > 0 ? Math.Round(100.0 * blockedTotal / totalConn, 1) : 0,
+                    avgPerBucket,
+                    peak = peak is null ? null : new
+                    {
+                        at = peak.Bucket,
+                        total = peak.Total,
+                        passed = peak.Passed,
+                        blocked = peak.Blocked,
+                        connPerSec = Math.Round((double)peak.Total / (stepMinutes * 60.0), 1),
+                    },
+                    buckets = buckets.Select(b => new { at = b.Bucket, passed = b.Passed, blocked = b.Blocked, total = b.Total }).ToArray(),
+                };
+                return (res, totalConn);
+            },
+            shouldCache: r => r.totalConn >= 50,
+            ct: ct);
+
+        return Results.Ok(payload);
+    }
+
+    private static async Task<IResult> GetIngressRank(
+        int? hours,
+        Store db,
+        GeoIp geo,
+        QueryCache cache,
+        CancellationToken ct)
+    {
+        var windowHours = Math.Clamp(hours ?? 24, 1, 168);
+
+        var (payload, _) = await cache.GetOrCreateAsync(
+            $"overview:ingress-rank:{windowHours}",
+            async token =>
+            {
+                var start = DateTimeOffset.UtcNow.AddHours(-windowHours);
+
+                var topDomains = await db.Database.SqlQuery<RankDomainRow>($"""
+                    SELECT "Host",
+                           COALESCE(NULLIF(MIN("Provider"), ''), 'traefik') AS "Provider",
+                           COUNT(*)::bigint AS "Requests",
+                           COUNT(*) FILTER (WHERE "Status" >= 500)::bigint AS "Errors5xx",
+                           COUNT(*) FILTER (WHERE "Status" BETWEEN 400 AND 499)::bigint AS "Errors4xx",
+                           COALESCE(AVG("DurationMs"), 0)::float8 AS "AvgMs"
+                    FROM "TrafficTraceEvents"
+                    WHERE "ReceivedAt" >= {start} AND "Host" <> ''
+                    GROUP BY "Host"
+                    ORDER BY COUNT(*) DESC
+                    LIMIT 12
+                    """).ToListAsync(token);
+
+                var topNodes = await db.Database.SqlQuery<RankNodeRow>($"""
+                    SELECT COALESCE(NULLIF("NodeName", ''), "Provider") AS "NodeName",
+                           COALESCE(NULLIF("Provider", ''), 'traefik') AS "Provider",
+                           COUNT(*)::bigint AS "Requests",
+                           COUNT(*) FILTER (WHERE "Status" >= 500)::bigint AS "Errors5xx",
+                           COALESCE(AVG("DurationMs"), 0)::float8 AS "AvgMs"
+                    FROM "TrafficTraceEvents"
+                    WHERE "ReceivedAt" >= {start}
+                    GROUP BY 1, 2
+                    ORDER BY COUNT(*) DESC
+                    LIMIT 12
+                    """).ToListAsync(token);
+
+                var topClients = await db.Database.SqlQuery<RankClientRow>($"""
+                    SELECT "ClientIp",
+                           COUNT(*)::bigint AS "Requests",
+                           COUNT(*) FILTER (WHERE "Status" >= 500)::bigint AS "Errors5xx",
+                           COUNT(*) FILTER (WHERE "AttackTag" IS NOT NULL)::bigint AS "Suspicious",
+                           COALESCE(AVG("DurationMs"), 0)::float8 AS "AvgMs"
+                    FROM "TrafficTraceEvents"
+                    WHERE "ReceivedAt" >= {start} AND "ClientIp" <> ''
+                    GROUP BY "ClientIp"
+                    ORDER BY COUNT(*) DESC
+                    LIMIT 12
+                    """).ToListAsync(token);
+
+                var topBackends = await db.Database.SqlQuery<RankBackendRow>($"""
+                    SELECT COALESCE(NULLIF("Service", ''), "Router") AS "Service",
+                           "BackendAddress",
+                           COALESCE(NULLIF(MIN("Provider"), ''), 'traefik') AS "Provider",
+                           COUNT(*)::bigint AS "Requests",
+                           COUNT(*) FILTER (WHERE "Status" >= 500)::bigint AS "Errors5xx",
+                           COALESCE(AVG("DurationMs"), 0)::float8 AS "AvgMs"
+                    FROM "TrafficTraceEvents"
+                    WHERE "ReceivedAt" >= {start} AND ("Service" <> '' OR "BackendAddress" <> '')
+                    GROUP BY 1, 2
+                    ORDER BY COUNT(*) DESC
+                    LIMIT 12
+                    """).ToListAsync(token);
+
+                var totalReq = topNodes.Sum(x => x.Requests);
+                var total5xx = topNodes.Sum(x => x.Errors5xx);
+                var denom = Math.Max(1L, totalReq);
+
+                object res = new
+                {
+                    hours = windowHours,
+                    totalRequests = totalReq,
+                    total5xx,
+                    topDomains = topDomains.Select((d, i) => new
+                    {
+                        rank = i + 1,
+                        host = d.Host,
+                        provider = d.Provider,
+                        requests = d.Requests,
+                        errors5xx = d.Errors5xx,
+                        errors4xx = d.Errors4xx,
+                        errorRatePct = d.Requests > 0 ? Math.Round(100.0 * d.Errors5xx / d.Requests, 2) : 0,
+                        avgLatencyMs = Math.Round(d.AvgMs, 1),
+                        sharePct = Math.Round(100.0 * d.Requests / denom, 1),
+                    }).ToArray(),
+                    topNodes = topNodes.Select((n, i) => new
+                    {
+                        rank = i + 1,
+                        nodeName = n.NodeName,
+                        provider = n.Provider,
+                        requests = n.Requests,
+                        errors5xx = n.Errors5xx,
+                        errorRatePct = n.Requests > 0 ? Math.Round(100.0 * n.Errors5xx / n.Requests, 2) : 0,
+                        avgLatencyMs = Math.Round(n.AvgMs, 1),
+                        sharePct = Math.Round(100.0 * n.Requests / denom, 1),
+                    }).ToArray(),
+                    topClients = topClients.Select((c, i) => new
+                    {
+                        rank = i + 1,
+                        clientIp = c.ClientIp,
+                        country = TrafficEvidence.ResolveCountry(geo, c.ClientIp),
+                        requests = c.Requests,
+                        errors5xx = c.Errors5xx,
+                        suspicious = c.Suspicious,
+                        avgLatencyMs = Math.Round(c.AvgMs, 1),
+                        sharePct = Math.Round(100.0 * c.Requests / denom, 1),
+                    }).ToArray(),
+                    topBackends = topBackends.Select((b, i) => new
+                    {
+                        rank = i + 1,
+                        service = b.Service,
+                        backendAddress = b.BackendAddress,
+                        provider = b.Provider,
+                        requests = b.Requests,
+                        errors5xx = b.Errors5xx,
+                        avgLatencyMs = Math.Round(b.AvgMs, 1),
+                        sharePct = Math.Round(100.0 * b.Requests / denom, 1),
+                    }).ToArray(),
+                };
+                return (res, totalReq);
+            },
+            shouldCache: r => r.totalReq >= 50,
+            ct: ct);
+
+        return Results.Ok(payload);
     }
 }

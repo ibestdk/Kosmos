@@ -1,7 +1,7 @@
 name: kosmos
 
 x-api: &api
-  image: ${KOSMOS_IMAGE_REPOSITORY:-ghcr.io/ibestdk/kosmos}-api:${KOSMOS_VERSION:-0.25.5}
+  image: ${KOSMOS_IMAGE_REPOSITORY:-ghcr.io/ibestdk/kosmos}-api:${KOSMOS_VERSION:-0.25.6}
   environment: &api-env
     ConnectionStrings__Kosmos: Host=db;Database=kosmos;Username=kosmos
     DB_PASSWORD: ${KOSMOS_DB_PASSWORD:-}
@@ -9,7 +9,7 @@ x-api: &api
 
 services:
   db:
-    image: ${KOSMOS_POSTGRES_IMAGE:-${KOSMOS_IMAGE_REPOSITORY:-ghcr.io/ibestdk/kosmos}-postgres:${KOSMOS_VERSION:-0.25.5}}
+    image: ${KOSMOS_POSTGRES_IMAGE:-${KOSMOS_IMAGE_REPOSITORY:-ghcr.io/ibestdk/kosmos}-postgres:${KOSMOS_VERSION:-0.25.6}}
     restart: unless-stopped
     shm_size: ${KOSMOS_PG_SHM_SIZE:-1gb}
     command:
@@ -129,7 +129,7 @@ services:
     security_opt: [no-new-privileges:true]
 
   web:
-    image: ${KOSMOS_IMAGE_REPOSITORY:-ghcr.io/ibestdk/kosmos}-web:${KOSMOS_VERSION:-0.25.5}
+    image: ${KOSMOS_IMAGE_REPOSITORY:-ghcr.io/ibestdk/kosmos}-web:${KOSMOS_VERSION:-0.25.6}
     restart: unless-stopped
     networks: [core]
     security_opt: [no-new-privileges:true]

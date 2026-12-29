@@ -145,7 +145,10 @@ TMP_FILE="${COMPOSE_FILE}.tmp.$$"
 sed -E "s|(kosmos-api:)[0-9]+\.[0-9]+\.[0-9]+|\1${TARGET_VERSION}|g" "$COMPOSE_FILE" > "$TMP_FILE"
 mv "$TMP_FILE" "$COMPOSE_FILE"
 
-docker compose -f "$COMPOSE_FILE" up -d
+# Remove any stale exited renamed containers from prior recreate attempts so up -d never hits name conflicts
+docker ps -aq --filter "status=exited" --filter "name=_kosmos-" | xargs -r docker rm -f >/dev/null 2>&1 || true
+
+docker compose -f "$COMPOSE_FILE" up -d --remove-orphans
 echo "[kosmos-agent-updater] Upgraded KOSMOS agent cleanly: v${CURRENT_VERSION} -> v${TARGET_VERSION}"
 SCRIPT
 

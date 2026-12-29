@@ -1334,6 +1334,7 @@ internal static class NocPlatform
     private static async Task<IResult> GetIngressFlow(
         HttpContext c,
         Store db,
+        GeoIp geo,
         QueryCache cache,
         FirewallRollupService rollups,
         CancellationToken ct,
@@ -1346,7 +1347,7 @@ internal static class NocPlatform
 
         var (payload, _) = await cache.GetOrCreateAsync(
             $"noc:ingress-flow:{windowHours}:{siteFilter ?? "*"}:{operate}",
-            token => BuildIngressFlowAsync(db, rollups, windowHours, siteFilter, operate, token),
+            token => BuildIngressFlowAsync(db, geo, rollups, windowHours, siteFilter, operate, token),
             shouldCache: r => r.TotalActivity >= 50,
             ct: ct);
         return Results.Ok(payload);
@@ -1354,6 +1355,7 @@ internal static class NocPlatform
 
     private static async Task<(object Payload, long TotalActivity)> BuildIngressFlowAsync(
         Store db,
+        GeoIp geo,
         FirewallRollupService rollups,
         int windowHours,
         string? siteFilter,
@@ -1881,7 +1883,8 @@ internal static class NocPlatform
             foreach (var d in destCandidates)
             {
                 if (!IPAddress.TryParse(d.Ip, out var parsed) || IngressAgentRunner.IsPrivateOrLoopback(parsed)) continue;
-                inboundPublicIps.Add(new { ip = parsed.ToString(), events = d.Total, passed = d.Passed, blocked = d.Blocked });
+                var ipStr = parsed.ToString();
+                inboundPublicIps.Add(new { ip = ipStr, country = TrafficEvidence.ResolveCountry(geo, ipStr), events = d.Total, passed = d.Passed, blocked = d.Blocked });
                 if (inboundPublicIps.Count >= 6) break;
             }
 
