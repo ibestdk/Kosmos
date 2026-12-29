@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { request, useRead, date, searchString, type Activity, type Integration, type Page } from "./api";
 import { ActionForm, Choice, Field, Fields, Paging, Panel, Pill, State, field, optional } from "./shared";
 import type { ViewProps } from "./views";
+import { buildAgentDeploySnippet } from "./v0250-models";
 
 const NotificationSettings = dynamic(() => import("./notifications").then(mod => mod.NotificationSettings), {
   loading: () => <State>Loading notification settings…</State>,
@@ -61,7 +62,7 @@ export function Integrations({ query, navigate, revision, title }: ViewProps) {
   const sites = useRead<Site[]>("/sites");
   const state = query.state || "Failed";
   const jobs = useRead<Page<Job>>("/jobs?" + searchString({ state, page: query.page || "" }), revision);
-  const [secret, setSecret] = useState<{ id: string; key: string }>();
+  const [secret, setSecret] = useState<{ id: string; key: string; source?: string }>();
   const [error, setError] = useState("");
   const [confirm, setConfirm] = useState("");
   async function credential(id: string, action: "rotate" | "revoke") {
@@ -79,12 +80,23 @@ export function Integrations({ query, navigate, revision, title }: ViewProps) {
       <button aria-current={query.tab === "status" ? "page" : undefined} onClick={() => navigate("integrations", { tab: "status" })}>Connection status</button>
     </nav>
     {query.tab === "status" ? <IntegrationStatus sources={data} /> : <div className="stack">
-      {secret && <Panel title="Ingestion key" action={<Button size="sm" variant="ghost" onClick={() => setSecret(undefined)}>Dismiss</Button>}>
-        <p>Copy this key to your n8n credential. Kosmos displays it once.</p><pre>{secret.key}</pre>
-        <Button variant="outline" size="sm" onClick={async () => {
-          try { await navigator.clipboard.writeText(secret.key); } catch { setError("Clipboard unavailable. Select and copy the key."); }
-        }}>Copy key</Button>
-      </Panel>}
+      {secret && (() => {
+        const origin = typeof window === "undefined" ? "https://kosmos.example.internal" : window.location.origin;
+        const snippet = secret.source ? buildAgentDeploySnippet(secret.source, secret.key, origin) : null;
+        return <Panel title="Ingestion key" action={<Button size="sm" variant="ghost" onClick={() => setSecret(undefined)}>Dismiss</Button>}>
+          <p>Copy this key to your collector or agent environment. Kosmos displays it once.</p><pre>{secret.key}</pre>
+          <Button variant="outline" size="sm" onClick={async () => {
+            try { await navigator.clipboard.writeText(secret.key); } catch { setError("Clipboard unavailable. Select and copy the key."); }
+          }}>Copy key</Button>
+          {snippet && <>
+            <p className="muted">Ready-to-deploy agent configuration snippet:</p>
+            <pre>{snippet}</pre>
+            <Button variant="outline" size="sm" onClick={async () => {
+              try { await navigator.clipboard.writeText(snippet); } catch { setError("Clipboard unavailable."); }
+            }}>Copy deploy snippet</Button>
+          </>}
+        </Panel>;
+      })()}
       {error && <State error={error} />}
       <Panel title="Configured sources">
         {!data.value ? <State error={data.error} retry={data.refresh} /> : data.value.length ? <div className="table-wrap"><table>
@@ -102,10 +114,22 @@ export function Integrations({ query, navigate, revision, title }: ViewProps) {
       </Panel>
       <Panel title="Add integration">
         {!sites.value ? <State error={sites.error} retry={sites.refresh} /> : sites.value.length ? <ActionForm submit="Create integration" onSaved={data.refresh}
-          onSubmit={async f => setSecret(await request("/integrations", "POST", { name: field(f, "name"), source: field(f, "source"),
-            instance: field(f, "instance"), site: field(f, "site"), sourceBaseUrl: optional(f, "url"), demo: field(f, "site").startsWith("demo-") }))}>
+          onSubmit={async f => {
+            const src = field(f, "source");
+            const created = await request<{ id: string; key: string }>("/integrations", "POST", { name: field(f, "name"), source: src,
+              instance: field(f, "instance"), site: field(f, "site"), sourceBaseUrl: optional(f, "url"), demo: field(f, "site").startsWith("demo-") });
+            setSecret({ ...created, source: src });
+          }}>
           <Field label="Name" name="name" required />
-          <Choice label="Source" name="source" options={[["zabbix", "Zabbix"], ["wazuh", "Wazuh"], ["traefik", "Traefik"], ["application", "Application log"]]} />
+          <Choice label="Source" name="source" options={[
+            ["zabbix", "Zabbix"],
+            ["wazuh", "Wazuh"],
+            ["traefik", "Traefik (Ingress Agent)"],
+            ["npm", "Nginx Proxy Manager (Ingress Agent)"],
+            ["k3s", "K3s Ingress (Ingress Agent)"],
+            ["netbird-router", "NetBird Router (Pre-NAT Flow Agent)"],
+            ["application", "Application log"],
+          ]} />
           <Field label="Source instance" name="instance" required /><Choice label="Site" name="site" options={sites.value.map(x => x.name)} />
           <Field label="Source base URL" name="url" type="url" />
         </ActionForm> : <State>Create a site in Settings before adding an integration.</State>}

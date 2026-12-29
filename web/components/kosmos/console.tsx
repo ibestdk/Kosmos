@@ -17,6 +17,9 @@ import { Integrations, SettingsView, SitesPanel } from "./admin";
 import { IpInvestigation } from "./investigation";
 import { TrafficCountries } from "./traffic-countries";
 import { TrafficTraceView } from "./traffic-trace";
+import { IngressFleetView } from "./ingress-fleet";
+import { NetBirdForensicsView } from "./netbird-forensics";
+import { Iso27001ComplianceView } from "./iso27001-compliance";
 import { FirewallView } from "./firewall-view";
 import { SidebarResize, useSidebar } from "./sidebar";
 import { ThreatIntelligence } from "./threat-intelligence";
@@ -50,7 +53,10 @@ const links = [
   { title: "Firewall", view: "firewall", icon: ShieldCheck, operate: true },
   { title: "Traffic by country", view: "traffic-countries", icon: Globe2, operate: true },
   { title: "Traffic Trace", view: "traffic-trace", icon: Search, operate: true },
+  { title: "Ingress Fleet", view: "ingress-fleet", icon: Server, operate: true },
+  { title: "NetBird Forensics", view: "netbird-forensics", icon: Globe2, operate: true },
   { title: "IP Investigation", view: "investigation", icon: Search, operate: true },
+  { title: "ISO 27001", view: "iso27001-compliance", icon: ShieldCheck, operate: true },
   { title: "Alerts", view: "alerts", icon: Bell },
   { title: "Operations desk", view: "operations", icon: RadioTower },
   { title: "Incidents", view: "incidents", icon: TriangleAlert },
@@ -312,6 +318,9 @@ export function Console() {
       <FirewallView {...props} query={{ hours: scope, ...query }} />; break;
     case "traffic-countries": content = user.role === "Viewer" ? <State error="Operator access required." /> : <TrafficCountries {...props} />; break;
     case "traffic-trace": content = user.role === "Viewer" ? <State error="Operator access required." /> : <TrafficTraceView {...props} />; break;
+    case "ingress-fleet": content = user.role === "Viewer" ? <State error="Operator access required." /> : <IngressFleetView {...props} />; break;
+    case "netbird-forensics": content = user.role === "Viewer" ? <State error="Operator access required." /> : <NetBirdForensicsView {...props} />; break;
+    case "iso27001-compliance": content = user.role === "Viewer" ? <State error="Operator access required." /> : <Iso27001ComplianceView {...props} />; break;
     case "investigation": content = user.role === "Viewer" ? <State error="Operator access required." /> :
       <IpInvestigation {...props} query={{ hours: scope, ...query }} />; break;
     case "threat-intelligence": content = user.role === "Viewer" ? <State error="Operator access required." /> :
@@ -357,7 +366,7 @@ export function Console() {
           </Button>
           <form className="global-search" onSubmit={search}><Search size={15} /><Input aria-label="Search alerts" name="q" placeholder="Search alerts…" maxLength={200} /></form>
           {timeRangeViews.has(view) && <label className="range"><Clock3 size={15} /><select aria-label="Time range" value={query.hours || scope} onChange={e => range(e.target.value)}>
-            <option value="1">Last hour</option><option value="24">Last 24 hours</option><option value="72">Last 3 days</option><option value="168">Last 7 days</option>
+            <option value="1">Last hour</option><option value="24">Last 24 hours</option><option value="72">Last 3 days</option><option value="168">Last 7 days</option><option value="720">Last 30 days</option>
           </select><ChevronDown size={13} /></label>}
           <label className="range" title="Auto-refresh interval">
             <RefreshCw size={14} aria-hidden="true" />
