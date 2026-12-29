@@ -1,5 +1,22 @@
 # Changelog
 
+## v0.25.2
+
+### SOC Workspace Redesign (`SocSidebar` + Command Center)
+- Add dedicated **`SocSidebar`** matching `NocSidebar` with 5 collapsible security domains (*Command Center*, *Detection & Telemetry*, *Threat & Forensics*, *Incident Response*, *Compliance & Audit*), instant menu filter, live Wazuh alert & open incident count badges, and a `Main menu` exit button.
+- Redesign **`SOC Dashboard`** from a static link directory into a live Security Command Center featuring a 6-card Security KPI strip (Wazuh alerts, Critical Wazuh alerts, High/Critical Incidents, OPNsense Suricata/Firewall blocks, Ingress web attacks, NetBird VPN anomalies), proportional bar visualization for Most Frequent Wazuh Rules, Quick Triage shortcuts, and Security Workspace launcher cards.
+
+### Built-In Wazuh Indexer CVE / Vulnerability Detection Poller
+- Add server-side encrypted **`WazuhVulnPoller`** (`GET/PUT /api/v1/vulnerabilities/wazuh-config`, `POST /api/v1/vulnerabilities/wazuh-sync`, and `WazuhVulnPollerWorker`) that queries `wazuh-states-vulnerabilities-*` directly from Wazuh Indexer (OpenSearch) with automatic `search_after` pagination, asset identity resolution, and optional self-signed LAN TLS support.
+- Add the **Wazuh Indexer CVE Sync** Admin configuration panel and **Sync CVEs now** button directly inside `Vulnerability Management` (`?view=soc-vulnerabilities`).
+
+### Unified Global Search & Smart Command Palette (`Ctrl+K`)
+- Unify the redundant toolbar `Jump... Ctrl+K` and `Search alerts...` inputs into one Spotlight-style **Global Search & Jump** bar backed by role-scoped **`GET /api/v1/search?q=...`**.
+- Support instant smart-intent detection for IPv4/IPv6 (1-click *Investigate IP*, *NetBird Flows*, *OPNsense Firewall*), emails (*Suspect User Dossier*), and domains (*Web Catalog* & *30-Day Logs*), plus live matches across Ingress Routes, Nodes, NetBird Peers, Alerts, Assets, Incidents, CVEs, recent search history, and all NOC + SOC pages.
+
+### Traffic by Country Visual Redesign
+- Redesign `Traffic by country` (`?view=traffic-countries`) with a 4-card KPI strip, a toggle to hide private / IPv6 link-local (`fe80::`) noise, a clickable **Top 10 Countries Horizontal Bar Chart**, a **Searchable Country Chip Picker** (Top 15 + expand all), comma-formatted counts, per-IP **Block Rate % progress bars**, HTTP-safe **Copy IP** buttons, bordered **Investigate IP** buttons, and 1-click **Copy all IPs (OPNsense Alias)** export.
+
 ## v0.25.1
 
 ### Ingress & NetBird Agent Hardening

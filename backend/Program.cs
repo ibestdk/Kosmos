@@ -118,6 +118,8 @@ builder.Services.AddHttpClient("NetBird", c =>
 builder.Services.AddSingleton<NetBirdLiveStore>();
 builder.Services.AddHostedService<NetBirdPollerWorker>();
 builder.Services.AddHostedService<NetBirdDnsCacheWorker>();
+builder.Services.AddSingleton<WazuhVulnPollerStore>();
+builder.Services.AddHostedService<WazuhVulnPollerWorker>();
 builder.Services.AddSingleton<HostHealthStore>();
 builder.Services.AddHostedService<HostHealthSamplerWorker>();
 builder.Services.AddHttpClient("InfraConnector", c =>
@@ -204,6 +206,8 @@ Operations.Map(app);
 IncidentFollowUps.Map(app);
 VulnerabilitySiteAccess.Map(app);
 VulnerabilityInventory.Map(app);
+WazuhVulnPollerApi.Map(app);
+GlobalSearch.Map(app);
 InfraLivePollers.Map(app);
 ExecutiveReport.Map(app);
 WanHeatmap.Map(app);
