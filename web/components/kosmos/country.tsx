@@ -37,7 +37,7 @@ export function Country({
   if (!iso || !name) {
     if (flagOnly) {
       return globeOnUnknown ? (
-        <span className="ip-globe-wrap" role="img" aria-label={unknown || "Unknown location"} title={unknown || "Unknown / Private IP"}>
+        <span className="ip-globe-wrap" aria-hidden="true" title={unknown || "Unknown / Private IP"}>
           <Globe size={13} className="ip-globe-icon" aria-hidden="true" />
         </span>
       ) : null;
