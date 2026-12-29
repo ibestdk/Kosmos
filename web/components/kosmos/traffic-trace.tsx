@@ -14,6 +14,7 @@ import {
   type Query,
   type User,
 } from "./api";
+import { IpWithFlag } from "./country";
 import { ActionForm, Field, Panel, Pill, State, field } from "./shared";
 import {
   correlateTrafficTraces,
@@ -409,7 +410,7 @@ export function TrafficTraceView({ query, navigate, user }: { query: Query; navi
                               className="ip-link"
                               onClick={() => navigate("investigation", { ip: trace.clientIp })}
                             >
-                              {trace.clientIp}
+                              <IpWithFlag ip={trace.clientIp} country={trace.clientCountry} />
                             </button>
                           </td>
                           <td>{trace.host}</td>

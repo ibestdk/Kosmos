@@ -2,7 +2,7 @@ name: kosmos-netbird-router-agent
 
 services:
   kosmos-netbird-router-agent:
-    image: ${KOSMOS_IMAGE_REPOSITORY:-ghcr.io/ibestdk/kosmos}-api:${KOSMOS_VERSION:-0.25.5}
+    image: ${KOSMOS_IMAGE_REPOSITORY:-ghcr.io/ibestdk/kosmos}-api:${KOSMOS_VERSION:-0.25.6}
     command: ["ingress-agent"]
     restart: unless-stopped
     # Matches `netbird-router` network namespace (default `host`; use `container:netbird-router` if bridge-networked).

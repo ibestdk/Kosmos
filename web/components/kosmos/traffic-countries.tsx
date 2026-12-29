@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { Check, Copy, Download, EyeOff, Globe2, Search, ShieldAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Country, countryName } from "./country";
+import { Country, IpWithFlag, countryName } from "./country";
 import { copyToClipboard } from "./clipboard";
 import { type Navigate, type Query, date, searchString, useRead } from "./api";
 import { Panel, Pill, State } from "./shared";
@@ -273,7 +273,7 @@ export function TrafficCountries({ query, navigate }: { query: Query; navigate: 
                         <tr key={row.ip}>
                           <td className="cell-nowrap">
                             <div className="actions" style={{ gap: ".35rem" }}>
-                              <code className="cell-mono">{row.ip}</code>
+                              <IpWithFlag ip={row.ip} country={row.country} />
                               <Button
                                 type="button"
                                 size="xs"

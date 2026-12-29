@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { date, useRead } from "./api";
-import { Country } from "./country";
+import { Country, IpWithFlag } from "./country";
 import { widgetTitles } from "./dashboard-layout";
 import { Panel, Pill, State } from "./shared";
 
@@ -24,7 +24,7 @@ type Event = {
   rule?: string;
   signature?: string;
 };
-type InboundPublicIp = { ip: string; count: number; passed: number; blocked: number };
+type InboundPublicIp = { ip: string; count: number; passed: number; blocked: number; country?: string | null };
 type TelemetrySummary = { audit: number; auditFail: number; gateway: number; gatewayAlarms: number; kernel: number; openvpn: number; dns: number; configd: number };
 type FirewallData = {
   enabled: boolean;
@@ -73,7 +73,7 @@ export function FirewallWidget({ hours, revision, investigate, openEvents }: {
           <span className="muted">Inbound Public IPs:</span>
           {value.inboundPublicIps.map(row => (
             <span key={row.ip} className="wan-ip-pill" title={`${row.passed.toLocaleString()} passed · ${row.blocked.toLocaleString()} blocked`}>
-              <strong>{row.ip}</strong>
+              <IpWithFlag ip={row.ip} country={row.country} />
               <span className="muted">{row.count.toLocaleString()}</span>
             </span>
           ))}

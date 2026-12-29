@@ -64,8 +64,17 @@ const WIDGET_META: Partial<Record<WidgetId, { description: string; preview: Prev
   "zabbix-sites": { description: "Active Zabbix problems grouped by monitored site.", preview: "bar", accent: "#10b981" },
   "incident-queue": { description: "Open incidents grouped by triage status.", preview: "pie", accent: "#f59e0b" },
   "sign-in-outcomes": { description: "Authentication success, failure & denied breakdown.", preview: "bar", accent: "#10b981" },
-  "kosmos-host-health": { description: "Live CPU, RAM, Disk, Network RX/TX Mbps & PostgreSQL status of the VM running KOSMOS.", preview: "usage", accent: "#38bdf8" },
+  "kosmos-host-health": { description: "Combined CPU, RAM, Disk, Network RX/TX Mbps & PostgreSQL status of the VM running KOSMOS.", preview: "usage", accent: "#38bdf8" },
   "iso27001-readiness": { description: "Live ISO/IEC 27001:2022 Annex A compliance score and control readiness across 8 domains.", preview: "gauge", accent: "#10b981" },
+  "host-cpu": { description: "Dedicated real-time CPU %, core count, 1/5/15m load averages & live sparkline.", preview: "area", accent: "#38bdf8" },
+  "host-ram": { description: "Dedicated real-time RAM %, Used/Free GiB & live memory utilization sparkline.", preview: "area", accent: "#a855f7" },
+  "host-disk": { description: "Dedicated Host Disk usage %, free space & PostgreSQL storage breakdown.", preview: "gauge", accent: "#f59e0b" },
+  "host-io": { description: "Real-time Disk Read/Write MB/s & IOPS sampled from Linux /proc/diskstats.", preview: "line", accent: "#22d3ee" },
+  "host-network": { description: "Real-time Network RX/TX bandwidth (Mbps), peak throughput & cumulative traffic.", preview: "usage", accent: "#10b981" },
+  "log-write-rate": { description: "Interactive log ingestion volume & rate across 1h, 2h, 4h, 8h, 12h, 24h, 7d, 14d & 30d.", preview: "bar", accent: "#38bdf8" },
+  "disk-forecast": { description: "Predicts if disk will fill up, exhaustion risk %, days remaining & retention steady-state.", preview: "gauge", accent: "#f43f5e" },
+  "firewall-peak-traffic": { description: "Interactive 1h / 2h / 4h / 6h / 8h / 10h / 12h / 24h chart highlighting peak firewall connection times.", preview: "bar", accent: "#f59e0b" },
+  "ingress-traffic-rank": { description: "Ranked leaderboard of Top Domains, Ingress Nodes, Client IPs (with flags) & Backends.", preview: "table", accent: "#22d3ee" },
 };
 
 export function inferWidgetPreview(id: WidgetId): { description: string; preview: PreviewKind; accent: string } {

@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { type Navigate, type Query, type User, date, request, searchString, useRead } from "./api";
 import { copyToClipboard } from "./clipboard";
+import { IpWithFlag } from "./country";
 import { Panel, Pill, State } from "./shared";
 import { notifyError, notifySuccess } from "./toast";
 import { computeParityPct, formatBytes } from "./v0250-models";
@@ -58,7 +59,7 @@ type DriftResponse = {
 
 type LogRow = {
   id: string; occurredAt: string; provider: string; nodeName?: string | null; requestId: string;
-  clientIp: string; host: string; method?: string | null; path?: string | null; userAgent?: string | null;
+  clientIp: string; clientCountry?: string | null; host: string; method?: string | null; path?: string | null; userAgent?: string | null;
   router: string; service: string; backendAddress: string; status: number; durationMs: number;
   originDurationMs?: number | null; attackTag?: string | null;
 };
@@ -81,7 +82,7 @@ export function IngressFleetView({ query, navigate, revision, user }: {
   // Logs filters
   const [logHours, setLogHours] = useState("24");
   const [logIp, setLogIp] = useState("");
-  const [logHost, setLogHost] = useState("");
+  const [logHost, setLogHost] = useState(query.q || "");
   const [logAttackOnly, setLogAttackOnly] = useState(false);
   const [logStatusBand, setLogStatusBand] = useState("");
 
@@ -430,8 +431,11 @@ export function IngressFleetView({ query, navigate, revision, user }: {
                     <tr key={l.id}>
                       <td className="cell-nowrap">{date(l.occurredAt)}</td>
                       <td className="cell-nowrap"><Pill>{l.provider}</Pill> {l.nodeName || "—"}</td>
-                      <td className="cell-nowrap"><code className="cell-mono">{l.clientIp}</code></td>
-                      <td><strong>{l.method || "GET"}</strong> {l.host}<code>{l.path || "/"}</code>{l.userAgent && <div className="muted">{l.userAgent}</div>}</td>
+                      <td className="cell-nowrap"><IpWithFlag ip={l.clientIp} country={l.clientCountry} /></td>
+                      <td>
+                        <strong>{l.method || "GET"}</strong> {l.host}<code>{l.path || "/"}</code>
+                        {l.userAgent && l.userAgent.trim() !== "-" && <div className="muted">{l.userAgent}</div>}
+                      </td>
                       <td className="cell-nowrap"><Pill>{String(l.status)}</Pill></td>
                       <td className="cell-nowrap">{l.durationMs.toFixed(1)} ms</td>
                       <td className="cell-nowrap">{l.attackTag ? <Pill>{l.attackTag}</Pill> : "—"}</td>

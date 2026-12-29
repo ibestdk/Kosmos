@@ -217,7 +217,7 @@ internal static class FirewallDashboard
                     dns = totals.Where(x => x.Kind == "Dns").Sum(x => x.Count),
                     configd = totals.Where(x => x.Kind == "Configd").Sum(x => x.Count),
                 },
-                inboundPublicIps = inboundPublicIps.Select(x => new { x.Ip, x.Count, x.Passed, x.Blocked }),
+                inboundPublicIps = inboundPublicIps.Select(x => new { x.Ip, x.Count, x.Passed, x.Blocked, country = TrafficEvidence.ResolveCountry(geo, x.Ip) }),
                 blocked = blocked.Select(x => new { x.Ip, x.Count, x.Blocked, country = TrafficEvidence.ResolveCountry(geo, x.Ip) }),
                 repeated = repeated.Select(x => new { x.Ip, x.Count, x.Blocked, country = TrafficEvidence.ResolveCountry(geo, x.Ip) }),
                 recent = recent.Select(x => new { x.Id, x.ReceivedAt, x.OccurredAt, x.Firewall, x.Kind, x.Action, x.SourceIp,

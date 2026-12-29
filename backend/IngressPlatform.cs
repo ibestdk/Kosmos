@@ -910,6 +910,7 @@ internal static class IngressPlatform
         double? minDurationMs,
         int? limit,
         Store db,
+        GeoIp geo,
         CancellationToken ct)
     {
         var windowHours = Math.Clamp(hours ?? 24, 1, 720); // up to 30 days
@@ -929,7 +930,7 @@ internal static class IngressPlatform
         if (attackOnly == true) query = query.Where(x => x.AttackTag != null);
         if (minDurationMs.HasValue) query = query.Where(x => x.DurationMs >= minDurationMs.Value);
 
-        var items = await query
+        var rawItems = await query
             .OrderByDescending(x => x.OccurredAt)
             .ThenByDescending(x => x.Id)
             .Take(max)
@@ -956,6 +957,30 @@ internal static class IngressPlatform
                 x.AttackTag,
             })
             .ToListAsync(ct);
+
+        var items = rawItems.Select(x => new
+        {
+            x.Id,
+            x.OccurredAt,
+            x.ReceivedAt,
+            x.Provider,
+            x.NodeName,
+            x.RequestId,
+            x.ClientIp,
+            clientCountry = TrafficEvidence.ResolveCountry(geo, x.ClientIp),
+            x.Host,
+            x.Method,
+            x.Path,
+            x.UserAgent,
+            x.Router,
+            x.Service,
+            x.BackendAddress,
+            x.Status,
+            x.DurationMs,
+            x.OriginDurationMs,
+            x.OverheadMs,
+            x.AttackTag,
+        }).ToList();
 
         return Results.Ok(new { hours = windowHours, totalReturned = items.Count, items });
     }

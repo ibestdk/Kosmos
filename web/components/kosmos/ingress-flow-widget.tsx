@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { Globe, Pause, Play, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { searchString, useRead, type Navigate } from "./api";
+import { IpWithFlag } from "./country";
 import { Panel, Pill, State } from "./shared";
 import { useLivePulse } from "./use-live-pulse";
 
@@ -61,6 +62,7 @@ type LiveIngressNode = {
 
 type InboundPublicIp = {
   ip: string;
+  country?: string | null;
   events: number;
   passed: number;
   blocked: number;
@@ -508,7 +510,7 @@ export function IngressFlowWidget({
                   onClick={() => navigate("firewall", { destinationIp: w.ip, hours: String(hours) })}
                   title={`${w.passed.toLocaleString()} passed · ${w.blocked.toLocaleString()} blocked`}
                 >
-                  <strong>{w.ip}</strong>
+                  <IpWithFlag ip={w.ip} country={w.country} />
                   <span className="muted">{formatCompact(w.events)}</span>
                 </button>
               ))}

@@ -1,5 +1,27 @@
 # Changelog
 
+## v0.25.6
+
+### Universal IP Country Flags + Globe Fallback & UI Polish
+- **Universal `<IpWithFlag>` & `<Country>` Globe Fallback (`web/components/kosmos/country.tsx`):**
+  - Display country flags alongside IP addresses across KOSMOS (Ingress 30-Day Forensic Logs, NetBird VPN Forensics & Dossiers, OPNsense Firewall & Inbound WAN IPs, Ingress Flow WAN Entry pills, Traffic by Country, Traffic Trace, Firewall Explorer, and Ingress Traffic Rank).
+  - Automatically render a crisp **Globe icon** whenever an IP is private/internal or unresolved by GeoIP.
+  - Enrich GeoIP country codes on `GET /api/v1/ingress/logs`, `GET /api/v1/netbird/forensics/flows`, `GET /api/v1/netbird/forensics/user-profile`, `GET /api/v1/traffic-trace`, `GET /api/v1/overview/firewall` (`inboundPublicIps`), and `GET /api/v1/noc/ingress-flow` (`inboundPublicIps`).
+- **UI Polish & Auto-Updater Hardening:**
+  - Fix inline checkbox alignment (`Suspicious / Attacks only`, `Anomalies only`) in compact filter bars, hide empty `-` User-Agent placeholders in Ingress Forensic Logs, and harden collapsed sidebar overflow styling.
+  - Harden `ops/install-agent-autoupdate.sh` to remove stale exited `*_kosmos-*` renamed containers before `docker compose up -d --remove-orphans`.
+
+### 9 New Dedicated Host Telemetry, Log Write, Disk Forecast, Firewall Peak & Ingress Rank Widgets
+- **Granular Host Resource Widgets** (with live `/proc/diskstats` I/O & `/proc/net/dev` bandwidth):
+  - `host-cpu` (**Host CPU Monitor**), `host-ram` (**Host Memory**), `host-disk` (**Host Disk & Storage**), `host-io` (**Host Disk I/O MB/s & IOPS**), `host-network` (**Host Network & Bandwidth RX/TX Mbps**).
+- **Log Write Volume & Disk Exhaustion Forecast (`GET /api/v1/overview/host-telemetry`):**
+  - `log-write-rate`: interactive selector (`1h / 2h / 4h / 8h / 12h / 24h / 7d / 14d / 30d`) charting ingestion volume & rate across Firewall, Ingress, NetBird, and Alerts using Rollup-accelerated queries.
+  - `disk-forecast`: predicts whether disk will fill up, exhaustion risk % (`Low / Moderate / High / Critical`), days remaining, daily write velocity (GiB/day), retention steady-state ceiling, and per-table PostgreSQL footprint.
+- **Firewall Peak Traffic Explorer (`GET /api/v1/overview/firewall-peak`, `firewall-peak-traffic`):**
+  - Interactive `1h / 2h / 4h / 6h / 8h / 10h / 12h / 24h` chart highlighting exact peak connection timestamps, peak `conn/s`, and Passed vs Blocked volume.
+- **Ingress Traffic Rank (`GET /api/v1/overview/ingress-rank`, `ingress-traffic-rank`):**
+  - Ranked leaderboard across **Top Domains**, **Top Nodes**, **Top Client IPs** (with country flags/globe), and **Top Backends** with medal badges, share bars, 5xx counts, avg latency, and 1-click drill-down.
+
 ## v0.25.5
 
 ### Zero-Touch Operations: Server-Synced Agent Auto-Updater, Off-Host Encrypted Backup & Self-Health Watchdog
