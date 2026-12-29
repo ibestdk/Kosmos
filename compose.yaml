@@ -1,7 +1,7 @@
 name: kosmos
 
 x-api: &api
-  image: ${KOSMOS_IMAGE_REPOSITORY:-ghcr.io/ibestdk/kosmos}-api:${KOSMOS_VERSION:-0.25.2}
+  image: ${KOSMOS_IMAGE_REPOSITORY:-ghcr.io/ibestdk/kosmos}-api:${KOSMOS_VERSION:-0.25.3}
   environment: &api-env
     ConnectionStrings__Kosmos: Host=db;Database=kosmos;Username=kosmos
     DB_PASSWORD: ${KOSMOS_DB_PASSWORD:-}
@@ -9,8 +9,33 @@ x-api: &api
 
 services:
   db:
-    image: ${KOSMOS_POSTGRES_IMAGE:-${KOSMOS_IMAGE_REPOSITORY:-ghcr.io/ibestdk/kosmos}-postgres:${KOSMOS_VERSION:-0.25.2}}
+    image: ${KOSMOS_POSTGRES_IMAGE:-${KOSMOS_IMAGE_REPOSITORY:-ghcr.io/ibestdk/kosmos}-postgres:${KOSMOS_VERSION:-0.25.3}}
     restart: unless-stopped
+    shm_size: ${KOSMOS_PG_SHM_SIZE:-1gb}
+    command:
+      - postgres
+      - -c
+      - shared_buffers=${KOSMOS_PG_SHARED_BUFFERS:-512MB}
+      - -c
+      - effective_cache_size=${KOSMOS_PG_EFFECTIVE_CACHE:-1536MB}
+      - -c
+      - work_mem=${KOSMOS_PG_WORK_MEM:-16MB}
+      - -c
+      - maintenance_work_mem=${KOSMOS_PG_MAINT_WORK_MEM:-256MB}
+      - -c
+      - random_page_cost=1.1
+      - -c
+      - effective_io_concurrency=200
+      - -c
+      - max_wal_size=2GB
+      - -c
+      - checkpoint_completion_target=0.9
+      - -c
+      - max_parallel_workers=${KOSMOS_PG_MAX_PARALLEL_WORKERS:-4}
+      - -c
+      - max_parallel_workers_per_gather=${KOSMOS_PG_MAX_PARALLEL_GATHER:-2}
+      - -c
+      - synchronous_commit=${KOSMOS_PG_SYNCHRONOUS_COMMIT:-off}
     environment:
       POSTGRES_DB: kosmos
       POSTGRES_USER: kosmos
@@ -86,13 +111,18 @@ services:
       OPERATIONS_AUDIT_TOKEN: ${OPERATIONS_AUDIT_TOKEN:-}
       OPERATIONS_NOTIFY_URL: ${OPERATIONS_NOTIFY_URL:-}
       OPERATIONS_NOTIFY_TOKEN: ${OPERATIONS_NOTIFY_TOKEN:-}
+      KOSMOS_QUERY_CACHE_SECONDS: ${KOSMOS_QUERY_CACHE_SECONDS:-15}
+      FIREWALL_PASSED_RETENTION_DAYS: ${FIREWALL_PASSED_RETENTION_DAYS:-3}
+      FIREWALL_RAW_RETENTION_DAYS: ${FIREWALL_RAW_RETENTION_DAYS:-14}
+      INGRESS_LOG_RETENTION_DAYS: ${INGRESS_LOG_RETENTION_DAYS:-30}
+      NETBIRD_FLOW_RETENTION_DAYS: ${NETBIRD_FLOW_RETENTION_DAYS:-30}
     volumes:
       - session_keys:/var/lib/kosmos/keys
       - geoip_data:/geoip:ro
     security_opt: [no-new-privileges:true]
 
   web:
-    image: ${KOSMOS_IMAGE_REPOSITORY:-ghcr.io/ibestdk/kosmos}-web:${KOSMOS_VERSION:-0.25.2}
+    image: ${KOSMOS_IMAGE_REPOSITORY:-ghcr.io/ibestdk/kosmos}-web:${KOSMOS_VERSION:-0.25.3}
     restart: unless-stopped
     networks: [core]
     security_opt: [no-new-privileges:true]

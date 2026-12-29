@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.25.3
+
+### Beast-Mode Performance, High-Throughput Bulk Ingestion & Database Scale Engine
+- **Adaptive Single-Flight `QueryCache` & `SignalRThrottle` (`backend/QueryCache.cs`):**
+  - Add per-key `SemaphoreSlim` single-flight request coalescing + configurable TTL memory cache (`KOSMOS_QUERY_CACHE_SECONDS=15`) across heavy aggregate endpoints (`/api/v1/noc/ingress-flow`, `/api/v1/overview/connections`, `/api/v1/overview/connections/opnsense`, `/api/v1/overview/firewall`, `/api/v1/overview/haproxy`, `/api/v1/overview/graphs/summary`, `/api/v1/traffic-countries`, `/api/v1/overview/source-widgets/*`, `/api/v1/overview/charts/*`).
+  - Eliminate thundering-herd PostgreSQL CPU spikes during synchronized 30-second auto-refreshes while staying transparent for small/fresh datasets.
+  - Throttle SignalR `overview.changed` broadcasts from high-frequency Ingress and NetBird Router agents to at most once every 5 seconds per node.
+- **High-Throughput Bulk Write Pipelines:**
+  - Upgrade **OPNsense Syslog persistence** (`backend/OpnsenseSyslog.cs`) from EF Core `AddRange` to **Npgsql Binary `COPY`** (`500`-row batches, `8,192`-slot channel buffer) with automatic retry-safe deduplication fallback.
+  - Upgrade **Ingress Batch** (`backend/IngressPlatform.cs`) and **NetBird Flow** (`backend/NetBirdForensics.cs`) ingestion from per-row SQL loops to single-round-trip PostgreSQL **`UNNEST` bulk `INSERT ... ON CONFLICT DO NOTHING`**.
+- **Read Query & Index Optimizations (`V0253PerformanceIndexes`):**
+  - Replace full-table `COUNT(*)` scans in `GET /api/v1/noc/database/health` with millisecond PostgreSQL `pg_class.reltuples` row estimates.
+  - Merge `FirewallDashboard` top-blocked and top-repeated inbound IP scans into a single-pass PostgreSQL CTE.
+  - Drop redundant `IX_FirewallEvents_SourceIp_ReceivedAt` B-tree index (100% covered by `IX_FirewallEvents_IpTimeline`) and add a lightweight BRIN index (`IX_FirewallEvents_ReceivedAt_Brin`) on `FirewallEvents("ReceivedAt")`.
+- **Smart Tiered Chunked Retention (`RetentionWorker`) & Tuned PostgreSQL Defaults:**
+  - Upgrade `FirewallEvents` retention from unchunked full-table deletes to index-ordered chunked deletes (`LIMIT 25,000` with automatic backlog drain scheduling) and tiered cutoffs: routine `Firewall/Passed` traffic defaults to **`3` days** (`FIREWALL_PASSED_RETENTION_DAYS`), `Firewall/Blocked` + `Dns` defaults to **`14` days** (`FIREWALL_RAW_RETENTION_DAYS`), while security/audit/proxy/gateway telemetry (`Suricata`, `HAProxy`, `Audit`, `Gateway`, `Kernel`, `OpenVPN`, `Configd`), `TrafficTraceEvents`, `NetBirdFlowEvents`, and ISO 27001 audit logs retain full **30–90 days**.
+  - Add configurable high-throughput PostgreSQL tuning flags (`shared_buffers`, `effective_cache_size`, `work_mem`, `maintenance_work_mem`, `random_page_cost=1.1`, `effective_io_concurrency=200`, `max_wal_size=2GB`, `checkpoint_completion_target=0.9`, `synchronous_commit=off`, `shm_size`) in `compose.yaml` and `.env.example`.
+
 ## v0.25.2
 
 ### SOC Workspace Redesign (`SocSidebar` + Command Center)

@@ -100,35 +100,57 @@ public static class TrafficEvidence
     private static bool MatchesCountry(string? selected, string? actual) =>
         selected is null || (selected == "unknown" ? actual is null : actual == selected.ToUpperInvariant());
 
-    private static async Task<IResult> Countries(Store db, GeoIp geo, string? country, int? page, CancellationToken ct)
+    private static async Task<IResult> Countries(Store db, GeoIp geo, QueryCache cache, string? country, int? page, CancellationToken ct)
     {
         if (!ValidCountry(country) || page is < 1 or > 100000) return Results.BadRequest();
-        var start = DateTimeOffset.UtcNow.AddHours(-24);
-        var groups = db.FirewallEvents.AsNoTracking()
-            .Where(x => x.Kind == "Firewall" && x.Direction == "in" && x.ReceivedAt >= start)
-            .GroupBy(x => x.SourceIp)
-            .Select(g => new { ip = g.Key, total = g.LongCount(), blocked = g.LongCount(x => x.Action == "Blocked"), last = g.Max(x => x.ReceivedAt) })
-            .OrderByDescending(x => x.total).ThenBy(x => x.ip);
-        var summaries = new Dictionary<string, (long Count, int Addresses)>();
-        var items = new List<object>();
-        var totalAddresses = 0;
         var pageNumber = page ?? 1;
-        await foreach (var row in groups.AsAsyncEnumerable().WithCancellation(ct))
-        {
-            var code = ResolveCountry(geo, row.ip);
-            var key = code ?? "unknown";
-            var summary = summaries.GetValueOrDefault(key);
-            summaries[key] = (summary.Count + row.total, summary.Addresses + 1);
-            if (!MatchesCountry(country, code)) continue;
-            if (totalAddresses >= (pageNumber - 1) * 500 && items.Count < 500)
+        var normCountry = country?.ToUpperInvariant() ?? "*";
+
+        var (payload, _) = await cache.GetOrCreateAsync(
+            $"traffic:countries:{normCountry}:{pageNumber}",
+            async token =>
             {
-                var details = IPAddress.TryParse(row.ip, out var parsed) && UptimeProbe.IsPublic(parsed) ? geo.Countries(parsed) : null;
-                items.Add(new { row.ip, row.total, row.blocked, row.last, country = code, countrySources = details });
-            }
-            totalAddresses++;
-        }
-        return Results.Ok(new { summaries = summaries.Select(x => new { country = x.Key == "unknown" ? null : x.Key, count = x.Value.Count, addresses = x.Value.Addresses }).OrderByDescending(x => x.count),
-            items, page = pageNumber, totalAddresses, hasDatabase = geo.HasCountryDatabase, maxMindAttribution = geo.UsesMaxMind, dbIpAttribution = geo.CountryUsesDbIp });
+                var start = DateTimeOffset.UtcNow.AddHours(-24);
+                var groups = db.FirewallEvents.AsNoTracking()
+                    .Where(x => x.Kind == "Firewall" && x.Direction == "in" && x.ReceivedAt >= start)
+                    .GroupBy(x => x.SourceIp)
+                    .Select(g => new { ip = g.Key, total = g.LongCount(), blocked = g.LongCount(x => x.Action == "Blocked"), last = g.Max(x => x.ReceivedAt) })
+                    .OrderByDescending(x => x.total).ThenBy(x => x.ip);
+                var summaries = new Dictionary<string, (long Count, int Addresses)>();
+                var items = new List<object>();
+                var totalAddresses = 0;
+                long totalEvents = 0;
+                await foreach (var row in groups.AsAsyncEnumerable().WithCancellation(token))
+                {
+                    totalEvents += row.total;
+                    var code = ResolveCountry(geo, row.ip);
+                    var key = code ?? "unknown";
+                    var summary = summaries.GetValueOrDefault(key);
+                    summaries[key] = (summary.Count + row.total, summary.Addresses + 1);
+                    if (!MatchesCountry(country, code)) continue;
+                    if (totalAddresses >= (pageNumber - 1) * 500 && items.Count < 500)
+                    {
+                        var details = IPAddress.TryParse(row.ip, out var parsed) && UptimeProbe.IsPublic(parsed) ? geo.Countries(parsed) : null;
+                        items.Add(new { row.ip, row.total, row.blocked, row.last, country = code, countrySources = details });
+                    }
+                    totalAddresses++;
+                }
+                object res = new
+                {
+                    summaries = summaries.Select(x => new { country = x.Key == "unknown" ? null : x.Key, count = x.Value.Count, addresses = x.Value.Addresses }).OrderByDescending(x => x.count).ToList(),
+                    items,
+                    page = pageNumber,
+                    totalAddresses,
+                    hasDatabase = geo.HasCountryDatabase,
+                    maxMindAttribution = geo.UsesMaxMind,
+                    dbIpAttribution = geo.CountryUsesDbIp
+                };
+                return (res, totalEvents);
+            },
+            shouldCache: r => r.totalEvents >= 50,
+            ct: ct);
+
+        return Results.Ok(payload);
     }
 
     private static IResult ExportCountries(Store db, GeoIp geo, string? country)

@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Data;
 using System.IO.Pipelines;
 using System.Net;
 using System.Net.Security;
@@ -10,6 +11,7 @@ using System.Text;
 using System.Threading.Channels;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
+using NpgsqlTypes;
 
 namespace Kosmos;
 
@@ -18,7 +20,8 @@ internal sealed class OpnsenseSyslog(IConfiguration config, IServiceScopeFactory
 {
     private const int Port = 6514;
     private const int MaxFrame = 16 * 1024;
-    private const int BatchSize = 256;
+    private const int BatchSize = 500;
+    private const int ChannelCapacity = 8192;
     private const int MaxConnections = 4;
     private static readonly UTF8Encoding Utf8 = new(false, true);
 
@@ -43,7 +46,7 @@ internal sealed class OpnsenseSyslog(IConfiguration config, IServiceScopeFactory
                 ClientCertificateRequired = true,
                 EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13
             };
-            var buffer = Channel.CreateBounded<FirewallEvent>(new BoundedChannelOptions(1024) { SingleReader = true });
+            var buffer = Channel.CreateBounded<FirewallEvent>(new BoundedChannelOptions(ChannelCapacity) { SingleReader = true });
             using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
             var listener = new TcpListener(IPAddress.IPv6Any, Port);
             listener.Server.DualMode = true;
@@ -183,14 +186,71 @@ internal sealed class OpnsenseSyslog(IConfiguration config, IServiceScopeFactory
                 {
                     await using var scope = scopes.CreateAsyncScope();
                     var db = scope.ServiceProvider.GetRequiredService<Store>();
-                    if (retry)
+                    if (!retry && batch.Count > 0 && db.Database.GetDbConnection() is NpgsqlConnection npgConn)
                     {
-                        var ids = batch.Select(x => x.Id).ToArray();
-                        var saved = await db.FirewallEvents.Where(x => ids.Contains(x.Id)).Select(x => x.Id).ToListAsync(ct);
-                        batch.RemoveAll(x => saved.Contains(x.Id));
+                        if (npgConn.State != ConnectionState.Open)
+                            await npgConn.OpenAsync(ct);
+
+                        await using var writer = await npgConn.BeginBinaryImportAsync(
+                            """
+                            COPY "FirewallEvents" (
+                                "Id", "ReceivedAt", "OccurredAt", "Firewall", "Kind", "Action",
+                                "SourceIp", "DestinationIp", "DestinationPort", "Interface",
+                                "Direction", "Protocol", "Rule", "Signature", "RequestId",
+                                "Frontend", "Backend", "BackendServer", "HttpStatus", "DurationMs"
+                            ) FROM STDIN (FORMAT BINARY)
+                            """, ct);
+
+                        foreach (var e in batch)
+                        {
+                            await writer.StartRowAsync(ct);
+                            await writer.WriteAsync(e.Id, NpgsqlDbType.Uuid, ct);
+                            await writer.WriteAsync(e.ReceivedAt.ToUniversalTime(), NpgsqlDbType.TimestampTz, ct);
+                            if (e.OccurredAt.HasValue) await writer.WriteAsync(e.OccurredAt.Value.ToUniversalTime(), NpgsqlDbType.TimestampTz, ct);
+                            else await writer.WriteNullAsync(ct);
+                            await writer.WriteAsync(e.Firewall, NpgsqlDbType.Text, ct);
+                            await writer.WriteAsync(e.Kind, NpgsqlDbType.Text, ct);
+                            await writer.WriteAsync(e.Action, NpgsqlDbType.Text, ct);
+                            await writer.WriteAsync(e.SourceIp, NpgsqlDbType.Text, ct);
+                            await writer.WriteAsync(e.DestinationIp, NpgsqlDbType.Text, ct);
+                            if (e.DestinationPort.HasValue) await writer.WriteAsync(e.DestinationPort.Value, NpgsqlDbType.Integer, ct);
+                            else await writer.WriteNullAsync(ct);
+                            await writer.WriteAsync(e.Interface, NpgsqlDbType.Text, ct);
+                            await writer.WriteAsync(e.Direction, NpgsqlDbType.Text, ct);
+                            await writer.WriteAsync(e.Protocol, NpgsqlDbType.Text, ct);
+                            await writer.WriteAsync(e.Rule, NpgsqlDbType.Text, ct);
+                            if (e.Signature is not null) await writer.WriteAsync(e.Signature, NpgsqlDbType.Text, ct);
+                            else await writer.WriteNullAsync(ct);
+                            if (e.RequestId is not null) await writer.WriteAsync(e.RequestId, NpgsqlDbType.Text, ct);
+                            else await writer.WriteNullAsync(ct);
+                            if (e.Frontend is not null) await writer.WriteAsync(e.Frontend, NpgsqlDbType.Text, ct);
+                            else await writer.WriteNullAsync(ct);
+                            if (e.Backend is not null) await writer.WriteAsync(e.Backend, NpgsqlDbType.Text, ct);
+                            else await writer.WriteNullAsync(ct);
+                            if (e.BackendServer is not null) await writer.WriteAsync(e.BackendServer, NpgsqlDbType.Text, ct);
+                            else await writer.WriteNullAsync(ct);
+                            if (e.HttpStatus.HasValue) await writer.WriteAsync(e.HttpStatus.Value, NpgsqlDbType.Integer, ct);
+                            else await writer.WriteNullAsync(ct);
+                            if (e.DurationMs.HasValue) await writer.WriteAsync(e.DurationMs.Value, NpgsqlDbType.Integer, ct);
+                            else await writer.WriteNullAsync(ct);
+                        }
+
+                        await writer.CompleteAsync(ct);
                     }
-                    db.FirewallEvents.AddRange(batch);
-                    await db.SaveChangesAsync(ct);
+                    else
+                    {
+                        if (retry)
+                        {
+                            var ids = batch.Select(x => x.Id).ToArray();
+                            var saved = await db.FirewallEvents.Where(x => ids.Contains(x.Id)).Select(x => x.Id).ToListAsync(ct);
+                            batch.RemoveAll(x => saved.Contains(x.Id));
+                        }
+                        if (batch.Count > 0)
+                        {
+                            db.FirewallEvents.AddRange(batch);
+                            await db.SaveChangesAsync(ct);
+                        }
+                    }
                     break;
                 }
                 catch (Exception ex) when (!ct.IsCancellationRequested && ex is DbUpdateException or NpgsqlException or TimeoutException)

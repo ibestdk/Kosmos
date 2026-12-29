@@ -50,8 +50,8 @@ public sealed partial class Store(DbContextOptions<Store> options) : IdentityDbC
         b.Entity<TrafficTraceEvent>().HasIndex(x => new { x.IntegrationId, x.EventId }).IsUnique();
         b.Entity<TrafficTraceEvent>().HasIndex(x => x.ReceivedAt);
         b.Entity<FirewallEvent>().HasIndex(x => x.ReceivedAt);
+        b.Entity<FirewallEvent>().HasIndex(x => x.ReceivedAt, "IX_FirewallEvents_ReceivedAt_Brin").HasMethod("brin");
         b.Entity<FirewallEvent>().HasIndex(x => new { x.Kind, x.ReceivedAt });
-        b.Entity<FirewallEvent>().HasIndex(x => new { x.SourceIp, x.ReceivedAt });
         b.Entity<FirewallEvent>().HasIndex(x => new { x.SourceIp, x.ReceivedAt }, "IX_FirewallEvents_IpTimeline")
             .IncludeProperties(x => new { x.Kind, x.Firewall, x.OccurredAt, x.Id })
             .IsCreatedConcurrently();

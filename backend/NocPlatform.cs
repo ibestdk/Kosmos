@@ -460,9 +460,9 @@ internal static class NocPlatform
         var services = await db.MonitoredServices.AsNoTracking().CountAsync(ct);
         var deliveriesQueued = await db.Deliveries.AsNoTracking().CountAsync(x => x.State == "Queued", ct);
         var deliveriesFailed = await db.Deliveries.AsNoTracking().CountAsync(x => x.State == "Failed", ct);
-        var firewallEvents = await db.FirewallEvents.AsNoTracking().CountAsync(ct);
-        var trafficTraces = await db.TrafficTraceEvents.AsNoTracking().CountAsync(ct);
-        var applicationTraces = await db.ApplicationTraceEvents.AsNoTracking().CountAsync(ct);
+        var firewallEvents = await EstimateRowsAsync(db, "FirewallEvents", () => db.FirewallEvents.AsNoTracking().LongCountAsync(ct), ct);
+        var trafficTraces = await EstimateRowsAsync(db, "TrafficTraceEvents", () => db.TrafficTraceEvents.AsNoTracking().LongCountAsync(ct), ct);
+        var applicationTraces = await EstimateRowsAsync(db, "ApplicationTraceEvents", () => db.ApplicationTraceEvents.AsNoTracking().LongCountAsync(ct), ct);
         var nocRecords = await db.NocRecords.AsNoTracking().CountAsync(ct);
         var lastRestore = await Operations.LastRestore(db, ct);
 
@@ -488,6 +488,18 @@ internal static class NocPlatform
                 nocRecords,
             },
         });
+    }
+
+    private static async Task<long> EstimateRowsAsync(
+        Store db,
+        string tableName,
+        Func<Task<long>> fallbackCount,
+        CancellationToken ct)
+    {
+        var est = await db.Database
+            .SqlQuery<long>($"""SELECT COALESCE(reltuples, -1)::bigint AS "Value" FROM pg_class WHERE relname = {tableName} AND relkind = 'r' LIMIT 1""")
+            .FirstOrDefaultAsync(ct);
+        return est >= 0 ? est : await fallbackCount();
     }
 
     private static async Task<IResult> GetCapacity(Store db, CancellationToken ct, string? site, int? hours)
@@ -1308,15 +1320,32 @@ internal static class NocPlatform
     private static async Task<IResult> GetIngressFlow(
         HttpContext c,
         Store db,
+        QueryCache cache,
         CancellationToken ct,
         int? hours,
         string? site)
     {
         var windowHours = Math.Clamp(hours ?? 24, 1, 168);
-        var now = DateTimeOffset.UtcNow;
-        var since = now.AddHours(-windowHours);
         var siteFilter = string.IsNullOrWhiteSpace(site) ? null : site.Trim();
         var operate = CanOperate(c);
+
+        var (payload, _) = await cache.GetOrCreateAsync(
+            $"noc:ingress-flow:{windowHours}:{siteFilter ?? "*"}:{operate}",
+            token => BuildIngressFlowAsync(db, windowHours, siteFilter, operate, token),
+            shouldCache: r => r.TotalActivity >= 50,
+            ct: ct);
+        return Results.Ok(payload);
+    }
+
+    private static async Task<(object Payload, long TotalActivity)> BuildIngressFlowAsync(
+        Store db,
+        int windowHours,
+        string? siteFilter,
+        bool operate,
+        CancellationToken ct)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var since = now.AddHours(-windowHours);
 
         var assetSites = await db.Assets.AsNoTracking()
             .Where(a => a.Site != "")
@@ -1945,7 +1974,7 @@ internal static class NocPlatform
                     ? "site-partial"
                     : "site";
 
-        return Results.Ok(new
+        object payload = new
         {
             hours = windowHours,
             site = siteFilter,
@@ -1987,6 +2016,7 @@ internal static class NocPlatform
                 problemAssets = assetRows.Count(a => a.Status == "Problem"),
                 services = serviceRows.Count,
             },
-        });
+        };
+        return (payload, fwTotal + proxyObservations);
     }
 }

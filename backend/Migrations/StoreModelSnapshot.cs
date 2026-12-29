@@ -584,12 +584,14 @@ namespace Kosmos.Api.Migrations
 
                     b.HasIndex("Kind", "ReceivedAt");
 
-                    b.HasIndex("SourceIp", "ReceivedAt");
-
                     b.HasIndex(new[] { "SourceIp", "ReceivedAt" }, "IX_FirewallEvents_IpTimeline")
                         .HasAnnotation("Npgsql:CreatedConcurrently", true);
 
                     NpgsqlIndexBuilderExtensions.IncludeProperties(b.HasIndex(new[] { "SourceIp", "ReceivedAt" }, "IX_FirewallEvents_IpTimeline"), new[] { "Kind", "Firewall", "OccurredAt", "Id" });
+
+                    b.HasIndex(new[] { "ReceivedAt" }, "IX_FirewallEvents_ReceivedAt_Brin");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex(new[] { "ReceivedAt" }, "IX_FirewallEvents_ReceivedAt_Brin"), "brin");
 
                     b.ToTable("FirewallEvents");
                 });
