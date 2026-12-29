@@ -1,5 +1,31 @@
 # Changelog
 
+## v0.25.0
+
+### Unified Ingress Platform & 4-Mode `kosmos-ingress-agent`
+- Add unified hardened sidecar agent mode (`ghcr.io/ibestdk/kosmos-api:0.25.0` with `command: ["ingress-agent"]`) supporting 4 providers: **`traefik`**, **`npm`**, **`k3s`**, and **`netbird-router`** with inode/offset log tailing, bounded local disk spool retry queue, Gzip batching, and edge secret redaction.
+- Add high-throughput Gzip endpoints (`POST /api/v1/ingest/ingress/batch` & `POST /api/v1/ingest/ingress/snapshot`) with per-endpoint body limits (`1 MB` / `4 MB`, anti-zip-bomb guard) and dedicated `ingress-batch` rate limiter (`600 batches/min`).
+- Add **Lightweight Attack Pattern Tagger** (`SQLi Probe`, `Path Traversal`, `Sensitive File Scan`, `Scanner UA`, `Auth Brute-Force`, `5xx Server Error`) across 30-day 100% full access log retention (`INGRESS_LOG_RETENTION_DAYS=30`).
+- Add **Ingress Fleet & Config Audit** console (5 tabs):
+  - **Agent Fleet Watchdog** (3-minute offline alerting, version & spool visibility across Traefik, NPM, K3s, and NetBird Router nodes).
+  - **Web & Domain Catalog** across Traefik, NPM (zero-credential `/data:ro` + X.509 cert expiry), and K3s (dual auto-detect `networking.k8s.io/v1/ingresses` + `traefik.io/v1alpha1/ingressroutes` + `EndpointSlices` readiness), grouped by project folders (`/etc/traefik/config/<project>/*.yml`).
+  - **Automated Config Audit Linter** (native router errors, missing TLS, exposed `api@internal`, K3s `0 Ready Endpoints`, expiring certs, stray `*.bak` files, cross-platform domain conflicts).
+  - **Dual-Layer Node Parity & Sync Drift Comparator (`traefik-1` ↔ `traefik-2`)** comparing both Runtime Routes and Recursive YAML File Tree SHA-256 hashes, with **Safe Traefik `rsync` Sync Helper** (dry-run + apply skipping `*.bak` files).
+  - **30-Day Forensic Access Logs** with "Suspicious / Attacks only" filtering and 1-click IP Investigation / Traffic Trace links.
+- Upgrade **Ingress Flow Widget** (`GET /api/v1/noc/ingress-flow`) with real live Traefik, NPM, and K3s telemetry and direct navigation to `Ingress Fleet`.
+- Add ready-to-deploy templates: `compose.traefik-agent.yaml`, `compose.npm-agent.yaml`, `compose.netbird-router-agent.yaml`, `k8s/kosmos-k3s-agent.yaml`, and Admin Integration enrollment snippets.
+
+### NetBird VPN Pre-NAT Forensics & Security Hygiene
+- Add pre-NAT Linux `nf_conntrack` collector (`provider=netbird-router` sharing `container:netbird-router` or `host` network namespace) and `POST /api/v1/ingest/netbird/flows` so KOSMOS attributes every internal (VLAN 204–210, SoftSquare 220, Office) and external (AWS RDS PostgreSQL/MSSQL, tocdb, Estar) connection back to the exact NetBird peer (`100.72.x.x`) and Authentik user email even when `masquerade: true` is enabled.
+- Add **AWS RDS / Domain DNS-to-IP History Cache** (`NetBirdDnsCacheWorker`) resolving NetBird domain resources every 5 minutes for accurate 30-day database name attribution.
+- Add **NetBird VPN Forensics & Audit** console (4 tabs): 30-day User & Peer Activity Explorer with CSV export, **Suspect User Forensic Dossier** with SHA-256 integrity hash & Markdown evidence export, Live Topology, and **Posture Hygiene Audit** (duplicate peer hostnames, dormant privileged peers >60d, outdated clients, unbound routers).
+- Add automated VPN anomaly tagging (`Data Exfiltration Spike`, `Lateral Movement / Scan`, `Off-Hours DB Access`) and unify **IP Investigation** up to 30 days (`720h`) across OPNsense Firewall, Suricata, HAProxy, Ingress Access Logs, NetBird User Flows, and Wazuh.
+
+### KOSMOS Host VM Health Widget & ISO/IEC 27001:2022 Compliance
+- Add live **KOSMOS Host VM Health** sampler (`GET /api/v1/overview/host-health`) and dashboard widget (`kosmos-host-health`) displaying real-time CPU %, Load Average, RAM Used/Total GiB, Disk Used/Total GiB, Network RX/TX Mbps, PostgreSQL size/connections, uptime, and 10-minute rolling SVG sparklines.
+- Add **ISO/IEC 27001:2022 Compliance & Audit Readiness** console (`GET /api/v1/compliance/iso27001/summary`), **ISO 27001 Readiness** dashboard widget (`iso27001-readiness`), Admin **Auditor Evidence Pack Export** (`GET /api/v1/compliance/iso27001/evidence-pack` with SHA-256 manifest), immutable **Control Review / Backup Drill Attestation Log**, and updated Annex A mapping in `docs/iso27001.md`.
+- Add additive EF Core migration `V0250IngressVpnIsoPlatform` with 30-day forensic indexes and batched chunked retention cleanup.
+
 ## v0.24.0
 
 ### Dashboard UX, WorldMap Stability & Graph Analytics
