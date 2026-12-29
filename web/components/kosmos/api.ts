@@ -50,7 +50,7 @@ export function useRead<T>(path: string | null, revision = 0) {
 }
 
 export type Page<T> = { items: T[]; total: number; page: number; pageSize: number };
-export type User = { username: string; role: "Admin" | "Operator" | "Viewer" };
+export type User = { username: string; role: "Admin" | "Operator" | "Viewer"; version?: string };
 export type Query = Record<string, string>;
 export type Navigate = (view: string, query?: Query) => void;
 
@@ -83,8 +83,16 @@ export type Activity = { id: number; at: string; action: string; actor: string; 
   ipAddress?: string; userAgent?: string; outcome?: string; authenticationMethod?: string; country?: string; region?: string;
   city?: string; deviceName?: string; deviceSource?: string; platform?: string; asn?: number; network?: string;
   requestId?: string; issuer?: string; providerSubject?: string; assurance?: string; authenticationFactors?: string; role?: string };
-export type Integration = { id: string; name: string; source: string; instance: string; site: string; environment: string;
-  lastReceived?: string; lastProcessed?: string; keyActive?: boolean; demo: boolean; failures?: number };
+export type IntegrationAgentNode = {
+  nodeName: string; provider: string; agentVersion?: string | null; productVersion?: string | null;
+  status: string; lastHeartbeatAt: string; routeCount: number; updateAvailable: boolean;
+};
+export type Integration = {
+  id: string; name: string; source: string; instance: string; site: string; environment: string;
+  sourceBaseUrl?: string | null; lastReceived?: string; lastProcessed?: string; keyActive?: boolean;
+  demo: boolean; failures?: number; serverVersion?: string; agentVersion?: string | null;
+  updateAvailable?: boolean; agentNodes?: IntegrationAgentNode[];
+};
 
 export const levels = ["Informational", "Low", "Medium", "High", "Critical"];
 export const teamStates = ["New", "Acknowledged", "In Progress", "Resolved", "Suppressed"];

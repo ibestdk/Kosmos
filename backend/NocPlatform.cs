@@ -1486,7 +1486,7 @@ internal static class NocPlatform
 
             foreach (var fg in includedFw.OrderByDescending(x => x.Total).Take(4))
             {
-                var status = fg.Blocked > 0 && fg.Blocked * 2 > fg.Total ? "Warning" : fg.Total > 0 ? "Healthy" : "Idle";
+                var status = fg.Total > 0 ? "Healthy" : "Idle";
                 firewallNodes.Add(new
                 {
                     id = "fw:" + fg.Name,
@@ -1567,11 +1567,11 @@ internal static class NocPlatform
                     : "site";
             }
 
-            // 3. Traefik hop (joined to authenticated Integration.Site; full-window server-side aggregate)
+            // 3. Traefik hop (filtered strictly to traefik provider; full-window server-side aggregate)
             var traefikJoined =
                 from t in db.TrafficTraceEvents.AsNoTracking()
                 join i in db.Integrations.AsNoTracking() on t.IntegrationId equals i.Id
-                where t.ReceivedAt >= since
+                where t.ReceivedAt >= since && (t.Provider == "traefik" || t.Provider == "")
                 select new { t.Service, t.Status, t.DurationMs, i.Site };
 
             if (siteFilter is not null)
@@ -1675,9 +1675,10 @@ internal static class NocPlatform
         var otherCount = serviceRows.Count + dnsCount + dbCount;
         var otherDegraded = nocRows.Count(n => (n.Domain == "dns-probe" || n.Domain == "external-db") && n.Status is "Degraded" or "Offline" or "Failed");
 
-        // V0250 Unified Ingress nodes & traffic breakdown for Traefik, NPM, and K3s
+        // V0250/V0251 Unified Ingress nodes & per-node live traffic breakdown for Traefik, NPM, and K3s
         var ingressNodesList = await db.IngressNodes.AsNoTracking()
-            .Where(n => siteFilter == null || n.Site == siteFilter)
+            .Where(n => (siteFilter == null || n.Site == siteFilter) && n.Provider != "netbird-router")
+            .OrderBy(n => n.Provider).ThenBy(n => n.NodeName)
             .ToListAsync(ct);
         var traefikNodes = ingressNodesList.Where(n => n.Provider == "traefik").ToList();
         var npmNodes = ingressNodesList.Where(n => n.Provider == "npm").ToList();
@@ -1687,6 +1688,11 @@ internal static class NocPlatform
         double? npmAvgMs = null;
         long k3sRequests = 0, k3sErrors5xx = 0, k3sErrors4xx = 0;
         double? k3sAvgMs = null;
+        var perNodeTraffic = new Dictionary<string, (long Total, long Errors5xx, long Errors4xx, double AvgMs)>(StringComparer.OrdinalIgnoreCase);
+        var inboundPublicIps = new List<object>();
+        var wanGateways = new List<object>();
+        var anyGatewayDown = false;
+        var anyGatewayAlarm = false;
 
         if (operate)
         {
@@ -1694,32 +1700,96 @@ internal static class NocPlatform
                 from t in db.TrafficTraceEvents.AsNoTracking()
                 join i in db.Integrations.AsNoTracking() on t.IntegrationId equals i.Id
                 where t.ReceivedAt >= since && (siteFilter == null || i.Site == siteFilter)
-                group t by t.Provider into g
+                group t by new { t.Provider, t.NodeName } into g
                 select new
                 {
-                    Provider = g.Key,
+                    g.Key.Provider,
+                    g.Key.NodeName,
                     Total = g.LongCount(),
                     Errors5xx = g.LongCount(x => x.Status >= 500),
                     Errors4xx = g.LongCount(x => x.Status >= 400 && x.Status < 500),
                     AvgMs = g.Average(x => x.DurationMs),
                 }).ToListAsync(ct);
 
-            var npmRow = providerTraffic.FirstOrDefault(x => x.Provider == "npm");
-            if (npmRow is not null)
+            foreach (var row in providerTraffic)
             {
-                npmRequests = npmRow.Total;
-                npmErrors5xx = npmRow.Errors5xx;
-                npmErrors4xx = npmRow.Errors4xx;
-                npmAvgMs = Math.Round(npmRow.AvgMs, 1);
+                var p = string.IsNullOrWhiteSpace(row.Provider) ? "traefik" : row.Provider.Trim().ToLowerInvariant();
+                if (!string.IsNullOrWhiteSpace(row.NodeName))
+                    perNodeTraffic[$"{p}:{row.NodeName.Trim()}"] = (row.Total, row.Errors5xx, row.Errors4xx, Math.Round(row.AvgMs, 1));
             }
-            var k3sRow = providerTraffic.FirstOrDefault(x => x.Provider == "k3s");
-            if (k3sRow is not null)
+
+            var npmRows = providerTraffic.Where(x => x.Provider == "npm").ToList();
+            if (npmRows.Count > 0)
             {
-                k3sRequests = k3sRow.Total;
-                k3sErrors5xx = k3sRow.Errors5xx;
-                k3sErrors4xx = k3sRow.Errors4xx;
-                k3sAvgMs = Math.Round(k3sRow.AvgMs, 1);
+                npmRequests = npmRows.Sum(x => x.Total);
+                npmErrors5xx = npmRows.Sum(x => x.Errors5xx);
+                npmErrors4xx = npmRows.Sum(x => x.Errors4xx);
+                npmAvgMs = Math.Round(npmRows.Sum(x => x.AvgMs * x.Total) / Math.Max(1, npmRequests), 1);
             }
+            var k3sRows = providerTraffic.Where(x => x.Provider == "k3s").ToList();
+            if (k3sRows.Count > 0)
+            {
+                k3sRequests = k3sRows.Sum(x => x.Total);
+                k3sErrors5xx = k3sRows.Sum(x => x.Errors5xx);
+                k3sErrors4xx = k3sRows.Sum(x => x.Errors4xx);
+                k3sAvgMs = Math.Round(k3sRows.Sum(x => x.AvgMs * x.Total) / Math.Max(1, k3sRequests), 1);
+            }
+
+            // Inbound Public WAN IPs observed on OPNsense filterlog (non-RFC1918 destination IPs)
+            var destCandidates = await db.FirewallEvents.AsNoTracking()
+                .Where(f => f.ReceivedAt >= since && f.Kind == "Firewall" && f.Direction == "in" && f.DestinationIp != "")
+                .GroupBy(f => f.DestinationIp)
+                .Select(g => new
+                {
+                    Ip = g.Key,
+                    Total = g.LongCount(),
+                    Passed = g.LongCount(x => x.Action == "Passed"),
+                    Blocked = g.LongCount(x => x.Action == "Blocked"),
+                })
+                .OrderByDescending(x => x.Total)
+                .Take(24)
+                .ToListAsync(ct);
+
+            foreach (var d in destCandidates)
+            {
+                if (!IPAddress.TryParse(d.Ip, out var parsed) || IngressAgentRunner.IsPrivateOrLoopback(parsed)) continue;
+                inboundPublicIps.Add(new { ip = parsed.ToString(), events = d.Total, passed = d.Passed, blocked = d.Blocked });
+                if (inboundPublicIps.Count >= 6) break;
+            }
+
+            // Live WAN Gateway health from OPNsense dpinger syslog
+            var gwEvents = await db.FirewallEvents.AsNoTracking()
+                .Where(f => f.ReceivedAt >= since && f.Kind == "Gateway")
+                .OrderByDescending(f => f.ReceivedAt)
+                .Take(100)
+                .ToListAsync(ct);
+            foreach (var g in gwEvents.GroupBy(x => string.IsNullOrWhiteSpace(x.Interface) ? "WAN" : x.Interface))
+            {
+                var latest = g.First();
+                var st = latest.Action == "GatewayDown" ? "Degraded"
+                    : latest.Action == "GatewayAlarm" ? "Warning"
+                    : "Healthy";
+                if (st == "Degraded") anyGatewayDown = true;
+                else if (st == "Warning") anyGatewayAlarm = true;
+                wanGateways.Add(new
+                {
+                    name = g.Key,
+                    targetIp = latest.DestinationIp,
+                    status = st,
+                    action = latest.Action,
+                    lastSeenAt = latest.ReceivedAt,
+                    detail = latest.Signature,
+                });
+            }
+        }
+
+        static string SmartHealthStatus(bool offline, long reqs, long err5xx, long configErrs, int objects)
+        {
+            if (offline) return "Degraded";
+            if (reqs >= 50 && (double)err5xx / reqs >= 0.05) return "Degraded";
+            if ((reqs >= 20 && (double)err5xx / reqs >= 0.01) || configErrs > 0) return "Warning";
+            if (reqs > 0 || objects > 0) return "Healthy";
+            return "Idle";
         }
 
         var traefikRouteTotal = traefikNodes.Sum(n => n.RouteCount);
@@ -1728,6 +1798,42 @@ internal static class NocPlatform
         var npmNodeErrors = npmNodes.Sum(n => n.ErrorCount);
         var k3sRouteTotal = k3sNodes.Sum(n => n.RouteCount);
         var k3sNodeErrors = k3sNodes.Sum(n => n.ErrorCount);
+
+        var traefikAllOffline = traefikNodes.Count > 0 && traefikNodes.All(n => now - n.LastHeartbeatAt > TimeSpan.FromMinutes(3));
+        var npmAllOffline = npmNodes.Count > 0 && npmNodes.All(n => now - n.LastHeartbeatAt > TimeSpan.FromMinutes(3));
+        var k3sAllOffline = k3sNodes.Count > 0 && k3sNodes.All(n => now - n.LastHeartbeatAt > TimeSpan.FromMinutes(3));
+
+        var traefikStatus = SmartHealthStatus(traefikAllOffline, traefikRequests, traefikErrors5xx, traefikNodeErrors, Math.Max(traefikServices, traefikRouteTotal));
+        var npmStatus = SmartHealthStatus(npmAllOffline, npmRequests, npmErrors5xx, npmDegraded + npmNodeErrors, Math.Max(npmCount, npmRouteTotal));
+        var k3sStatus = SmartHealthStatus(k3sAllOffline, k3sRequests, k3sErrors5xx, k3sDegraded + k3sNodeErrors, Math.Max(k3sCount, k3sRouteTotal));
+        var haproxyStatus = SmartHealthStatus(false, haproxyRequests, haproxyErrors5xx, 0, hpBindingsCount);
+
+        var liveNodes = ingressNodesList.Select(n =>
+        {
+            perNodeTraffic.TryGetValue($"{n.Provider}:{n.NodeName}", out var tr);
+            var offline = now - n.LastHeartbeatAt > TimeSpan.FromMinutes(3);
+            var st = SmartHealthStatus(offline, tr.Total, tr.Errors5xx, n.ErrorCount, n.RouteCount);
+            return new
+            {
+                id = n.Id,
+                nodeName = n.NodeName,
+                provider = n.Provider,
+                site = n.Site,
+                clusterGroup = n.ClusterGroup,
+                version = n.Version,
+                agentVersion = n.AgentVersion,
+                offline,
+                status = st,
+                routes = n.RouteCount,
+                files = n.FileCount,
+                configErrors = n.ErrorCount,
+                events = tr.Total,
+                errors = tr.Errors5xx,
+                warnings = tr.Errors4xx,
+                avgLatencyMs = tr.Total > 0 ? (double?)tr.AvgMs : null,
+                lastHeartbeatAt = n.LastHeartbeatAt,
+            };
+        }).ToArray();
 
         var sources = new object[]
         {
@@ -1745,7 +1851,8 @@ internal static class NocPlatform
                 warnings = traefikErrors4xx,
                 avgLatencyMs = traefikAvgMs,
                 objects = Math.Max(traefikServices, traefikRouteTotal),
-                status = (traefikErrors5xx > 0 || traefikNodeErrors > 0) ? "Degraded" : traefikErrors4xx > 0 ? "Warning" : (traefikRequests > 0 || traefikRouteTotal > 0) ? "Healthy" : "Idle",
+                status = traefikStatus,
+                connected = traefikNodes.Count > 0 || traefikRequests > 0,
                 targetView = operate ? "ingress-fleet" : "noc-containers",
                 targetSection = operate ? "traefik" : "ingress",
             },
@@ -1761,7 +1868,8 @@ internal static class NocPlatform
                 warnings = npmErrors4xx,
                 avgLatencyMs = npmAvgMs,
                 objects = Math.Max(npmCount, npmRouteTotal),
-                status = (npmErrors5xx > 0 || npmDegraded > 0 || npmNodeErrors > 0) ? "Degraded" : npmErrors4xx > 0 ? "Warning" : (npmRequests > 0 || npmRouteTotal > 0 || npmCount > 0) ? "Healthy" : "Idle",
+                status = npmStatus,
+                connected = npmNodes.Count > 0 || npmRequests > 0 || npmCount > 0,
                 targetView = operate ? "ingress-fleet" : "operations",
                 targetSection = operate ? "npm" : "Service health",
             },
@@ -1779,7 +1887,8 @@ internal static class NocPlatform
                 warnings = k3sErrors4xx,
                 avgLatencyMs = k3sAvgMs,
                 objects = Math.Max(k3sCount, k3sRouteTotal),
-                status = (k3sErrors5xx > 0 || k3sDegraded > 0 || k3sNodeErrors > 0) ? "Degraded" : k3sErrors4xx > 0 ? "Warning" : (k3sRequests > 0 || k3sRouteTotal > 0 || k3sCount > 0) ? "Healthy" : "Idle",
+                status = k3sStatus,
+                connected = k3sNodes.Count > 0 || k3sRequests > 0 || k3sCount > 0,
                 targetView = operate ? "ingress-fleet" : "noc-containers",
                 targetSection = operate ? "k3s" : "ingress",
             },
@@ -1796,7 +1905,8 @@ internal static class NocPlatform
                 ok = haproxyOk,
                 avgLatencyMs = haproxyAvgMs,
                 objects = hpBindingsCount,
-                status = haproxyErrors5xx > 0 ? "Degraded" : haproxyWarnings4xx > 0 ? "Warning" : (haproxyRequests > 0 || hpBindingsCount > 0) ? "Healthy" : "Idle",
+                status = haproxyStatus,
+                connected = haproxyRequests > 0 || hpBindingsCount > 0 || traefikNodes.Count > 0,
                 targetView = operate ? "firewall" : "service-dependency-map",
                 targetSection = operate ? "HAProxy" : "",
             },
@@ -1812,15 +1922,17 @@ internal static class NocPlatform
                 warnings = 0L,
                 avgLatencyMs = (double?)null,
                 objects = otherCount,
-                status = otherDegraded > 0 ? "Degraded" : otherCount > 0 ? "Healthy" : "Idle",
+                status = otherDegraded > 0 ? "Warning" : otherCount > 0 ? "Healthy" : "Idle",
+                connected = otherCount > 0,
                 targetView = "service-dependency-map",
                 targetSection = "",
             },
         };
 
-        var proxyObservations = haproxyRequests + traefikRequests;
-        var internetStatus = traefikErrors5xx > 0 || haproxyErrors5xx > 0 || k3sDegraded > 0 ? "Degraded"
-            : activeAlerts > 0 || fwBlocked > 0 || traefikErrors4xx > 0 || haproxyWarnings4xx > 0 ? "Warning"
+        var proxyObservations = haproxyRequests + traefikRequests + npmRequests + k3sRequests;
+        var internetStatus = anyGatewayDown || traefikStatus == "Degraded" || haproxyStatus == "Degraded" || npmStatus == "Degraded" || k3sStatus == "Degraded"
+            ? "Degraded"
+            : anyGatewayAlarm || activeAlerts > 0 ? "Warning"
             : fwTotal > 0 || proxyObservations > 0 || assetRows.Count > 0 ? "Healthy"
             : "Idle";
 
@@ -1854,8 +1966,6 @@ internal static class NocPlatform
             },
             internet = new
             {
-                // Firewall edge observations only; downstream proxy hops (HAProxy/Traefik) are tracked separately
-                // so a single request observed at multiple hops is never summed as multiple unique requests.
                 totalEvents = fwTotal,
                 passedEvents = fwPassed,
                 allowedEvents = fwPassed,
@@ -1864,9 +1974,12 @@ internal static class NocPlatform
                 proxyObservations,
                 activeAlerts,
                 status = internetStatus,
+                inboundPublicIps,
+                wanGateways,
             },
             firewalls = firewallNodes,
             sources,
+            nodes = liveNodes,
             totals = new
             {
                 assets = assetRows.Count,

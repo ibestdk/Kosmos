@@ -24,10 +24,14 @@ type Event = {
   rule?: string;
   signature?: string;
 };
+type InboundPublicIp = { ip: string; count: number; passed: number; blocked: number };
+type TelemetrySummary = { audit: number; auditFail: number; gateway: number; gatewayAlarms: number; kernel: number; openvpn: number; dns: number; configd: number };
 type FirewallData = {
   enabled: boolean;
   blockedCount: number;
   idsCount: number;
+  telemetrySummary?: TelemetrySummary;
+  inboundPublicIps?: InboundPublicIp[];
   blocked: Rank[];
   repeated: Rank[];
   recent: Event[];
@@ -46,6 +50,9 @@ export function FirewallWidget({ hours, revision, investigate, openEvents }: {
     return () => window.clearInterval(interval);
   }, [enabled, refresh]);
 
+  const ts = value?.telemetrySummary;
+  const hasExtended = Boolean(ts && (ts.audit + ts.gateway + ts.kernel + ts.openvpn + ts.dns + ts.configd > 0));
+
   return <Panel title={widgetTitles.firewall} action={<div className="actions">
     <Button size="sm" variant="ghost" onClick={refresh}>Refresh</Button>
     <Button size="sm" variant="outline" onClick={openEvents}>View events</Button>
@@ -55,7 +62,23 @@ export function FirewallWidget({ hours, revision, investigate, openEvents }: {
       <div className="health-grid">
         <div><span>Firewall blocks</span><strong>{value.blockedCount.toLocaleString()}</strong></div>
         <div><span>Suricata alerts</span><strong>{value.idsCount.toLocaleString()}</strong></div>
+        {hasExtended && ts && <>
+          <div><span>Admin audit / fail</span><strong>{ts.audit.toLocaleString()} / {ts.auditFail.toLocaleString()}</strong></div>
+          <div><span>Gateways / CARP</span><strong>{ts.gateway.toLocaleString()} / {ts.kernel.toLocaleString()}</strong></div>
+          <div><span>OpenVPN / DNS</span><strong>{ts.openvpn.toLocaleString()} / {ts.dns.toLocaleString()}</strong></div>
+        </>}
       </div>
+      {value.inboundPublicIps && value.inboundPublicIps.length > 0 && (
+        <div className="wan-entry-strip" aria-label="Inbound public WAN IPs">
+          <span className="muted">Inbound Public IPs:</span>
+          {value.inboundPublicIps.map(row => (
+            <span key={row.ip} className="wan-ip-pill" title={`${row.passed.toLocaleString()} passed · ${row.blocked.toLocaleString()} blocked`}>
+              <strong>{row.ip}</strong>
+              <span className="muted">{row.count.toLocaleString()}</span>
+            </span>
+          ))}
+        </div>
+      )}
       <div className="opnsense-ranks">
         <Ranking title="Top blocked inbound sources" rows={value.blocked} blocked onSelect={setIp} selected={ip} investigate={investigate} />
         <Ranking title="Repeated inbound sources" rows={value.repeated} onSelect={setIp} selected={ip} investigate={investigate} />

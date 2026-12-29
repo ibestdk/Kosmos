@@ -3,12 +3,13 @@ WORKDIR /src
 COPY Kosmos.Api.csproj ./
 RUN dotnet restore
 COPY . ./
-ARG VERSION=0.25.0
+ARG VERSION=0.25.1
 RUN dotnet publish --configuration Release --no-restore -p:Version=$VERSION -o /out
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
 WORKDIR /app
-RUN mkdir -p /var/lib/kosmos/keys && chown app:app /var/lib/kosmos/keys
+RUN apt-get update && apt-get install -y --no-install-recommends conntrack && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /var/lib/kosmos/keys && chown app:app /var/lib/kosmos/keys
 COPY --from=build /out ./
 USER app
 ENV ASPNETCORE_HTTP_PORTS=8080

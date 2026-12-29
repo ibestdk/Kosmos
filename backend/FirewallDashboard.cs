@@ -54,6 +54,23 @@ internal static class FirewallDashboard
             .ThenBy(x => x.Ip).Take(8).ToListAsync(ct);
         var repeated = await groups.Where(x => x.Count > 1).OrderByDescending(x => x.Count)
             .ThenBy(x => x.Ip).Take(8).ToListAsync(ct);
+        var inboundDestCandidates = await inbound
+            .Where(x => x.DestinationIp != "")
+            .GroupBy(x => x.DestinationIp)
+            .Select(g => new
+            {
+                Ip = g.Key,
+                Count = g.LongCount(),
+                Passed = g.LongCount(x => x.Action == "Passed"),
+                Blocked = g.LongCount(x => x.Action == "Blocked"),
+            })
+            .OrderByDescending(x => x.Count)
+            .Take(24)
+            .ToListAsync(ct);
+        var inboundPublicIps = inboundDestCandidates
+            .Where(x => IPAddress.TryParse(x.Ip, out var parsed) && !IngressAgentRunner.IsPrivateOrLoopback(parsed))
+            .Take(8)
+            .ToList();
         if (ip is not null) events = events.Where(x => x.SourceIp == ip);
         var recent = await events.OrderByDescending(x => x.ReceivedAt).ThenByDescending(x => x.Id).Take(25)
             .Select(x => new { x.Id, x.ReceivedAt, x.OccurredAt, x.Firewall, x.Kind, x.Action, x.SourceIp,
@@ -64,6 +81,18 @@ internal static class FirewallDashboard
             enabled = config.GetValue<bool>("OPNSENSE_SYSLOG_ENABLED"),
             blockedCount = totals.Where(x => x.Kind == "Firewall" && x.Action == "Blocked").Sum(x => x.Count),
             idsCount = totals.Where(x => x.Kind == "Suricata").Sum(x => x.Count),
+            telemetrySummary = new
+            {
+                audit = totals.Where(x => x.Kind == "Audit").Sum(x => x.Count),
+                auditFail = totals.Where(x => x.Kind == "Audit" && x.Action == "AuthFail").Sum(x => x.Count),
+                gateway = totals.Where(x => x.Kind == "Gateway").Sum(x => x.Count),
+                gatewayAlarms = totals.Where(x => x.Kind == "Gateway" && x.Action is "GatewayDown" or "GatewayAlarm").Sum(x => x.Count),
+                kernel = totals.Where(x => x.Kind == "Kernel").Sum(x => x.Count),
+                openvpn = totals.Where(x => x.Kind == "OpenVPN").Sum(x => x.Count),
+                dns = totals.Where(x => x.Kind == "Dns").Sum(x => x.Count),
+                configd = totals.Where(x => x.Kind == "Configd").Sum(x => x.Count),
+            },
+            inboundPublicIps = inboundPublicIps.Select(x => new { x.Ip, x.Count, x.Passed, x.Blocked }),
             blocked = blocked.Select(x => new { x.Ip, x.Count, x.Blocked, country = TrafficEvidence.ResolveCountry(geo, x.Ip) }),
             repeated = repeated.Select(x => new { x.Ip, x.Count, x.Blocked, country = TrafficEvidence.ResolveCountry(geo, x.Ip) }),
             recent = recent.Select(x => new { x.Id, x.ReceivedAt, x.OccurredAt, x.Firewall, x.Kind, x.Action, x.SourceIp,

@@ -64,10 +64,81 @@ public static partial class Operations
         return await Page(rows.OrderByDescending(x => x.At).ThenByDescending(x => x.Id), page, ct);
     }
 
-    private static async Task<IResult> Integrations(Store db, CancellationToken ct) => Results.Ok(await db.Integrations
-        .OrderBy(x => x.Name).Select(x => new { x.Id, x.Name, x.Source, x.Instance, x.Site, x.Environment, x.SourceBaseUrl,
-            x.LastReceived, x.LastProcessed, x.Demo, keyActive = x.KeyHash != null,
-            failures = db.Deliveries.Count(j => j.IntegrationId == x.Id && j.State == "Failed") }).ToListAsync(ct));
+    private static async Task<IResult> Integrations(Store db, CancellationToken ct)
+    {
+        var serverVersion = IngressAgentRunner.AgentVersion;
+        var rows = await db.Integrations
+            .OrderBy(x => x.Name)
+            .Select(x => new
+            {
+                x.Id,
+                x.Name,
+                x.Source,
+                x.Instance,
+                x.Site,
+                x.Environment,
+                x.SourceBaseUrl,
+                x.LastReceived,
+                x.LastProcessed,
+                x.Demo,
+                keyActive = x.KeyHash != null,
+                failures = db.Deliveries.Count(j => j.IntegrationId == x.Id && j.State == "Failed"),
+            })
+            .ToListAsync(ct);
+
+        var nodes = await db.IngressNodes.AsNoTracking()
+            .OrderByDescending(n => n.LastHeartbeatAt)
+            .ToListAsync(ct);
+        var nodesByIntegration = nodes.GroupBy(n => n.IntegrationId).ToDictionary(g => g.Key, g => g.ToList());
+        var now = DateTimeOffset.UtcNow;
+
+        var enriched = rows.Select(x =>
+        {
+            nodesByIntegration.TryGetValue(x.Id, out var linked);
+            linked ??= [];
+            var agentNodes = linked.Select(n =>
+            {
+                var av = string.IsNullOrWhiteSpace(n.AgentVersion) ? null : n.AgentVersion.Trim();
+                var offline = now - n.LastHeartbeatAt > TimeSpan.FromMinutes(3);
+                return new
+                {
+                    nodeName = n.NodeName,
+                    provider = n.Provider,
+                    agentVersion = av,
+                    productVersion = string.IsNullOrWhiteSpace(n.Version) ? null : n.Version.Trim(),
+                    status = offline ? "Offline" : n.Status,
+                    lastHeartbeatAt = n.LastHeartbeatAt,
+                    routeCount = n.RouteCount,
+                    updateAvailable = av is not null && !string.Equals(av, serverVersion, StringComparison.OrdinalIgnoreCase),
+                };
+            }).ToArray();
+
+            var primaryVersion = agentNodes.Select(n => n.agentVersion).FirstOrDefault(v => !string.IsNullOrWhiteSpace(v));
+            var updateAvailable = agentNodes.Any(n => n.updateAvailable);
+
+            return new
+            {
+                x.Id,
+                x.Name,
+                x.Source,
+                x.Instance,
+                x.Site,
+                x.Environment,
+                x.SourceBaseUrl,
+                x.LastReceived,
+                x.LastProcessed,
+                x.Demo,
+                x.keyActive,
+                x.failures,
+                serverVersion,
+                agentVersion = primaryVersion,
+                updateAvailable,
+                agentNodes,
+            };
+        }).ToList();
+
+        return Results.Ok(enriched);
+    }
 
     private static async Task<IResult> AddIntegration(IntegrationInput input, Store db, HttpContext c, CancellationToken ct)
     {

@@ -85,8 +85,8 @@ internal static class NetBirdForensics
         var (input, error) = await IngressPlatform.ReadBoundedJsonAsync<FlowBatchInput>(context, MaxFlowBatchBytes, MaxFlowDecompressedBytes, ct);
         if (error is not null || input is null) return error ?? Results.BadRequest();
 
-        if (!Ingestion.Required(input.RouterName, 120) || input.Flows is null || input.Flows.Length == 0 || input.Flows.Length > MaxFlowsPerBatch)
-            return Results.BadRequest(new { error = $"RouterName and 1..{MaxFlowsPerBatch} flows are required." });
+        if (!Ingestion.Required(input.RouterName, 120) || input.Flows is null || input.Flows.Length > MaxFlowsPerBatch)
+            return Results.BadRequest(new { error = $"RouterName and 0..{MaxFlowsPerBatch} flows are required." });
 
         var now = DateTimeOffset.UtcNow;
         var routerName = input.RouterName.Trim();
@@ -198,10 +198,10 @@ internal static class NetBirdForensics
         }
 
         await db.SaveChangesAsync(ct);
+        await db.Integrations.Where(x => x.Id == integration.Id)
+            .ExecuteUpdateAsync(u => u.SetProperty(x => x.LastReceived, now).SetProperty(x => x.LastProcessed, now), ct);
         if (accepted > 0)
         {
-            await db.Integrations.Where(x => x.Id == integration.Id)
-                .ExecuteUpdateAsync(u => u.SetProperty(x => x.LastReceived, now).SetProperty(x => x.LastProcessed, now), ct);
             await hub.Clients.All.SendAsync("overview.changed", new { source = "netbird-flows", routerName, accepted, anomalies }, ct);
         }
 

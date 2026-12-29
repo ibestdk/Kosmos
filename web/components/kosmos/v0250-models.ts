@@ -47,19 +47,34 @@ export function buildSparklinePath(values: number[], width: number, height: numb
     .join(" ");
 }
 
-export function buildAgentDeploySnippet(source: string, key: string, origin: string): string | null {
+export function buildAgentDeploySnippet(
+  source: string,
+  key: string,
+  origin: string,
+  instance?: string,
+  clusterGroup?: string,
+): string | null {
   const url = origin.replace(/\/$/, "");
+  const inst = (instance || "").trim();
+  const cluster = (clusterGroup || "").trim();
   if (source === "traefik") {
-    return `# Add to Traefik VM docker-compose.yml (use compose.traefik-agent.yaml)\nKOSMOS_URL=${url}\nKOSMOS_INGESTION_KEY=${key}\nKOSMOS_INGRESS_PROVIDER=traefik\nKOSMOS_NODE_NAME=traefik-1\nTRAEFIK_API_URL=http://traefik:8080\nTRAEFIK_CONFIG_HOST_DIR=/etc/traefik\nTRAEFIK_LOG_HOST_DIR=/var/log/traefik`;
+    const nodeName = inst || "traefik-1";
+    const group = cluster || (inst.replace(/-\d+$/, "") || "traefik-edge");
+    return `# Add to Traefik VM compose.kosmos-agent.yaml (use compose.traefik-agent.yaml)\nKOSMOS_URL=${url}\nKOSMOS_INGESTION_KEY=${key}\nKOSMOS_INGRESS_PROVIDER=traefik\nKOSMOS_NODE_NAME=${nodeName}\nKOSMOS_CLUSTER_GROUP=${group}\nTRAEFIK_API_URL=http://reverse-proxy:8080\nTRAEFIK_CONFIG_HOST_DIR=/etc/traefik\nTRAEFIK_ACCESS_LOG=/etc/traefik/access.log`;
   }
   if (source === "npm") {
-    return `# Deploy on NPM VM (use compose.npm-agent.yaml, zero-credential /data:ro)\nKOSMOS_URL=${url}\nKOSMOS_INGESTION_KEY=${key}\nKOSMOS_INGRESS_PROVIDER=npm\nKOSMOS_NODE_NAME=npm-prod\nNPM_DATA_HOST_DIR=/opt/npm/data`;
+    const nodeName = inst || "npm-prod";
+    const group = cluster || "npm-edge";
+    return `# Deploy on NPM VM (use compose.npm-agent.yaml, zero-credential /data:ro)\nKOSMOS_URL=${url}\nKOSMOS_INGESTION_KEY=${key}\nKOSMOS_INGRESS_PROVIDER=npm\nKOSMOS_NODE_NAME=${nodeName}\nKOSMOS_CLUSTER_GROUP=${group}\nNPM_DATA_HOST_DIR=/opt/nginx-proxy-manager/data\nNPM_LETSENCRYPT_HOST_DIR=/opt/nginx-proxy-manager/letsencrypt`;
   }
   if (source === "k3s") {
-    return `# Apply on K3s cluster (k8s/kosmos-k3s-agent.yaml)\nkubectl -n kosmos-system create secret generic kosmos-k3s-agent-secret \\\n  --from-literal=KOSMOS_URL="${url}" \\\n  --from-literal=KOSMOS_INGESTION_KEY="${key}"\nkubectl apply -f k8s/kosmos-k3s-agent.yaml`;
+    const nodeName = inst || "k3s-main";
+    const group = cluster || "k3s-clusters";
+    return `# Apply on K3s cluster (k8s/kosmos-k3s-agent.yaml)\nkubectl -n kosmos-system create secret generic kosmos-k3s-agent-secret \\\n  --from-literal=KOSMOS_URL="${url}" \\\n  --from-literal=KOSMOS_INGESTION_KEY="${key}" \\\n  --from-literal=KOSMOS_NODE_NAME="${nodeName}" \\\n  --from-literal=KOSMOS_CLUSTER_GROUP="${group}"\nkubectl apply -f k8s/kosmos-k3s-agent.yaml`;
   }
   if (source === "netbird-router") {
-    return `# Deploy on Ubuntu 22.04 NetBird Router VM (use compose.netbird-router-agent.yaml)\nKOSMOS_URL=${url}\nKOSMOS_INGESTION_KEY=${key}\nKOSMOS_INGRESS_PROVIDER=netbird-router\nKOSMOS_NODE_NAME=netbird-router-ready-01\nNETBIRD_NETWORK_MODE=container:netbird-router`;
+    const nodeName = inst || "netbird-router-ready-01";
+    return `# Deploy on Ubuntu 22.04 NetBird Router VM (use compose.netbird-router-agent.yaml)\nKOSMOS_URL=${url}\nKOSMOS_INGESTION_KEY=${key}\nKOSMOS_INGRESS_PROVIDER=netbird-router\nKOSMOS_NODE_NAME=${nodeName}\nNETBIRD_NETWORK_MODE=host`;
   }
   return null;
 }
