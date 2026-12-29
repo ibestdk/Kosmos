@@ -335,11 +335,15 @@ public sealed class RetentionWorker(IServiceScopeFactory scopes, ILogger<Retenti
                 var fwRawDays = Math.Clamp(
                     int.TryParse(Environment.GetEnvironmentVariable("FIREWALL_RAW_RETENTION_DAYS"), out var envFwRaw) ? envFwRaw : 14,
                     1, 365);
+                var rollupDays = Math.Clamp(
+                    int.TryParse(Environment.GetEnvironmentVariable("FIREWALL_ROLLUP_RETENTION_DAYS"), out var envRollup) ? envRollup : 30,
+                    7, 365);
 
                 var ingressCutoff = now.AddDays(-ingressDays);
                 var netbirdCutoff = now.AddDays(-netbirdDays);
                 var fwPassedCutoff = now.AddDays(-fwPassedDays);
                 var fwRawCutoff = now.AddDays(-fwRawDays);
+                var rollupCutoff = now.AddDays(-rollupDays);
 
                 await db.ServiceMinutes.Where(x => x.At < operationsRetention).ExecuteDeleteAsync(ct);
                 await db.NotificationDeliveries.Where(x => x.CreatedAt < operationsRetention).ExecuteDeleteAsync(ct);
@@ -349,6 +353,10 @@ public sealed class RetentionWorker(IServiceScopeFactory scopes, ILogger<Retenti
                 await DeleteInChunksAsync(db, "NetBirdFlowEvents", netbirdCutoff, ct);
                 await db.NetBirdManagementEvents.Where(x => x.OccurredAt < now.AddDays(-90)).ExecuteDeleteAsync(ct);
                 await db.NetBirdResourceDnsCache.Where(x => x.LastSeenAt < netbirdCutoff).ExecuteDeleteAsync(ct);
+                await db.FirewallHourlyRollups.Where(x => x.BucketHour < rollupCutoff).ExecuteDeleteAsync(ct);
+                await db.FirewallSourceIpHourly.Where(x => x.BucketHour < rollupCutoff).ExecuteDeleteAsync(ct);
+                await db.FirewallDestHourly.Where(x => x.BucketHour < rollupCutoff).ExecuteDeleteAsync(ct);
+                await db.FirewallRollupHours.Where(x => x.BucketHour < rollupCutoff).ExecuteDeleteAsync(ct);
 
                 // Tiered chunked FirewallEvents retention:
                 // 1) High-volume routine Firewall/Passed packets (typically ~88% of rows): short retention (default 3d)

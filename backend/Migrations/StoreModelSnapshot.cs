@@ -506,6 +506,42 @@ namespace Kosmos.Api.Migrations
                     b.ToTable("DutyHours");
                 });
 
+            modelBuilder.Entity("Kosmos.FirewallDestHourly", b =>
+                {
+                    b.Property<DateTimeOffset>("BucketHour")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Kind")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Direction")
+                        .HasColumnType("text");
+
+                    b.Property<string>("DestinationIp")
+                        .HasColumnType("text");
+
+                    b.Property<int>("DestinationPort")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Protocol")
+                        .HasColumnType("text");
+
+                    b.Property<long>("BlockedCount")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("PassedCount")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("TotalCount")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("BucketHour", "Kind", "Direction", "DestinationIp", "DestinationPort", "Protocol");
+
+                    b.HasIndex("Kind", "Direction", "BucketHour");
+
+                    b.ToTable("FirewallDestHourly");
+                });
+
             modelBuilder.Entity("Kosmos.FirewallEvent", b =>
                 {
                     b.Property<Guid>("Id")
@@ -594,6 +630,97 @@ namespace Kosmos.Api.Migrations
                     NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex(new[] { "ReceivedAt" }, "IX_FirewallEvents_ReceivedAt_Brin"), "brin");
 
                     b.ToTable("FirewallEvents");
+                });
+
+            modelBuilder.Entity("Kosmos.FirewallHourlyRollup", b =>
+                {
+                    b.Property<DateTimeOffset>("BucketHour")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Firewall")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Kind")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Action")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Direction")
+                        .HasColumnType("text");
+
+                    b.Property<long>("DurationCount")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("DurationSumMs")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("EventCount")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("Http4xxCount")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("Http5xxCount")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("HttpOkCount")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("BucketHour", "Firewall", "Kind", "Action", "Direction");
+
+                    b.HasIndex("Kind", "BucketHour");
+
+                    b.ToTable("FirewallHourlyRollups");
+                });
+
+            modelBuilder.Entity("Kosmos.FirewallRollupHour", b =>
+                {
+                    b.Property<DateTimeOffset>("BucketHour")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("ComputedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("EventCount")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("BucketHour");
+
+                    b.ToTable("FirewallRollupHours");
+                });
+
+            modelBuilder.Entity("Kosmos.FirewallSourceIpHourly", b =>
+                {
+                    b.Property<DateTimeOffset>("BucketHour")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Kind")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Direction")
+                        .HasColumnType("text");
+
+                    b.Property<string>("SourceIp")
+                        .HasColumnType("text");
+
+                    b.Property<long>("BlockedCount")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset>("LastSeenAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("PassedCount")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("TotalCount")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("BucketHour", "Kind", "Direction", "SourceIp");
+
+                    b.HasIndex("Kind", "Direction", "BucketHour");
+
+                    b.ToTable("FirewallSourceIpHourly");
                 });
 
             modelBuilder.Entity("Kosmos.Incident", b =>

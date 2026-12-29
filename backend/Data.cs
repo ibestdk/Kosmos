@@ -43,6 +43,7 @@ public sealed partial class Store(DbContextOptions<Store> options) : IdentityDbC
         ConfigureUptime(b);
         ConfigureNotifications(b);
         ConfigureV0250(b);
+        ConfigureRollups(b);
         b.Entity<ThreatIndicator>().HasIndex(x => x.Ip).IsUnique();
         b.Entity<TrafficAssetBinding>().HasIndex(x => new { x.IntegrationId, x.BackendAddress }).IsUnique();
         b.Entity<ApplicationTraceEvent>().HasIndex(x => new { x.IntegrationId, x.EventId }).IsUnique();

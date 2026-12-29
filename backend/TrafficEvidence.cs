@@ -100,7 +100,9 @@ public static class TrafficEvidence
     private static bool MatchesCountry(string? selected, string? actual) =>
         selected is null || (selected == "unknown" ? actual is null : actual == selected.ToUpperInvariant());
 
-    private static async Task<IResult> Countries(Store db, GeoIp geo, QueryCache cache, string? country, int? page, CancellationToken ct)
+    private sealed record CountryIpSummaryRow(string Ip, long Total, long Blocked, DateTimeOffset Last);
+
+    private static async Task<IResult> Countries(Store db, GeoIp geo, QueryCache cache, FirewallRollupService rollups, string? country, int? page, CancellationToken ct)
     {
         if (!ValidCountry(country) || page is < 1 or > 100000) return Results.BadRequest();
         var pageNumber = page ?? 1;
@@ -110,28 +112,58 @@ public static class TrafficEvidence
             $"traffic:countries:{normCountry}:{pageNumber}",
             async token =>
             {
-                var start = DateTimeOffset.UtcNow.AddHours(-24);
-                var groups = db.FirewallEvents.AsNoTracking()
-                    .Where(x => x.Kind == "Firewall" && x.Direction == "in" && x.ReceivedAt >= start)
-                    .GroupBy(x => x.SourceIp)
-                    .Select(g => new { ip = g.Key, total = g.LongCount(), blocked = g.LongCount(x => x.Action == "Blocked"), last = g.Max(x => x.ReceivedAt) })
-                    .OrderByDescending(x => x.total).ThenBy(x => x.ip);
+                var now = DateTimeOffset.UtcNow;
+                var start = now.AddHours(-24);
+                var (useRollup, rollupStartHour, currentHour) = await rollups.ResolveHybridWindowAsync(db, 24, now, token);
+
+                var stream = useRollup
+                    ? db.Database.SqlQuery<CountryIpSummaryRow>($"""
+                        WITH combined AS (
+                            SELECT "SourceIp" AS ip, "TotalCount" AS total, "BlockedCount" AS blocked, "LastSeenAt" AS last_seen
+                            FROM "FirewallSourceIpHourly"
+                            WHERE "Kind" = 'Firewall' AND "Direction" = 'in'
+                              AND "BucketHour" >= {rollupStartHour} AND "BucketHour" < {currentHour}
+                            UNION ALL
+                            SELECT "SourceIp" AS ip,
+                                   COUNT(*)::bigint AS total,
+                                   COUNT(*) FILTER (WHERE "Action" = 'Blocked')::bigint AS blocked,
+                                   MAX("ReceivedAt") AS last_seen
+                            FROM "FirewallEvents"
+                            WHERE "Kind" = 'Firewall' AND "Direction" = 'in' AND "ReceivedAt" >= {currentHour}
+                            GROUP BY "SourceIp"
+                        )
+                        SELECT ip AS "Ip", SUM(total)::bigint AS "Total", SUM(blocked)::bigint AS "Blocked", MAX(last_seen) AS "Last"
+                        FROM combined
+                        GROUP BY ip
+                        ORDER BY SUM(total) DESC, ip ASC
+                        """).AsAsyncEnumerable()
+                    : db.Database.SqlQuery<CountryIpSummaryRow>($"""
+                        SELECT "SourceIp" AS "Ip",
+                               COUNT(*)::bigint AS "Total",
+                               COUNT(*) FILTER (WHERE "Action" = 'Blocked')::bigint AS "Blocked",
+                               MAX("ReceivedAt") AS "Last"
+                        FROM "FirewallEvents"
+                        WHERE "Kind" = 'Firewall' AND "Direction" = 'in' AND "ReceivedAt" >= {start}
+                        GROUP BY "SourceIp"
+                        ORDER BY COUNT(*) DESC, "SourceIp" ASC
+                        """).AsAsyncEnumerable();
+
                 var summaries = new Dictionary<string, (long Count, int Addresses)>();
                 var items = new List<object>();
                 var totalAddresses = 0;
                 long totalEvents = 0;
-                await foreach (var row in groups.AsAsyncEnumerable().WithCancellation(token))
+                await foreach (var row in stream.WithCancellation(token))
                 {
-                    totalEvents += row.total;
-                    var code = ResolveCountry(geo, row.ip);
+                    totalEvents += row.Total;
+                    var code = ResolveCountry(geo, row.Ip);
                     var key = code ?? "unknown";
                     var summary = summaries.GetValueOrDefault(key);
-                    summaries[key] = (summary.Count + row.total, summary.Addresses + 1);
+                    summaries[key] = (summary.Count + row.Total, summary.Addresses + 1);
                     if (!MatchesCountry(country, code)) continue;
                     if (totalAddresses >= (pageNumber - 1) * 500 && items.Count < 500)
                     {
-                        var details = IPAddress.TryParse(row.ip, out var parsed) && UptimeProbe.IsPublic(parsed) ? geo.Countries(parsed) : null;
-                        items.Add(new { row.ip, row.total, row.blocked, row.last, country = code, countrySources = details });
+                        var details = IPAddress.TryParse(row.Ip, out var parsed) && UptimeProbe.IsPublic(parsed) ? geo.Countries(parsed) : null;
+                        items.Add(new { ip = row.Ip, total = row.Total, blocked = row.Blocked, last = row.Last, country = code, countrySources = details });
                     }
                     totalAddresses++;
                 }
