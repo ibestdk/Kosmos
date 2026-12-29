@@ -94,6 +94,7 @@ internal static class IngressPlatform
 
     public static void Map(WebApplication app)
     {
+        app.MapGet("/api/v1/ingest/agent/version", GetAgentVersion).RequireRateLimiting("ingress-batch");
         app.MapPost("/api/v1/ingest/ingress/batch", IngestBatch).RequireRateLimiting("ingress-batch");
         app.MapPost("/api/v1/ingest/ingress/snapshot", IngestSnapshot).RequireRateLimiting("ingress-batch");
 
@@ -186,6 +187,28 @@ internal static class IngressPlatform
         var hash = Ingestion.Hash(key);
         return await db.Integrations.AsNoTracking()
             .SingleOrDefaultAsync(x => x.KeyHash == hash && allowedSources.Contains(x.Source), ct);
+    }
+
+    private static async Task<IResult> GetAgentVersion(
+        HttpContext context,
+        Store db,
+        IConfiguration config,
+        CancellationToken ct)
+    {
+        var integration = await AuthenticateIntegrationAsync(context, db, ["traefik", "npm", "k3s", "netbird-router"], ct);
+        if (integration is null) return Results.Unauthorized();
+
+        var version = IngressAgentRunner.AgentVersion;
+        var repo = (config["KOSMOS_IMAGE_REPOSITORY"] ?? "ghcr.io/ibestdk/kosmos").Trim().TrimEnd('/');
+        return Results.Ok(new
+        {
+            version,
+            imageRepository = repo,
+            agentImage = $"{repo}-api:{version}",
+            source = integration.Source,
+            instance = integration.Instance,
+            checkedAt = DateTimeOffset.UtcNow,
+        });
     }
 
     private static async Task<IResult> IngestBatch(

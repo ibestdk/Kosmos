@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.25.5
+
+### Zero-Touch Operations: Server-Synced Agent Auto-Updater, Off-Host Encrypted Backup & Self-Health Watchdog
+- **Server-Synced Agent Auto-Updater (ISO 27001-Safe Host Timer):**
+  - Add authenticated `GET /api/v1/ingest/agent/version` (`X-Ingestion-Key`) and include running `"version"` on `GET /health/live` so the central KOSMOS Server acts as the single version Source of Truth (agents never upgrade ahead of the server).
+  - Add `ops/install-agent-autoupdate.sh`: installs a hardened host-side `systemd` timer (`kosmos-agent-updater.timer`, 5-minute interval with random jitter) that reads the VM's existing `compose.kosmos-agent.yaml`, strictly validates SemVer, performs pull-before-swap (`docker pull` before touching compose or restarting), and keeps `/var/run/docker.sock` strictly outside agent containers.
+  - Surface a 1-click copyable **Enable Server-Synced Auto-Update** command inside the Integrations key reveal card (`web/components/kosmos/admin.tsx`).
+- **Automated Off-Host Encrypted Backup & Isolated Restore Drill Scripts:**
+  - Add `ops/backup-kosmos.sh`: supports Full backups and `--slim` backups (skips raw `FirewallEvents` packets while preserving 100% of Rollups, Forensics, Alerts, Incidents, Assets, Users, Settings, and ISO 27001 audit logs), optional AES-256-CBC (`PBKDF2`) encryption, SHA-256 checksums, `rclone` off-host upload, local retention pruning, and `--install-timer` (daily 03:15).
+  - Add `ops/restore-kosmos.sh --drill`: verifies SHA-256, decrypts if needed, restores into an ephemeral disposable PostgreSQL container without touching production, and prints row verification counts for ISO 27001 Restore Verification evidence.
+- **Self-Health Watchdog Alerts (`backend/OperationsMonitor.cs`):**
+  - Automatically raise deduplicated Operations Notices & outbound Notifications when any Ingress/NetBird agent misses heartbeats (`KOSMOS_AGENT_OFFLINE_MINUTES=3`) or when KOSMOS host VM disk/memory pressure exceeds thresholds (`KOSMOS_HOST_DISK_WARN_PCT=88`, `KOSMOS_HOST_DISK_CRIT_PCT=94`, `KOSMOS_HOST_RAM_WARN_PCT=92`).
+
 ## v0.25.4
 
 ### Pre-Aggregated Hourly Firewall Rollup Engine (Lambda Hybrid Architecture)

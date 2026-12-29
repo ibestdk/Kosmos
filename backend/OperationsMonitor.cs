@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Kosmos;
 
 public sealed class OperationsMonitor(IServiceScopeFactory scopes, IHttpClientFactory clients, IConfiguration config,
-    OpenRouterSettings ai, IHubContext<Updates> hub, ILogger<OperationsMonitor> log) : BackgroundService
+    OpenRouterSettings ai, HostHealthStore hostHealth, IHubContext<Updates> hub, ILogger<OperationsMonitor> log) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
@@ -39,6 +39,46 @@ public sealed class OperationsMonitor(IServiceScopeFactory scopes, IHttpClientFa
         await db.SaveChangesAsync(ct);
 
         var issues = await Operations.PipelineIssues(db, config, now, ct);
+
+        // Self-health watchdog: offline Ingress / NetBird agents (> threshold minutes since last heartbeat)
+        var offlineMinutes = Math.Clamp(config.GetValue("KOSMOS_AGENT_OFFLINE_MINUTES", 3), 1, 60);
+        var offlineCutoff = now.AddMinutes(-offlineMinutes);
+        var offlineNodes = await db.IngressNodes.AsNoTracking()
+            .Where(n => n.LastHeartbeatAt > DateTimeOffset.MinValue && n.LastHeartbeatAt < offlineCutoff)
+            .Select(n => new { n.Provider, n.NodeName, n.Site, n.LastHeartbeatAt })
+            .ToListAsync(ct);
+        foreach (var node in offlineNodes)
+        {
+            issues.Add(new(
+                $"agent-offline:{node.Provider}:{node.NodeName}",
+                "Agent offline",
+                $"Agent '{node.NodeName}' ({node.Provider}, site {node.Site}) has not sent a heartbeat since {node.LastHeartbeatAt:yyyy-MM-dd HH:mm}Z (>{offlineMinutes}m).",
+                null));
+        }
+
+        // Self-health watchdog: KOSMOS host VM disk & memory pressure
+        var hostSnap = hostHealth.GetLatest();
+        var diskWarnPct = Math.Clamp(config.GetValue("KOSMOS_HOST_DISK_WARN_PCT", 88), 50, 99);
+        var diskCritPct = Math.Clamp(config.GetValue("KOSMOS_HOST_DISK_CRIT_PCT", 94), diskWarnPct, 99);
+        var ramWarnPct = Math.Clamp(config.GetValue("KOSMOS_HOST_RAM_WARN_PCT", 92), 50, 99);
+        if (hostSnap.DiskTotalGb > 0 && hostSnap.DiskPct >= diskWarnPct)
+        {
+            var severe = hostSnap.DiskPct >= diskCritPct;
+            issues.Add(new(
+                severe ? "host-disk-critical" : "host-disk-warning",
+                severe ? "KOSMOS host disk critical" : "KOSMOS host disk warning",
+                $"KOSMOS host disk ({hostSnap.DiskMount}) is at {hostSnap.DiskPct:0.1}% ({hostSnap.DiskUsedGb:0.1} / {hostSnap.DiskTotalGb:0.1} GiB).",
+                null));
+        }
+        if (hostSnap.RamTotalGb > 0 && hostSnap.RamPct >= ramWarnPct)
+        {
+            issues.Add(new(
+                "host-memory-pressure",
+                "KOSMOS host memory pressure",
+                $"KOSMOS host RAM is at {hostSnap.RamPct:0.1}% ({hostSnap.RamUsedGb:0.2} / {hostSnap.RamTotalGb:0.2} GiB).",
+                null));
+        }
+
         var services = sampled ? await Operations.ServiceSummaries(db, now, ct) : [];
         foreach (var service in services.Where(x => x.AtRisk || x.TargetMissed))
             issues.Add(new($"slo:{service.Id}", "Service SLO at risk", $"{service.Name} ({service.Site}) is consuming its availability budget.", null));

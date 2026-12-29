@@ -190,7 +190,7 @@ app.Use(async (c, next) =>
     await next();
 });
 
-app.MapGet("/health/live", () => Results.Ok(new { status = "live" }));
+app.MapGet("/health/live", () => Results.Ok(new { status = "live", version = IngressAgentRunner.AgentVersion }));
 app.MapGet("/health/ready", async (Store db, CancellationToken ct) =>
 {
     if (!await db.Database.CanConnectAsync(ct)) return Results.StatusCode(503);
