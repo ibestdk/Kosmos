@@ -67,7 +67,7 @@ export const socNavGroups: SocNavGroup[] = [
     title: "Threat & Forensics",
     icon: "threat",
     items: [
-      { id: "threat-intel", label: "Threat Intelligence & IOC", view: "threat-intelligence", access: "operate" },
+      { id: "threat-intel", label: "Threat Intelligence", view: "threat-intelligence", access: "operate" },
       { id: "vuln-mgmt", label: "Vulnerability Management", view: "soc-vulnerabilities", access: "operate" },
       { id: "ip-investigation", label: "IP Investigation", view: "investigation", access: "operate" },
       { id: "netbird-forensics", label: "NetBird VPN Forensics", view: "netbird-forensics", access: "operate" },

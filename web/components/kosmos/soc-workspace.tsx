@@ -8,7 +8,6 @@ import {
   Globe2,
   Radar,
   RefreshCw,
-  Search,
   ShieldAlert,
   ShieldCheck,
 } from "lucide-react";
@@ -55,16 +54,6 @@ export function SocWorkspace({ query, navigate, revision, user }: ViewProps) {
         <div>
           <h1>SOC Dashboard</h1>
           <p>Live Security Operations Command Center · Wazuh, OPNsense Suricata, Ingress Attacks &amp; NetBird VPN Forensics ({hours}h window)</p>
-        </div>
-        <div className="actions">
-          <Button type="button" size="sm" variant="outline" onClick={() => openSoc("soc-event-search", { hours })}>
-            <Search size={14} aria-hidden="true" /> Event Search
-          </Button>
-          {canOperate && (
-            <Button type="button" size="sm" variant="outline" onClick={() => openSoc("investigation", { hours })}>
-              <ShieldAlert size={14} aria-hidden="true" /> IP Investigation
-            </Button>
-          )}
         </div>
       </div>
 
