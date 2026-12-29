@@ -176,7 +176,8 @@ export function IngressFlowWidget({
   }, [flow.value]);
 
   function openSource(src: SourceNode) {
-    if (src.targetView === "traffic-trace") navigate("traffic-trace");
+    if (src.targetView === "ingress-fleet") navigate("ingress-fleet", src.targetSection ? { provider: src.targetSection } : {});
+    else if (src.targetView === "traffic-trace") navigate("traffic-trace");
     else if (src.targetView === "firewall") navigate("firewall", src.targetSection ? { kind: src.targetSection } : {});
     else if (src.targetView === "noc-containers") navigate("noc-containers", { section: src.targetSection || "ingress" });
     else if (src.targetView === "operations") navigate("operations", { tab: src.targetSection || "Service health" });

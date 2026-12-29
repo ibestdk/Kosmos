@@ -7,7 +7,7 @@ import { type Incident, type Navigate, type Page, type Query, date, levels, requ
 import { Back, Panel, Pill, State } from "./shared";
 import { watchlistFilters } from "./watchlist-filters";
 
-const sources = ["Firewall", "Suricata", "HAProxy", "Wazuh"] as const;
+const sources = ["Firewall", "Suricata", "HAProxy", "Ingress", "NetBird", "Wazuh"] as const;
 type Row = { id: string; source: string; sourceIp: string; origin: string; at: string; summary: string; detail: string; demo?: boolean;
   occurredAt?: string | null; receivedAt?: string | null };
 type Evidence = Omit<Row, "id"> & { eventId: string };
@@ -63,7 +63,7 @@ function InvestigationResults({ query, navigate, revision, onSource, target }: {
     <Panel title={value ? "Timeline · " + value.ip : "Timeline"}
       action={<Button size="sm" variant="ghost" onClick={() => { refresh(); if (showCounts) networkCounts.refresh(); }}>Refresh</Button>}>
       {!value ? <State error={error} retry={refresh} /> : <>
-        <p className="muted">Last {Math.min(168, Math.max(1, Number(query.hours || 24)))} hours · {query.source || "All available sources"}
+        <p className="muted">Last {Math.min(720, Math.max(1, Number(query.hours || 24)))} hours · {query.source || "All available sources"}
           {query.firewall && ` · OPNsense firewall: ${query.firewall}`}{query.site && ` · Wazuh site: ${query.site}`}</p>
         <p className="muted">Network rows use source event time when recorded and receive time otherwise. Wazuh groups use last seen.</p>
         {value.country && <p className="muted">Source country · <Country code={value.country} /> {value.countrySources?.source && <>· {value.countrySources.source}</>}

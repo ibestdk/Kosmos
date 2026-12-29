@@ -42,6 +42,8 @@ const titles = {
   "zabbix-sites": "Active Zabbix problems by site",
   "incident-queue": "Open incidents by status",
   "sign-in-outcomes": "Sign-in outcomes",
+  "kosmos-host-health": "KOSMOS Host VM Health",
+  "iso27001-readiness": "ISO 27001 Readiness",
 } as const;
 
 export type WidgetId = keyof typeof titles | ChartId;
@@ -90,7 +92,7 @@ const existingGroups = {
     "graph-treemap-sources",
   ],
   "Connection Maps": ["map-wazuh", "map-opnsense", "map-haproxy", "map-suricata", "map-sign-ins", "map-other"],
-  Overview: ["incidents", "active-alerts", "assets", "availability", "map", "trend", "severity", "integrations", "ai"],
+  Overview: ["incidents", "active-alerts", "assets", "availability", "kosmos-host-health", "iso27001-readiness", "map", "trend", "severity", "integrations", "ai"],
   NOC: ["ingress-flow", "health", "affected-assets", "zabbix-sites"],
   SOC: ["security-alerts", "wazuh-rules", "ids-signatures"],
   OPNsense: ["firewall", "firewall-ports"],
@@ -120,6 +122,8 @@ export function widgetAccess(id: WidgetId, operate: boolean, admin: boolean) {
     "map-opnsense",
     "map-haproxy",
     "map-suricata",
+    "kosmos-host-health",
+    "iso27001-readiness",
   ].includes(id);
 }
 

@@ -1,0 +1,65 @@
+export function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let val = bytes;
+  let idx = 0;
+  while (val >= 1024 && idx < units.length - 1) {
+    val /= 1024;
+    idx++;
+  }
+  return `${val >= 100 ? val.toFixed(0) : val >= 10 ? val.toFixed(1) : val.toFixed(2)} ${units[idx]}`;
+}
+
+export function formatUptime(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds <= 0) return "0m";
+  const days = Math.floor(seconds / 86400);
+  const hours = Math.floor((seconds % 86400) / 3600);
+  const mins = Math.floor((seconds % 3600) / 60);
+  if (days > 0) return `${days}d ${hours}h`;
+  if (hours > 0) return `${hours}h ${mins}m`;
+  return `${mins}m`;
+}
+
+export function resourceTone(pct: number): "ok" | "warn" | "crit" {
+  if (pct >= 90) return "crit";
+  if (pct >= 75) return "warn";
+  return "ok";
+}
+
+export function computeParityPct(synced: number, total: number): number {
+  if (!Number.isFinite(total) || total <= 0) return 100;
+  return Math.max(0, Math.min(100, Math.round((synced / total) * 1000) / 10));
+}
+
+export function buildSparklinePath(values: number[], width: number, height: number, fixedMax?: number): string {
+  if (!values.length || width <= 0 || height <= 0) return "";
+  const max = fixedMax ?? Math.max(1, ...values);
+  if (values.length === 1) {
+    const y = height - (Math.max(0, Math.min(max, values[0])) / max) * (height - 4) - 2;
+    return `M 0 ${y.toFixed(1)} L ${width} ${y.toFixed(1)}`;
+  }
+  return values
+    .map((v, i) => {
+      const x = (i / (values.length - 1)) * width;
+      const y = height - (Math.max(0, Math.min(max, v)) / max) * (height - 4) - 2;
+      return `${i === 0 ? "M" : "L"} ${x.toFixed(1)} ${y.toFixed(1)}`;
+    })
+    .join(" ");
+}
+
+export function buildAgentDeploySnippet(source: string, key: string, origin: string): string | null {
+  const url = origin.replace(/\/$/, "");
+  if (source === "traefik") {
+    return `# Add to Traefik VM docker-compose.yml (use compose.traefik-agent.yaml)\nKOSMOS_URL=${url}\nKOSMOS_INGESTION_KEY=${key}\nKOSMOS_INGRESS_PROVIDER=traefik\nKOSMOS_NODE_NAME=traefik-1\nTRAEFIK_API_URL=http://traefik:8080\nTRAEFIK_CONFIG_HOST_DIR=/etc/traefik\nTRAEFIK_LOG_HOST_DIR=/var/log/traefik`;
+  }
+  if (source === "npm") {
+    return `# Deploy on NPM VM (use compose.npm-agent.yaml, zero-credential /data:ro)\nKOSMOS_URL=${url}\nKOSMOS_INGESTION_KEY=${key}\nKOSMOS_INGRESS_PROVIDER=npm\nKOSMOS_NODE_NAME=npm-prod\nNPM_DATA_HOST_DIR=/opt/npm/data`;
+  }
+  if (source === "k3s") {
+    return `# Apply on K3s cluster (k8s/kosmos-k3s-agent.yaml)\nkubectl -n kosmos-system create secret generic kosmos-k3s-agent-secret \\\n  --from-literal=KOSMOS_URL="${url}" \\\n  --from-literal=KOSMOS_INGESTION_KEY="${key}"\nkubectl apply -f k8s/kosmos-k3s-agent.yaml`;
+  }
+  if (source === "netbird-router") {
+    return `# Deploy on Ubuntu 22.04 NetBird Router VM (use compose.netbird-router-agent.yaml)\nKOSMOS_URL=${url}\nKOSMOS_INGESTION_KEY=${key}\nKOSMOS_INGRESS_PROVIDER=netbird-router\nKOSMOS_NODE_NAME=netbird-router-ready-01\nNETBIRD_NETWORK_MODE=container:netbird-router`;
+  }
+  return null;
+}

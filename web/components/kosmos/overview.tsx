@@ -34,6 +34,14 @@ const DashboardGraphWidget = dynamic(() => import("./dashboard-graphs").then(mod
   ssr: false,
   loading: () => <State>Loading graph…</State>,
 });
+const KosmosHostHealthWidget = dynamic(() => import("./host-iso-widgets").then(mod => mod.KosmosHostHealthWidget), {
+  ssr: false,
+  loading: () => <Panel title={widgetTitles["kosmos-host-health"]}><State>Loading host VM health…</State></Panel>,
+});
+const Iso27001ReadinessWidget = dynamic(() => import("./host-iso-widgets").then(mod => mod.Iso27001ReadinessWidget), {
+  ssr: false,
+  loading: () => <Panel title={widgetTitles["iso27001-readiness"]}><State>Loading ISO 27001 readiness…</State></Panel>,
+});
 
 type OverviewData = { now: string; freshness: string; hours: number; active: number; assets: number;
   availability?: number; security: number; openIncidents: number; latestReceived?: string;
@@ -148,6 +156,12 @@ export function Overview({ hours, revision, navigate, admin, operate, mode }: {
       <div className="health-grid"><div><span>Provider calls</span><strong>{data.ai.calls}</strong></div>
         <div><span>Estimated cost</span><strong>{data.ai.cost == null ? "Unknown" : "$" + data.ai.cost.toFixed(4)}</strong></div></div>
     </Panel>,
+    "kosmos-host-health": operate
+      ? <KosmosHostHealthWidget revision={revision} />
+      : <Panel title={widgetTitles["kosmos-host-health"]}><State>Available to operators and administrators.</State></Panel>,
+    "iso27001-readiness": operate
+      ? <Iso27001ReadinessWidget revision={revision} navigate={navigate} />
+      : <Panel title={widgetTitles["iso27001-readiness"]}><State>Available to operators and administrators.</State></Panel>,
   };
 
   if (mode === "TV / Wallboard Mode") return <div ref={wallboard} className="noc-wallboard stack">

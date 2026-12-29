@@ -64,6 +64,8 @@ const WIDGET_META: Partial<Record<WidgetId, { description: string; preview: Prev
   "zabbix-sites": { description: "Active Zabbix problems grouped by monitored site.", preview: "bar", accent: "#10b981" },
   "incident-queue": { description: "Open incidents grouped by triage status.", preview: "pie", accent: "#f59e0b" },
   "sign-in-outcomes": { description: "Authentication success, failure & denied breakdown.", preview: "bar", accent: "#10b981" },
+  "kosmos-host-health": { description: "Live CPU, RAM, Disk, Network RX/TX Mbps & PostgreSQL status of the VM running KOSMOS.", preview: "usage", accent: "#38bdf8" },
+  "iso27001-readiness": { description: "Live ISO/IEC 27001:2022 Annex A compliance score and control readiness across 8 domains.", preview: "gauge", accent: "#10b981" },
 };
 
 export function inferWidgetPreview(id: WidgetId): { description: string; preview: PreviewKind; accent: string } {
