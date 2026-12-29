@@ -18,6 +18,14 @@ public sealed class TrafficTraceEvent
     public string BackendAddress { get; set; } = "";
     public int Status { get; set; }
     public double DurationMs { get; set; }
+    public string Provider { get; set; } = "traefik";
+    public string? NodeName { get; set; }
+    public string? Method { get; set; }
+    public string? Path { get; set; }
+    public string? UserAgent { get; set; }
+    public double? OriginDurationMs { get; set; }
+    public double? OverheadMs { get; set; }
+    public string? AttackTag { get; set; }
 }
 
 public static class TrafficTrace

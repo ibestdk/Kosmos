@@ -16,6 +16,11 @@ if (command == "uptime-probe")
     await UptimeProbeRunner.Run();
     return;
 }
+if (command == "ingress-agent")
+{
+    await IngressAgentRunner.Run();
+    return;
+}
 var builder = WebApplication.CreateBuilder(command is "migrate" or "bootstrap-admin" ? [] : args);
 var config = builder.Configuration;
 builder.Logging.AddJsonConsole();
@@ -70,6 +75,7 @@ builder.Services.AddRateLimiter(o =>
         c.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1) }));
     o.AddFixedWindowLimiter("ingress", opt => { opt.PermitLimit = 1200; opt.Window = TimeSpan.FromMinutes(1); });
+    o.AddFixedWindowLimiter("ingress-batch", opt => { opt.PermitLimit = 600; opt.Window = TimeSpan.FromMinutes(1); });
 });
 builder.Services.AddSignalR();
 builder.Services.AddSingleton<GeoIp>();
@@ -111,6 +117,9 @@ builder.Services.AddHttpClient("NetBird", c =>
     .RemoveAllLoggers();
 builder.Services.AddSingleton<NetBirdLiveStore>();
 builder.Services.AddHostedService<NetBirdPollerWorker>();
+builder.Services.AddHostedService<NetBirdDnsCacheWorker>();
+builder.Services.AddSingleton<HostHealthStore>();
+builder.Services.AddHostedService<HostHealthSamplerWorker>();
 builder.Services.AddHttpClient("InfraConnector", c =>
     { c.Timeout = TimeSpan.FromSeconds(10); c.MaxResponseContentBufferSize = 4 * 1024 * 1024; })
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
@@ -186,6 +195,10 @@ Auth.Map(app);
 FirstRunSetup.Map(app);
 TrafficTrace.Map(app);
 TrafficEvidence.Map(app);
+IngressPlatform.Map(app);
+NetBirdForensics.Map(app);
+HostHealthApi.Map(app);
+Iso27001Compliance.Map(app);
 Ingestion.Map(app);
 Operations.Map(app);
 IncidentFollowUps.Map(app);
