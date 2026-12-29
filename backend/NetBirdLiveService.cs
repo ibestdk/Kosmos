@@ -201,15 +201,21 @@ internal sealed class NetBirdLiveStore(IDataProtectionProvider protection, IHttp
             }
 
             await using var stream = await resp.Content.ReadAsStreamAsync(ct);
-            var rawPeers = await JsonSerializer.DeserializeAsync<List<NetBirdRawPeerDto>>(stream, JsonOptions, ct) ?? [];
+            using var rawDoc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
+            var rawPeers = rawDoc.RootElement.Deserialize<List<NetBirdRawPeerDto>>(JsonOptions) ?? [];
 
+            var now = DateTimeOffset.UtcNow;
             var snapshot = new NetBirdFixtureSnapshot(cfg.Site, cfg.SourceInstance, rawPeers);
             lock (_gate)
             {
                 _latestSnapshot = snapshot;
-                LastSyncAt = DateTimeOffset.UtcNow;
+                LastSyncAt = now;
                 LastError = null;
             }
+
+            // Persist directory, users, networks, and audit events for 30-day VPN forensic attribution
+            await PersistForensicDirectoryAsync(db, client, cfg.BaseUrl, token, cfg.Site, rawDoc.RootElement, now, ct);
+
             return (true, null, rawPeers.Count);
         }
         catch (Exception ex)
@@ -217,6 +223,157 @@ internal sealed class NetBirdLiveStore(IDataProtectionProvider protection, IHttp
             LastError = SafeData.Text(ex.Message) ?? "NetBird sync failed.";
             return (false, LastError, 0);
         }
+    }
+
+    private static async Task PersistForensicDirectoryAsync(
+        Store db, HttpClient client, string baseUrl, string token, string site, JsonElement peersElement, DateTimeOffset now, CancellationToken ct)
+    {
+        // 1. Fetch /api/users (userId -> email/name)
+        var userMap = new Dictionary<string, (string? Email, string? Name)>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            using var uReq = new HttpRequestMessage(HttpMethod.Get, baseUrl + "/api/users");
+            uReq.Headers.TryAddWithoutValidation("Authorization", "Token " + token);
+            using var uResp = await client.SendAsync(uReq, ct);
+            if (uResp.IsSuccessStatusCode)
+            {
+                using var uDoc = await JsonDocument.ParseAsync(await uResp.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
+                if (uDoc.RootElement.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var u in uDoc.RootElement.EnumerateArray())
+                    {
+                        var id = u.TryGetProperty("id", out var idEl) ? idEl.GetString() : null;
+                        if (string.IsNullOrWhiteSpace(id)) continue;
+                        var email = u.TryGetProperty("email", out var em) ? em.GetString() : null;
+                        var name = u.TryGetProperty("name", out var nm) ? nm.GetString() : null;
+                        userMap[id] = (email, name);
+                    }
+                }
+            }
+        }
+        catch { /* optional endpoint */ }
+
+        // 2. Upsert NetBirdPeerDirectory from /api/peers payload
+        if (peersElement.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var p in peersElement.EnumerateArray())
+            {
+                var peerId = p.TryGetProperty("id", out var idEl) ? idEl.GetString() : null;
+                var name = p.TryGetProperty("name", out var nEl) ? nEl.GetString() : null;
+                if (string.IsNullOrWhiteSpace(peerId) || string.IsNullOrWhiteSpace(name)) continue;
+                var ip = p.TryGetProperty("ip", out var ipEl) ? ipEl.GetString() ?? "" : "";
+                var userId = p.TryGetProperty("user_id", out var uidEl) ? uidEl.GetString() : null;
+                userMap.TryGetValue(userId ?? "", out var userInfo);
+                var groups = p.TryGetProperty("groups", out var gEl) && gEl.ValueKind == JsonValueKind.Array
+                    ? gEl.EnumerateArray()
+                        .Select(g => g.TryGetProperty("name", out var gn) ? gn.GetString() ?? "" : "")
+                        .Where(x => x.Length > 0).Distinct().ToArray()
+                    : [];
+                var isRouter = groups.Any(g => g.Contains("router", StringComparison.OrdinalIgnoreCase)) || name.Contains("router", StringComparison.OrdinalIgnoreCase);
+                var connected = p.TryGetProperty("connected", out var cEl) && cEl.ValueKind == JsonValueKind.True;
+                DateTimeOffset? lastSeen = p.TryGetProperty("last_seen", out var lsEl) && DateTimeOffset.TryParse(lsEl.GetString(), out var parsedLs) ? parsedLs.ToUniversalTime() : null;
+                var os = p.TryGetProperty("os", out var osEl) ? osEl.GetString() ?? "" : "";
+                var ver = p.TryGetProperty("version", out var vEl) ? vEl.GetString() ?? "" : "";
+
+                var existing = await db.NetBirdPeerDirectory.SingleOrDefaultAsync(x => x.Site == site && x.PeerId == peerId, ct);
+                if (existing is null)
+                {
+                    db.NetBirdPeerDirectory.Add(new NetBirdPeerDirectoryEntry
+                    {
+                        Id = Guid.CreateVersion7(),
+                        Site = site,
+                        PeerId = peerId,
+                        Name = name,
+                        OverlayIp = ip,
+                        UserId = userId,
+                        UserEmail = userInfo.Email?.ToLowerInvariant(),
+                        UserName = userInfo.Name,
+                        Role = isRouter ? "Routing peer" : "Endpoint",
+                        Os = os,
+                        Version = ver,
+                        Connected = connected,
+                        Groups = groups,
+                        LastSeenAt = lastSeen,
+                        UpdatedAt = now,
+                    });
+                }
+                else
+                {
+                    existing.Name = name;
+                    existing.OverlayIp = ip;
+                    existing.UserId = userId ?? existing.UserId;
+                    existing.UserEmail = userInfo.Email?.ToLowerInvariant() ?? existing.UserEmail;
+                    existing.UserName = userInfo.Name ?? existing.UserName;
+                    existing.Role = isRouter ? "Routing peer" : "Endpoint";
+                    existing.Os = os;
+                    existing.Version = ver;
+                    existing.Connected = connected;
+                    existing.Groups = groups;
+                    existing.LastSeenAt = lastSeen ?? existing.LastSeenAt;
+                    existing.UpdatedAt = now;
+                }
+            }
+        }
+
+        // 3. Fetch /api/networks for resource CIDR/domain mapping
+        try
+        {
+            using var nReq = new HttpRequestMessage(HttpMethod.Get, baseUrl + "/api/networks");
+            nReq.Headers.TryAddWithoutValidation("Authorization", "Token " + token);
+            using var nResp = await client.SendAsync(nReq, ct);
+            if (nResp.IsSuccessStatusCode)
+            {
+                using var nDoc = await JsonDocument.ParseAsync(await nResp.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
+                if (nDoc.RootElement.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var net in nDoc.RootElement.EnumerateArray())
+                    {
+                        var netId = net.TryGetProperty("id", out var nid) ? nid.GetString() : null;
+                        var netName = net.TryGetProperty("name", out var nn) ? nn.GetString() ?? "Network" : "Network";
+                        if (string.IsNullOrWhiteSpace(netId)) continue;
+                        using var rReq = new HttpRequestMessage(HttpMethod.Get, $"{baseUrl}/api/networks/{Uri.EscapeDataString(netId)}/resources");
+                        rReq.Headers.TryAddWithoutValidation("Authorization", "Token " + token);
+                        using var rResp = await client.SendAsync(rReq, ct);
+                        if (!rResp.IsSuccessStatusCode) continue;
+                        using var rDoc = await JsonDocument.ParseAsync(await rResp.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
+                        if (rDoc.RootElement.ValueKind != JsonValueKind.Array) continue;
+                        foreach (var r in rDoc.RootElement.EnumerateArray())
+                        {
+                            var rName = r.TryGetProperty("name", out var rn) ? rn.GetString() ?? "" : "";
+                            var addr = r.TryGetProperty("address", out var ad) ? ad.GetString() ?? "" : "";
+                            if (string.IsNullOrWhiteSpace(rName) || string.IsNullOrWhiteSpace(addr)) continue;
+                            var enabled = !r.TryGetProperty("enabled", out var en) || en.ValueKind != JsonValueKind.False;
+                            var scope = IPAddress.TryParse(addr.Split('/')[0], out var parsedIp) && NetBirdForensics.IsPrivateRfc1918(parsedIp) ? "Internal" : "External";
+                            var existingRes = await db.NetBirdResources.SingleOrDefaultAsync(x => x.Site == site && x.NetworkName == netName && x.ResourceName == rName, ct);
+                            if (existingRes is null)
+                            {
+                                db.NetBirdResources.Add(new NetBirdResourceEntry
+                                {
+                                    Id = Guid.CreateVersion7(),
+                                    Site = site,
+                                    NetworkName = netName,
+                                    ResourceName = rName,
+                                    Address = addr,
+                                    Scope = scope,
+                                    Enabled = enabled,
+                                    UpdatedAt = now,
+                                });
+                            }
+                            else
+                            {
+                                existingRes.Address = addr;
+                                existingRes.Scope = scope;
+                                existingRes.Enabled = enabled;
+                                existingRes.UpdatedAt = now;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        catch { /* optional endpoint */ }
+
+        await db.SaveChangesAsync(ct);
     }
 
     public async Task<object> QueryPeersAsync(Store db, string? requestedSite, CancellationToken ct)

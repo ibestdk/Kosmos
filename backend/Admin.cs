@@ -72,7 +72,7 @@ public static partial class Operations
     private static async Task<IResult> AddIntegration(IntegrationInput input, Store db, HttpContext c, CancellationToken ct)
     {
         if (!Ingestion.Required(input.Name, 100) || !Ingestion.Required(input.Instance, 100) ||
-            !Ingestion.Required(input.Site, 100) || input.Source is not ("zabbix" or "wazuh" or "traefik" or "application") ||
+            !Ingestion.Required(input.Site, 100) || input.Source is not ("zabbix" or "wazuh" or "traefik" or "npm" or "k3s" or "netbird-router" or "application") ||
             input.SourceBaseUrl is not null && (input.SourceBaseUrl.Length > 2000 || !SafeData.WebUri(input.SourceBaseUrl, out _)) ||
             input.Demo != input.Site.StartsWith("demo-", StringComparison.Ordinal) ||
             input.Demo != input.Instance.StartsWith("demo-", StringComparison.Ordinal)) return Results.BadRequest();
@@ -242,17 +242,49 @@ public sealed class RetentionWorker(IServiceScopeFactory scopes, ILogger<Retenti
                     .ExecuteUpdateAsync(s => s.SetProperty(x => x.Payload, "{}"), ct);
                 await db.Metrics.Where(x => x.OccurredAt < metric).ExecuteDeleteAsync(ct);
                 var operationsRetention = now.AddDays(-30);
+                var ingressDays = Math.Clamp(
+                    int.TryParse(Environment.GetEnvironmentVariable("INGRESS_LOG_RETENTION_DAYS"), out var envIngress) ? envIngress : 30,
+                    1, 365);
+                var netbirdDays = Math.Clamp(
+                    int.TryParse(Environment.GetEnvironmentVariable("NETBIRD_FLOW_RETENTION_DAYS"), out var envNb) ? envNb : 30,
+                    1, 365);
+                var ingressCutoff = now.AddDays(-ingressDays);
+                var netbirdCutoff = now.AddDays(-netbirdDays);
                 await db.ServiceMinutes.Where(x => x.At < operationsRetention).ExecuteDeleteAsync(ct);
                 await db.NotificationDeliveries.Where(x => x.CreatedAt < operationsRetention).ExecuteDeleteAsync(ct);
                 await db.OperationsNotices.Where(x => x.At < operationsRetention).ExecuteDeleteAsync(ct);
-                await db.ApplicationTraceEvents.Where(x => x.ReceivedAt < operationsRetention).ExecuteDeleteAsync(ct);
-                await db.TrafficTraceEvents.Where(x => x.ReceivedAt < operationsRetention).ExecuteDeleteAsync(ct);
+                await db.ApplicationTraceEvents.Where(x => x.ReceivedAt < ingressCutoff).ExecuteDeleteAsync(ct);
+                await DeleteInChunksAsync(db, "TrafficTraceEvents", "ReceivedAt", ingressCutoff, ct);
+                await DeleteInChunksAsync(db, "NetBirdFlowEvents", "ReceivedAt", netbirdCutoff, ct);
+                await db.NetBirdManagementEvents.Where(x => x.OccurredAt < now.AddDays(-90)).ExecuteDeleteAsync(ct);
+                await db.NetBirdResourceDnsCache.Where(x => x.LastSeenAt < netbirdCutoff).ExecuteDeleteAsync(ct);
                 await db.FirewallEvents.Where(x => x.ReceivedAt < operationsRetention).ExecuteDeleteAsync(ct);
                 await db.UptimeResults.Where(x => x.At < operationsRetention).ExecuteDeleteAsync(ct);
                 await db.Database.ExecuteSqlRawAsync("SELECT public.kosmos_expire_audit()", ct);
             }
             catch (Exception ex) when (!ct.IsCancellationRequested) { log.LogWarning("Retention run failed ({Type})", ex.GetType().Name); }
             await Task.Delay(TimeSpan.FromHours(1), ct);
+        }
+    }
+
+    private static async Task DeleteInChunksAsync(Store db, string table, string column, DateTimeOffset cutoff, CancellationToken ct)
+    {
+        // Table and column names are internal constants only.
+        for (var i = 0; i < 20 && !ct.IsCancellationRequested; i++)
+        {
+            var deleted = table switch
+            {
+                "TrafficTraceEvents" => await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    DELETE FROM "TrafficTraceEvents"
+                    WHERE "Id" IN (SELECT "Id" FROM "TrafficTraceEvents" WHERE "ReceivedAt" < {cutoff} LIMIT 10000)
+                    """, ct),
+                "NetBirdFlowEvents" => await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    DELETE FROM "NetBirdFlowEvents"
+                    WHERE "Id" IN (SELECT "Id" FROM "NetBirdFlowEvents" WHERE "ReceivedAt" < {cutoff} LIMIT 10000)
+                    """, ct),
+                _ => 0,
+            };
+            if (deleted < 10000) break;
         }
     }
 }

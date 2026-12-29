@@ -1675,55 +1675,113 @@ internal static class NocPlatform
         var otherCount = serviceRows.Count + dnsCount + dbCount;
         var otherDegraded = nocRows.Count(n => (n.Domain == "dns-probe" || n.Domain == "external-db") && n.Status is "Degraded" or "Offline" or "Failed");
 
+        // V0250 Unified Ingress nodes & traffic breakdown for Traefik, NPM, and K3s
+        var ingressNodesList = await db.IngressNodes.AsNoTracking()
+            .Where(n => siteFilter == null || n.Site == siteFilter)
+            .ToListAsync(ct);
+        var traefikNodes = ingressNodesList.Where(n => n.Provider == "traefik").ToList();
+        var npmNodes = ingressNodesList.Where(n => n.Provider == "npm").ToList();
+        var k3sNodes = ingressNodesList.Where(n => n.Provider == "k3s").ToList();
+
+        long npmRequests = 0, npmErrors5xx = 0, npmErrors4xx = 0;
+        double? npmAvgMs = null;
+        long k3sRequests = 0, k3sErrors5xx = 0, k3sErrors4xx = 0;
+        double? k3sAvgMs = null;
+
+        if (operate)
+        {
+            var providerTraffic = await (
+                from t in db.TrafficTraceEvents.AsNoTracking()
+                join i in db.Integrations.AsNoTracking() on t.IntegrationId equals i.Id
+                where t.ReceivedAt >= since && (siteFilter == null || i.Site == siteFilter)
+                group t by t.Provider into g
+                select new
+                {
+                    Provider = g.Key,
+                    Total = g.LongCount(),
+                    Errors5xx = g.LongCount(x => x.Status >= 500),
+                    Errors4xx = g.LongCount(x => x.Status >= 400 && x.Status < 500),
+                    AvgMs = g.Average(x => x.DurationMs),
+                }).ToListAsync(ct);
+
+            var npmRow = providerTraffic.FirstOrDefault(x => x.Provider == "npm");
+            if (npmRow is not null)
+            {
+                npmRequests = npmRow.Total;
+                npmErrors5xx = npmRow.Errors5xx;
+                npmErrors4xx = npmRow.Errors4xx;
+                npmAvgMs = Math.Round(npmRow.AvgMs, 1);
+            }
+            var k3sRow = providerTraffic.FirstOrDefault(x => x.Provider == "k3s");
+            if (k3sRow is not null)
+            {
+                k3sRequests = k3sRow.Total;
+                k3sErrors5xx = k3sRow.Errors5xx;
+                k3sErrors4xx = k3sRow.Errors4xx;
+                k3sAvgMs = Math.Round(k3sRow.AvgMs, 1);
+            }
+        }
+
+        var traefikRouteTotal = traefikNodes.Sum(n => n.RouteCount);
+        var traefikNodeErrors = traefikNodes.Sum(n => n.ErrorCount);
+        var npmRouteTotal = npmNodes.Sum(n => n.RouteCount);
+        var npmNodeErrors = npmNodes.Sum(n => n.ErrorCount);
+        var k3sRouteTotal = k3sNodes.Sum(n => n.RouteCount);
+        var k3sNodeErrors = k3sNodes.Sum(n => n.ErrorCount);
+
         var sources = new object[]
         {
             new
             {
                 id = "traefik",
                 label = "Traefik",
-                subtitle = traefikServices > 0 ? $"{traefikServices} routed service{(traefikServices > 1 ? "s" : "")}" : "Edge Reverse Proxy",
+                subtitle = traefikNodes.Count > 0
+                    ? $"{traefikNodes.Count} node{(traefikNodes.Count > 1 ? "s" : "")} · {traefikRouteTotal} routes"
+                    : traefikServices > 0 ? $"{traefikServices} routed service{(traefikServices > 1 ? "s" : "")}" : "Edge Reverse Proxy",
                 metricKind = "observations",
                 scope = traefikScope,
                 events = traefikRequests,
-                errors = traefikErrors5xx,
+                errors = traefikErrors5xx + traefikNodeErrors,
                 warnings = traefikErrors4xx,
                 avgLatencyMs = traefikAvgMs,
-                objects = traefikServices,
-                status = traefikErrors5xx > 0 ? "Degraded" : traefikErrors4xx > 0 ? "Warning" : traefikRequests > 0 ? "Healthy" : "Idle",
-                targetView = operate ? "traffic-trace" : "noc-containers",
-                targetSection = operate ? "" : "ingress",
+                objects = Math.Max(traefikServices, traefikRouteTotal),
+                status = (traefikErrors5xx > 0 || traefikNodeErrors > 0) ? "Degraded" : traefikErrors4xx > 0 ? "Warning" : (traefikRequests > 0 || traefikRouteTotal > 0) ? "Healthy" : "Idle",
+                targetView = operate ? "ingress-fleet" : "noc-containers",
+                targetSection = operate ? "traefik" : "ingress",
             },
             new
             {
                 id = "npm",
                 label = "NPM",
-                subtitle = "Nginx Proxy Manager",
-                metricKind = "inventory",
+                subtitle = npmNodes.Count > 0 ? $"{npmNodes.Count} node · {npmRouteTotal} proxy hosts" : "Nginx Proxy Manager",
+                metricKind = npmRequests > 0 ? "observations" : "inventory",
                 scope = siteFilter is null ? "deployment" : "site",
-                events = 0L,
-                errors = (long)npmDegraded,
-                warnings = 0L,
-                avgLatencyMs = (double?)null,
-                objects = npmCount,
-                status = npmDegraded > 0 ? "Degraded" : npmCount > 0 ? "Healthy" : "Idle",
-                targetView = "operations",
-                targetSection = "Service health",
+                events = npmRequests,
+                errors = npmErrors5xx + npmDegraded + npmNodeErrors,
+                warnings = npmErrors4xx,
+                avgLatencyMs = npmAvgMs,
+                objects = Math.Max(npmCount, npmRouteTotal),
+                status = (npmErrors5xx > 0 || npmDegraded > 0 || npmNodeErrors > 0) ? "Degraded" : npmErrors4xx > 0 ? "Warning" : (npmRequests > 0 || npmRouteTotal > 0 || npmCount > 0) ? "Healthy" : "Idle",
+                targetView = operate ? "ingress-fleet" : "operations",
+                targetSection = operate ? "npm" : "Service health",
             },
             new
             {
                 id = "k3s",
                 label = "K3s Ingress Cluster",
-                subtitle = k3sCount > 0 ? $"{k3sCount} cluster object{(k3sCount > 1 ? "s" : "")}" : "Kubernetes Ingress",
-                metricKind = "inventory",
+                subtitle = k3sNodes.Count > 0
+                    ? $"{k3sNodes.Count} cluster{(k3sNodes.Count > 1 ? "s" : "")} · {k3sRouteTotal} ingresses"
+                    : k3sCount > 0 ? $"{k3sCount} cluster object{(k3sCount > 1 ? "s" : "")}" : "Kubernetes Ingress",
+                metricKind = k3sRequests > 0 ? "observations" : "inventory",
                 scope = siteFilter is null ? "deployment" : "site",
-                events = 0L,
-                errors = (long)k3sDegraded,
-                warnings = 0L,
-                avgLatencyMs = (double?)null,
-                objects = k3sCount,
-                status = k3sDegraded > 0 ? "Degraded" : k3sCount > 0 ? "Healthy" : "Idle",
-                targetView = "noc-containers",
-                targetSection = "ingress",
+                events = k3sRequests,
+                errors = k3sErrors5xx + k3sDegraded + k3sNodeErrors,
+                warnings = k3sErrors4xx,
+                avgLatencyMs = k3sAvgMs,
+                objects = Math.Max(k3sCount, k3sRouteTotal),
+                status = (k3sErrors5xx > 0 || k3sDegraded > 0 || k3sNodeErrors > 0) ? "Degraded" : k3sErrors4xx > 0 ? "Warning" : (k3sRequests > 0 || k3sRouteTotal > 0 || k3sCount > 0) ? "Healthy" : "Idle",
+                targetView = operate ? "ingress-fleet" : "noc-containers",
+                targetSection = operate ? "k3s" : "ingress",
             },
             new
             {

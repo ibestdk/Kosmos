@@ -3,6 +3,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import { runInNewContext } from "node:vm";
+import { gzipSync } from "node:zlib";
 import { Client, eventually } from "../scripts/client.mjs";
 
 const origin = process.env.KOSMOS_URL || "http://localhost:8080";
@@ -965,6 +966,209 @@ const shSigned = await operator.request("/noc/shift-handover/signoff", { method:
 assert.equal(shSigned.shiftName, "Smoke Night->Day");
 assert.equal(shSigned.incomingEngineer, "incoming-op");
 console.log("PASS NOC Platform APIs (records RBAC/CRUD, topology, unified logs, database health, capacity, AI insights)");
+
+// ==================== V0250 Unified Ingress, NetBird Forensics, Host VM Health & ISO 27001 ====================
+const trInt = await client.request("/integrations", { method: "POST", body: {
+  name: "Traefik Fleet " + suffix, source: "traefik", instance: "traefik-fleet-" + suffix, site, demo: false } });
+const nbInt = await client.request("/integrations", { method: "POST", body: {
+  name: "NetBird Router " + suffix, source: "netbird-router", instance: "nb-router-" + suffix, site, demo: false } });
+
+async function postGzipIngest(path, key, body, expected = 200) {
+  const gz = gzipSync(Buffer.from(JSON.stringify(body), "utf8"));
+  const res = await fetch(origin + "/api/v1" + path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Content-Encoding": "gzip", "X-Ingestion-Key": key },
+    body: gz,
+  });
+  assert.equal(res.status, expected, `${path} expected ${expected} got ${res.status}`);
+  return res.json();
+}
+
+// 1. Gzip Ingress Batch with Attack Pattern Tagging + Redaction
+const batchOut = await postGzipIngest("/ingest/ingress/batch", trInt.key, {
+  provider: "traefik",
+  nodeName: "traefik-1-" + suffix,
+  clusterGroup: "traefik-edge-" + suffix,
+  agentVersion: "0.25.0",
+  events: [
+    {
+      eventId: "ev-ok-" + suffix,
+      occurredAt: new Date().toISOString(),
+      requestId: "req-" + suffix,
+      clientIp: "198.51.100.77",
+      host: "app.builk.test",
+      method: "GET",
+      path: "/api/orders?token=supersecret123",
+      userAgent: "Mozilla/5.0",
+      router: "orders@file",
+      service: "orders-svc",
+      backendAddress: "172.16.210.50:8080",
+      status: 200,
+      durationMs: 14.5,
+      originDurationMs: 12.1,
+      overheadMs: 2.4,
+    },
+    {
+      eventId: "ev-atk-" + suffix,
+      occurredAt: new Date().toISOString(),
+      requestId: "req-atk-" + suffix,
+      clientIp: "198.51.100.77",
+      host: "app.builk.test",
+      method: "GET",
+      path: "/.env",
+      userAgent: "sqlmap/1.8",
+      router: "orders@file",
+      service: "orders-svc",
+      backendAddress: "172.16.210.50:8080",
+      status: 403,
+      durationMs: 3.2,
+    },
+  ],
+});
+assert.equal(batchOut.accepted, 2);
+assert.equal(batchOut.suspicious, 1);
+
+// 2. Two-Node Traefik Snapshot (ActiveActive Mirror with native error, stray .bak, and file-tree drift)
+const snap1 = await postGzipIngest("/ingest/ingress/snapshot", trInt.key, {
+  provider: "traefik",
+  nodeName: "traefik-1-" + suffix,
+  clusterGroup: "traefik-edge-" + suffix,
+  version: "3.2.5",
+  agentVersion: "0.25.0",
+  serviceCount: 2,
+  middlewareCount: 1,
+  routes: [
+    { routeKey: "http:akaney@file", name: "akaney@file", projectGroup: "PJM-PD-001", sourceFile: "PJM-PD-001/akaney.yml",
+      protocol: "http", domains: ["akaney.builk.test"], rule: "Host(`akaney.builk.test`)", entryPoints: ["websecure"],
+      serviceName: "akaney-svc", backendTargets: ["http://172.16.208.10:80"], middlewares: [], tlsEnabled: true, status: "Enabled", errors: [], warnings: [] },
+    { routeKey: "http:broken@file", name: "broken@file", projectGroup: "PJM-PD-001", sourceFile: "PJM-PD-001/broken.yml",
+      protocol: "http", domains: ["broken.builk.test"], rule: "Host(`broken.builk.test`)", entryPoints: ["websecure"],
+      serviceName: "missing-svc", backendTargets: [], middlewares: [], tlsEnabled: false, status: "Error", errors: ["service missing-svc does not exist"], warnings: [] },
+  ],
+  files: [
+    { relativePath: "PJM-PD-001/akaney.yml", projectGroup: "PJM-PD-001", sha256: "aaaa1111", sizeBytes: 512, isBackupStray: false, syntaxValid: true },
+    { relativePath: "PJM-PD-001/site-template.yml.bak", projectGroup: "PJM-PD-001", sha256: "bbbb2222", sizeBytes: 120, isBackupStray: true, syntaxValid: true },
+  ],
+});
+assert.equal(snap1.routes, 2);
+assert.equal(snap1.errors, 1);
+
+const snap2 = await postGzipIngest("/ingest/ingress/snapshot", trInt.key, {
+  provider: "traefik",
+  nodeName: "traefik-2-" + suffix,
+  clusterGroup: "traefik-edge-" + suffix,
+  version: "3.2.5",
+  agentVersion: "0.25.0",
+  serviceCount: 1,
+  middlewareCount: 1,
+  routes: [
+    { routeKey: "http:akaney@file", name: "akaney@file", projectGroup: "PJM-PD-001", sourceFile: "PJM-PD-001/akaney.yml",
+      protocol: "http", domains: ["akaney.builk.test"], rule: "Host(`akaney.builk.test`)", entryPoints: ["websecure"],
+      serviceName: "akaney-svc", backendTargets: ["http://172.16.208.99:80"], middlewares: [], tlsEnabled: true, status: "Enabled", errors: [], warnings: [] },
+  ],
+  files: [
+    { relativePath: "PJM-PD-001/akaney.yml", projectGroup: "PJM-PD-001", sha256: "cccc3333", sizeBytes: 540, isBackupStray: false, syntaxValid: true },
+  ],
+});
+assert.equal(snap2.routes, 1);
+
+await viewer.request("/ingress/fleet", { expected: 403 });
+const fleetRes = await operator.request("/ingress/fleet?hours=24");
+assert(fleetRes.nodes.some(n => n.nodeName === "traefik-1-" + suffix));
+const routesRes = await operator.request("/ingress/routes?q=akaney.builk.test");
+assert(routesRes.items.length >= 2);
+const auditRes = await operator.request("/ingress/audit");
+assert(auditRes.items.some(f => f.ruleCode === "NATIVE_ROUTE_ERROR"));
+assert(auditRes.items.some(f => f.ruleCode === "STRAY_BACKUP_FILE"));
+const driftRes = await operator.request(`/ingress/drift?nodeAId=${snap1.nodeId}&nodeBId=${snap2.nodeId}`);
+assert.equal(driftRes.comparable, true);
+assert.equal(driftRes.comparison.routeSummary.mismatch, 1);
+assert.equal(driftRes.comparison.routeSummary.onlyNodeA, 1);
+assert.equal(driftRes.comparison.fileSummary.hashMismatch, 1);
+assert(driftRes.comparison.syncHelper.dryRunCommand.includes("rsync -avzn"));
+const ingressLogsRes = await operator.request("/ingress/logs?attackOnly=true&clientIp=198.51.100.77");
+assert(ingressLogsRes.items.some(l => l.attackTag === "Scanner UA"));
+
+// 3. NetBird Directory Sync + Pre-NAT Flow Ingestion + Anomaly Detection + Suspect Dossier + Posture Hygiene
+await operator.request("/netbird/forensics/directory-sync", { method: "POST", expected: 403, body: { site } });
+await client.request("/netbird/forensics/directory-sync", {
+  method: "POST",
+  body: {
+    site,
+    peers: [
+      { peerId: "nb-p1-" + suffix, name: "DESKTOP-SUSPECT-" + suffix, overlayIp: "100.72.84.191", userEmail: "suspect@builk.test",
+        userName: "Suspect User", role: "Endpoint", os: "Windows 11", version: "0.85.2", connected: true, groups: ["Infra-Team", "AWS-RDS-ACCESS"] },
+      { peerId: "nb-p2-" + suffix, name: "DESKTOP-SUSPECT-" + suffix, overlayIp: "100.72.84.192", userEmail: "suspect@builk.test",
+        userName: "Suspect User", role: "Endpoint", os: "Windows 11", version: "0.77.1", connected: false, groups: ["SoftSquare"],
+        lastSeenAt: new Date(Date.now() - 90 * 86400 * 1000).toISOString() },
+    ],
+    resources: [
+      { networkName: "Main Network", resourceName: "VLAN208", address: "172.16.208.0/24", scope: "Internal", enabled: true },
+      { networkName: "AWS RDS PostgreSQL", resourceName: "boonbuddy-prod", address: "175.41.165.30/32", scope: "External", enabled: true },
+    ],
+  },
+});
+
+const nbFlowOut = await postGzipIngest("/ingest/netbird/flows", nbInt.key, {
+  routerName: "netbird-router-ready-01-" + suffix,
+  agentVersion: "0.25.0",
+  flows: [
+    {
+      eventId: "nb-fl-1-" + suffix,
+      occurredAt: new Date().toISOString(),
+      sourcePeerIp: "100.72.84.191",
+      sourcePort: 54321,
+      natSourceIp: "172.16.204.21",
+      natSourcePort: 54321,
+      destinationIp: "175.41.165.30",
+      destinationPort: 5432,
+      protocol: "tcp",
+      bytesSent: 15000,
+      bytesReceived: 150 * 1024 * 1024, // triggers Data Exfiltration Spike
+      durationMs: 3000,
+      action: "Allowed",
+    },
+  ],
+});
+assert.equal(nbFlowOut.accepted, 1);
+assert.equal(nbFlowOut.anomalies, 1);
+
+const nbFlows = await operator.request("/netbird/forensics/flows?anomalyOnly=true&query=suspect@builk.test");
+assert(nbFlows.items.some(f => f.anomalyTag === "Data Exfiltration Spike" && f.matchedResource.includes("boonbuddy-prod")));
+const dossier = await operator.request("/netbird/forensics/user-profile?query=suspect@builk.test");
+assert.equal(dossier.integritySha256.length, 64);
+assert.equal(dossier.dossier.summary.externalFlows >= 1, true);
+const nbPosture = await operator.request("/netbird/forensics/posture");
+assert(nbPosture.duplicatePeers.some(d => d.name === "DESKTOP-SUSPECT-" + suffix));
+assert(nbPosture.dormantPeers.some(d => d.peerId === "nb-p2-" + suffix));
+
+// 4. Unified 30-day IP Investigation includes Ingress + NetBird
+const invIngress = await operator.request("/investigation/ip?ip=198.51.100.77&hours=720");
+assert(invIngress.items.some(x => x.source === "Ingress"));
+const invNb = await operator.request("/investigation/ip?ip=100.72.84.191&hours=720");
+assert(invNb.items.some(x => x.source === "NetBird"));
+
+// 5. KOSMOS Host VM Health Widget API (RBAC + metrics)
+await viewer.request("/overview/host-health", { expected: 403 });
+const hostHealth = await operator.request("/overview/host-health");
+assert(typeof hostHealth.cpuPct === "number" && typeof hostHealth.memory?.pct === "number" && typeof hostHealth.disk?.pct === "number");
+assert(Array.isArray(hostHealth.history) && hostHealth.history.length >= 1);
+
+// 6. ISO/IEC 27001:2022 Compliance Scorecard, Attestation & Admin-only Evidence Pack
+await viewer.request("/compliance/iso27001/summary", { expected: 403 });
+const isoSummary = await operator.request("/compliance/iso27001/summary");
+assert.equal(isoSummary.standard, "ISO/IEC 27001:2022");
+assert.equal(isoSummary.controls.length, 8);
+await operator.request("/compliance/iso27001/evidence-pack", { expected: 403 });
+await client.request("/compliance/iso27001/attestations", {
+  method: "POST",
+  expected: 201,
+  body: { controlFamily: "A.8.13-8.14", title: "Q4 Backup & Restore Drill Verified", status: "Verified", notes: "Smoke verified" },
+});
+const isoPack = await client.request("/compliance/iso27001/evidence-pack");
+assert.equal(isoPack.manifestSha256.length, 64);
+assert(isoPack.markdownReport.includes("ISO/IEC 27001:2022"));
+console.log("PASS V0250 Unified Ingress, NetBird Forensics, Host VM Health & ISO 27001 APIs");
 
 await client.request("/integrations/" + integrations.zabbix.id + "/credential/revoke", { method: "POST", expected: 204 });
 await send("zabbix", "zabbix", "zabbix-problem", "revoked", -30, {}, 401);

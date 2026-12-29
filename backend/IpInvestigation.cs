@@ -20,7 +20,7 @@ internal static class IpInvestigation
 {
     private const int TimelineLimit = 100;
     internal const int EvidenceLimit = 200;
-    private static readonly string[] Sources = ["Firewall", "Suricata", "HAProxy", "Wazuh"];
+    private static readonly string[] Sources = ["Firewall", "Suricata", "HAProxy", "Wazuh", "Ingress", "NetBird"];
 
     private sealed record Match(Guid Id, string Source, string SourceIp, string Origin, DateTimeOffset At,
         string Summary, string Detail, bool Demo = false, DateTimeOffset? OccurredAt = null, DateTimeOffset? ReceivedAt = null)
@@ -50,11 +50,22 @@ internal static class IpInvestigation
         var start = Start(hours);
         var network = NetworkEvents(db, address, start, firewall);
         var wazuh = WazuhEvents(db, address, start, site);
+        var ingress = IngressEvents(db, address, start);
+        var netbird = NetBirdEvents(db, address, start);
         List<SourceCount> counts = includeCounts == false ? [] : await NetworkCounts(network, ct);
-        if (includeCounts != false && networkOnly != true)
-            counts.Add(new("Wazuh", await wazuh.LongCountAsync(ct)));
+        if (includeCounts != false)
+        {
+            if (networkOnly != true)
+            {
+                counts.Add(new("Wazuh", await wazuh.LongCountAsync(ct)));
+                var ingressCnt = await ingress.LongCountAsync(ct);
+                if (ingressCnt > 0) counts.Add(new("Ingress", ingressCnt));
+                var nbCnt = await netbird.LongCountAsync(ct);
+                if (nbCnt > 0) counts.Add(new("NetBird", nbCnt));
+            }
+        }
         var items = new List<Match>();
-        if (source != "Wazuh")
+        if (source is null or "Firewall" or "Suricata" or "HAProxy")
         {
             if (source is not null) network = network.Where(x => x.Kind == source);
             // Rank narrow index-backed rows first; read full event payloads only for the selected IDs.
@@ -69,6 +80,18 @@ internal static class IpInvestigation
             var rows = await wazuh.OrderByDescending(x => x.LastSeen).ThenByDescending(x => x.Id)
                 .Take(TimelineLimit).ToListAsync(ct);
             items.AddRange(rows.Select(WazuhMatch));
+        }
+        if (networkOnly != true && (source is null or "Ingress"))
+        {
+            var rows = await ingress.OrderByDescending(x => x.OccurredAt).ThenByDescending(x => x.Id)
+                .Take(TimelineLimit).ToListAsync(ct);
+            items.AddRange(rows.Select(IngressMatch));
+        }
+        if (networkOnly != true && (source is null or "NetBird"))
+        {
+            var rows = await netbird.OrderByDescending(x => x.OccurredAt).ThenByDescending(x => x.Id)
+                .Take(TimelineLimit).ToListAsync(ct);
+            items.AddRange(rows.Select(NetBirdMatch));
         }
         return Results.Ok(new
         {
@@ -107,13 +130,22 @@ internal static class IpInvestigation
             .Where(x => x.IncidentId == incident.Id).Select(x => new Selection(x.EventId, x.Source)).ToListAsync(ct);
         // A retried attachment remains successful after the source data expires.
         selected.ExceptWith(existing);
-        var networkIds = selected.Where(x => x.Source != "Wazuh").Select(x => x.Id).ToArray();
+        var networkIds = selected.Where(x => x.Source is "Firewall" or "Suricata" or "HAProxy").Select(x => x.Id).ToArray();
         var wazuhIds = selected.Where(x => x.Source == "Wazuh").Select(x => x.Id).ToArray();
+        var ingressIds = selected.Where(x => x.Source == "Ingress").Select(x => x.Id).ToArray();
+        var netbirdIds = selected.Where(x => x.Source == "NetBird").Select(x => x.Id).ToArray();
         var network = networkIds.Length == 0 ? [] :
             await NetworkEvents(db, address, start, input.Firewall).Where(x => networkIds.Contains(x.Id)).ToListAsync(ct);
         var wazuh = wazuhIds.Length == 0 ? [] :
             await WazuhEvents(db, address, start, input.Site).Where(x => wazuhIds.Contains(x.Id)).ToListAsync(ct);
-        var matches = network.Select(NetworkMatch).Concat(wazuh.Select(WazuhMatch))
+        var ingressRows = ingressIds.Length == 0 ? [] :
+            await IngressEvents(db, address, start).Where(x => ingressIds.Contains(x.Id)).ToListAsync(ct);
+        var netbirdRows = netbirdIds.Length == 0 ? [] :
+            await NetBirdEvents(db, address, start).Where(x => netbirdIds.Contains(x.Id)).ToListAsync(ct);
+        var matches = network.Select(NetworkMatch)
+            .Concat(wazuh.Select(WazuhMatch))
+            .Concat(ingressRows.Select(IngressMatch))
+            .Concat(netbirdRows.Select(NetBirdMatch))
             .Where(x => selected.Contains(new Selection(x.Id, x.Source))).ToArray();
         if (matches.Length != selected.Count)
             return Results.Conflict(new { error = "Some events are no longer available. Refresh the investigation and select them again." });
@@ -147,7 +179,7 @@ internal static class IpInvestigation
         Results.Ok(await db.IncidentEvidence.AsNoTracking().Where(x => x.IncidentId == id)
             .OrderByDescending(x => x.At).ThenByDescending(x => x.EventId).ToListAsync(ct));
 
-    private static DateTimeOffset Start(int? hours) => DateTimeOffset.UtcNow.AddHours(-Math.Clamp(hours ?? 24, 1, 168));
+    private static DateTimeOffset Start(int? hours) => DateTimeOffset.UtcNow.AddHours(-Math.Clamp(hours ?? 24, 1, 720));
 
     private static bool ValidScope(string? ip, string? firewall, string? site, out IPAddress address)
     {
@@ -189,4 +221,29 @@ internal static class IpInvestigation
     private static Match WazuhMatch(Alert row) =>
         new(row.Id, "Wazuh", row.SourceIp!, row.Site, row.LastSeen, row.Title,
             string.Join(" · ", new[] { row.Agent, row.RuleId, $"{row.Occurrences} alerts" }.Where(x => !string.IsNullOrEmpty(x))), row.Demo);
+
+    private static IQueryable<TrafficTraceEvent> IngressEvents(Store db, IPAddress address, DateTimeOffset start)
+    {
+        var ip = address.ToString();
+        return db.TrafficTraceEvents.AsNoTracking().Where(x => x.ClientIp == ip && x.ReceivedAt >= start);
+    }
+
+    private static IQueryable<NetBirdFlowEvent> NetBirdEvents(Store db, IPAddress address, DateTimeOffset start)
+    {
+        var ip = address.ToString();
+        return db.NetBirdFlowEvents.AsNoTracking()
+            .Where(x => x.OccurredAt >= start && (x.SourcePeerIp == ip || x.DestinationIp == ip || x.NatSourceIp == ip));
+    }
+
+    private static Match IngressMatch(TrafficTraceEvent row) =>
+        new(row.Id, "Ingress", row.ClientIp, $"{row.Provider}:{row.NodeName ?? "edge"}", row.OccurredAt,
+            $"HTTP {row.Status} · {row.Method ?? "GET"} {row.Host}{row.Path ?? "/"}",
+            string.Join(" · ", new[] { row.Router, row.BackendAddress, $"{row.DurationMs:0.#} ms", row.AttackTag, row.UserAgent }.Where(x => !string.IsNullOrWhiteSpace(x))),
+            OccurredAt: row.OccurredAt, ReceivedAt: row.ReceivedAt);
+
+    private static Match NetBirdMatch(NetBirdFlowEvent row) =>
+        new(row.Id, "NetBird", row.SourcePeerIp, row.RouterName, row.OccurredAt,
+            $"VPN {row.UserEmail ?? row.PeerName ?? row.SourcePeerIp} → {row.MatchedResource ?? row.DestinationIp}{(row.DestinationPort is int p ? $":{p}" : "")}",
+            string.Join(" · ", new[] { row.DestinationScope, row.Protocol.ToUpperInvariant(), $"↑{row.BytesSent:N0}B ↓{row.BytesReceived:N0}B", row.AnomalyTag }.Where(x => !string.IsNullOrWhiteSpace(x))),
+            OccurredAt: row.OccurredAt, ReceivedAt: row.ReceivedAt);
 }
