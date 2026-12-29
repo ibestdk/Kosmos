@@ -52,7 +52,7 @@ internal static class ChartWidgets
 
     public static IEnumerable<string> Ids => Charts.Keys;
 
-    public static async Task<IResult> Get(string widget, int? hours, Store db, HttpContext http, CancellationToken ct)
+    public static async Task<IResult> Get(string widget, int? hours, Store db, QueryCache cache, HttpContext http, CancellationToken ct)
     {
         if (!Charts.TryGetValue(widget, out var chart)) return Results.NotFound();
         if (chart.Role == "Admin" && !http.User.IsInRole("Admin") ||
@@ -60,12 +60,23 @@ internal static class ChartWidgets
             return Results.Forbid();
         var range = Math.Clamp(hours ?? 24, 1, 168);
         var step = widget == "fw-block-heatmap" ? 60 : range switch { <= 3 => 5, <= 24 => 60, <= 72 => 120, _ => 360 };
-        var end = DateTimeOffset.UtcNow;
-        var start = end.AddHours(-range);
-        // All SQL fragments come from the fixed chart definitions above. Request values are bound parameters.
-        var rows = await db.Database.SqlQueryRaw<Point>(chart.Sql,
-            new NpgsqlParameter("start", start), new NpgsqlParameter("end", end), new NpgsqlParameter("step", step)).ToListAsync(ct);
-        return Results.Ok(new { rows, start, end, step });
+
+        var (payload, _) = await cache.GetOrCreateAsync(
+            $"overview:chart:{widget}:{range}",
+            async token =>
+            {
+                var end = DateTimeOffset.UtcNow;
+                var start = end.AddHours(-range);
+                // All SQL fragments come from the fixed chart definitions above. Request values are bound parameters.
+                var rows = await db.Database.SqlQueryRaw<Point>(chart.Sql,
+                    new NpgsqlParameter("start", start), new NpgsqlParameter("end", end), new NpgsqlParameter("step", step)).ToListAsync(token);
+                var total = rows.Sum(r => r.Value);
+                return ((object)new { rows, start, end, step }, total);
+            },
+            shouldCache: r => r.total >= 50,
+            ct: ct);
+
+        return Results.Ok(payload);
     }
 
     private static Chart Network(string sql) => new(sql, "Operate");

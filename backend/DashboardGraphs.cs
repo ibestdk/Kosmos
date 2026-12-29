@@ -51,13 +51,28 @@ internal static class DashboardGraphs
 
     private sealed record GatewayCountRow(string Gateway, long Events);
 
-    public static async Task<IResult> GetSummary(int? hours, HttpContext c, Store db, CancellationToken ct)
+    public static async Task<IResult> GetSummary(int? hours, HttpContext c, Store db, QueryCache cache, CancellationToken ct)
     {
         var windowHours = Math.Clamp(hours ?? 24, 1, 168);
+        var operate = c.User.IsInRole("Admin") || c.User.IsInRole("Operator");
+
+        var (payload, _) = await cache.GetOrCreateAsync(
+            $"overview:graphs-summary:{windowHours}:{operate}",
+            token => BuildSummaryAsync(windowHours, operate, db, token),
+            shouldCache: r => r.TotalActivity >= 50,
+            ct: ct);
+        return Results.Ok(payload);
+    }
+
+    private static async Task<(object Payload, long TotalActivity)> BuildSummaryAsync(
+        int windowHours,
+        bool operate,
+        Store db,
+        CancellationToken ct)
+    {
         var now = DateTimeOffset.UtcNow;
         var start = now.AddHours(-windowHours);
         var stepMinutes = windowHours switch { <= 6 => 15, <= 24 => 60, <= 72 => 180, _ => 360 };
-        var operate = c.User.IsInRole("Admin") || c.User.IsInRole("Operator");
 
         // 1. Unified Event Timeline (recent alerts + incidents + optional firewall spikes)
         var recentAlerts = await db.Alerts.AsNoTracking()
@@ -439,7 +454,7 @@ internal static class DashboardGraphs
             .Select((x, idx) => new { id = $"tm-{idx}", label = x.Label, category = x.Category, value = x.Value })
             .ToArray();
 
-        return Results.Ok(new
+        object payload = new
         {
             hours = windowHours,
             generatedAt = now,
@@ -495,6 +510,10 @@ internal static class DashboardGraphs
                 activeCriticalHigh,
             },
             treemap,
-        });
+        };
+        var totalActivity = areaTraffic.Sum(t => t.Passed + t.Blocked + t.Suricata + t.Haproxy)
+            + severityRows.Sum(s => s.Count)
+            + usageTimeline.Count;
+        return (payload, totalActivity);
     }
 }

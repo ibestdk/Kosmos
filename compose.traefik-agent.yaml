@@ -2,7 +2,7 @@ name: kosmos-traefik-agent
 
 services:
   kosmos-traefik-agent:
-    image: ${KOSMOS_IMAGE_REPOSITORY:-ghcr.io/ibestdk/kosmos}-api:${KOSMOS_VERSION:-0.25.2}
+    image: ${KOSMOS_IMAGE_REPOSITORY:-ghcr.io/ibestdk/kosmos}-api:${KOSMOS_VERSION:-0.25.3}
     command: ["ingress-agent"]
     restart: unless-stopped
     environment:

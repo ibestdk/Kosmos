@@ -298,20 +298,30 @@ public static partial class Operations
 
 public sealed class RetentionWorker(IServiceScopeFactory scopes, ILogger<RetentionWorker> log) : BackgroundService
 {
+    private const int StandardChunkSize = 10000;
+    private const int FirewallChunkSize = 25000;
+
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
+        // Give initial startup and health probes breathing room before starting retention sweeps.
+        await Task.Delay(TimeSpan.FromSeconds(30), ct);
+
         while (!ct.IsCancellationRequested)
         {
+            var backlogRemaining = false;
             try
             {
                 await using var scope = scopes.CreateAsyncScope();
                 var db = scope.ServiceProvider.GetRequiredService<Store>();
+                db.Database.SetCommandTimeout(TimeSpan.FromMinutes(5));
+
                 var now = DateTimeOffset.UtcNow;
                 var raw = now.AddDays(-(double)await Operations.Number(db, "RawRetentionDays", 30, ct));
                 var metric = now.AddDays(-(double)await Operations.Number(db, "MetricRetentionDays", 30, ct));
                 await db.Deliveries.Where(x => x.State == "Processed" && x.ReceivedAt < raw && x.Payload != "{}")
                     .ExecuteUpdateAsync(s => s.SetProperty(x => x.Payload, "{}"), ct);
                 await db.Metrics.Where(x => x.OccurredAt < metric).ExecuteDeleteAsync(ct);
+
                 var operationsRetention = now.AddDays(-30);
                 var ingressDays = Math.Clamp(
                     int.TryParse(Environment.GetEnvironmentVariable("INGRESS_LOG_RETENTION_DAYS"), out var envIngress) ? envIngress : 30,
@@ -319,43 +329,127 @@ public sealed class RetentionWorker(IServiceScopeFactory scopes, ILogger<Retenti
                 var netbirdDays = Math.Clamp(
                     int.TryParse(Environment.GetEnvironmentVariable("NETBIRD_FLOW_RETENTION_DAYS"), out var envNb) ? envNb : 30,
                     1, 365);
+                var fwPassedDays = Math.Clamp(
+                    int.TryParse(Environment.GetEnvironmentVariable("FIREWALL_PASSED_RETENTION_DAYS"), out var envFwPassed) ? envFwPassed : 3,
+                    1, 365);
+                var fwRawDays = Math.Clamp(
+                    int.TryParse(Environment.GetEnvironmentVariable("FIREWALL_RAW_RETENTION_DAYS"), out var envFwRaw) ? envFwRaw : 14,
+                    1, 365);
+
                 var ingressCutoff = now.AddDays(-ingressDays);
                 var netbirdCutoff = now.AddDays(-netbirdDays);
+                var fwPassedCutoff = now.AddDays(-fwPassedDays);
+                var fwRawCutoff = now.AddDays(-fwRawDays);
+
                 await db.ServiceMinutes.Where(x => x.At < operationsRetention).ExecuteDeleteAsync(ct);
                 await db.NotificationDeliveries.Where(x => x.CreatedAt < operationsRetention).ExecuteDeleteAsync(ct);
                 await db.OperationsNotices.Where(x => x.At < operationsRetention).ExecuteDeleteAsync(ct);
                 await db.ApplicationTraceEvents.Where(x => x.ReceivedAt < ingressCutoff).ExecuteDeleteAsync(ct);
-                await DeleteInChunksAsync(db, "TrafficTraceEvents", "ReceivedAt", ingressCutoff, ct);
-                await DeleteInChunksAsync(db, "NetBirdFlowEvents", "ReceivedAt", netbirdCutoff, ct);
+                await DeleteInChunksAsync(db, "TrafficTraceEvents", ingressCutoff, ct);
+                await DeleteInChunksAsync(db, "NetBirdFlowEvents", netbirdCutoff, ct);
                 await db.NetBirdManagementEvents.Where(x => x.OccurredAt < now.AddDays(-90)).ExecuteDeleteAsync(ct);
                 await db.NetBirdResourceDnsCache.Where(x => x.LastSeenAt < netbirdCutoff).ExecuteDeleteAsync(ct);
-                await db.FirewallEvents.Where(x => x.ReceivedAt < operationsRetention).ExecuteDeleteAsync(ct);
+
+                // Tiered chunked FirewallEvents retention:
+                // 1) High-volume routine Firewall/Passed packets (typically ~88% of rows): short retention (default 3d)
+                // 2) Firewall/Blocked + Dns logs: medium retention (default 14d)
+                // 3) Security/audit/proxy/gateway events (Suricata, HAProxy, Audit, Gateway, Kernel, OpenVPN, Configd): full 30d
+                var (passedDeleted, passedMore) = await DeleteFirewallChunksAsync(db, "passed", fwPassedCutoff, maxChunks: 60, ct);
+                var (rawDeleted, rawMore) = await DeleteFirewallChunksAsync(db, "raw", fwRawCutoff, maxChunks: 40, ct);
+                var (opsDeleted, opsMore) = await DeleteFirewallChunksAsync(db, "all", operationsRetention, maxChunks: 40, ct);
+                backlogRemaining = passedMore || rawMore || opsMore;
+
+                var totalFwDeleted = passedDeleted + rawDeleted + opsDeleted;
+                if (totalFwDeleted > 0)
+                {
+                    log.LogInformation(
+                        "Retention trimmed {Total} FirewallEvents rows (passed={Passed}, raw={Raw}, expired={Expired}, backlog={Backlog})",
+                        totalFwDeleted, passedDeleted, rawDeleted, opsDeleted, backlogRemaining);
+                }
+
                 await db.UptimeResults.Where(x => x.At < operationsRetention).ExecuteDeleteAsync(ct);
                 await db.Database.ExecuteSqlRawAsync("SELECT public.kosmos_expire_audit()", ct);
             }
-            catch (Exception ex) when (!ct.IsCancellationRequested) { log.LogWarning("Retention run failed ({Type})", ex.GetType().Name); }
-            await Task.Delay(TimeSpan.FromHours(1), ct);
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                log.LogWarning("Retention run failed ({Type})", ex.GetType().Name);
+            }
+
+            await Task.Delay(backlogRemaining ? TimeSpan.FromMinutes(10) : TimeSpan.FromHours(1), ct);
         }
     }
 
-    private static async Task DeleteInChunksAsync(Store db, string table, string column, DateTimeOffset cutoff, CancellationToken ct)
+    private static async Task DeleteInChunksAsync(Store db, string table, DateTimeOffset cutoff, CancellationToken ct)
     {
-        // Table and column names are internal constants only.
         for (var i = 0; i < 20 && !ct.IsCancellationRequested; i++)
         {
             var deleted = table switch
             {
                 "TrafficTraceEvents" => await db.Database.ExecuteSqlInterpolatedAsync($"""
                     DELETE FROM "TrafficTraceEvents"
-                    WHERE "Id" IN (SELECT "Id" FROM "TrafficTraceEvents" WHERE "ReceivedAt" < {cutoff} LIMIT 10000)
+                    WHERE "Id" IN (SELECT "Id" FROM "TrafficTraceEvents" WHERE "ReceivedAt" < {cutoff} ORDER BY "ReceivedAt" ASC LIMIT {StandardChunkSize})
                     """, ct),
                 "NetBirdFlowEvents" => await db.Database.ExecuteSqlInterpolatedAsync($"""
                     DELETE FROM "NetBirdFlowEvents"
-                    WHERE "Id" IN (SELECT "Id" FROM "NetBirdFlowEvents" WHERE "ReceivedAt" < {cutoff} LIMIT 10000)
+                    WHERE "Id" IN (SELECT "Id" FROM "NetBirdFlowEvents" WHERE "ReceivedAt" < {cutoff} ORDER BY "ReceivedAt" ASC LIMIT {StandardChunkSize})
                     """, ct),
                 _ => 0,
             };
-            if (deleted < 10000) break;
+            if (deleted < StandardChunkSize) break;
+            await Task.Delay(TimeSpan.FromMilliseconds(150), ct);
         }
+    }
+
+    private static async Task<(long Deleted, bool HasMore)> DeleteFirewallChunksAsync(
+        Store db,
+        string tier,
+        DateTimeOffset cutoff,
+        int maxChunks,
+        CancellationToken ct)
+    {
+        long total = 0;
+        var hasMore = false;
+        for (var i = 0; i < maxChunks && !ct.IsCancellationRequested; i++)
+        {
+            var deleted = tier switch
+            {
+                "passed" => await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    DELETE FROM "FirewallEvents"
+                    WHERE "Id" IN (
+                        SELECT "Id" FROM "FirewallEvents"
+                        WHERE "Kind" = 'Firewall' AND "Action" = 'Passed' AND "ReceivedAt" < {cutoff}
+                        ORDER BY "ReceivedAt" ASC
+                        LIMIT {FirewallChunkSize}
+                    )
+                    """, ct),
+                "raw" => await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    DELETE FROM "FirewallEvents"
+                    WHERE "Id" IN (
+                        SELECT "Id" FROM "FirewallEvents"
+                        WHERE "Kind" IN ('Firewall', 'Dns') AND "ReceivedAt" < {cutoff}
+                        ORDER BY "ReceivedAt" ASC
+                        LIMIT {FirewallChunkSize}
+                    )
+                    """, ct),
+                _ => await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    DELETE FROM "FirewallEvents"
+                    WHERE "Id" IN (
+                        SELECT "Id" FROM "FirewallEvents"
+                        WHERE "ReceivedAt" < {cutoff}
+                        ORDER BY "ReceivedAt" ASC
+                        LIMIT {FirewallChunkSize}
+                    )
+                    """, ct),
+            };
+            total += deleted;
+            if (deleted < FirewallChunkSize)
+            {
+                hasMore = false;
+                break;
+            }
+            hasMore = true;
+            await Task.Delay(TimeSpan.FromMilliseconds(200), ct);
+        }
+        return (total, hasMore);
     }
 }

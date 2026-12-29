@@ -108,20 +108,30 @@ internal static class Dashboard
         return true;
     }
 
-    private static async Task<IResult> GetConnections(string? source, int? hours, HttpContext c, Store db, GeoIp geo, CancellationToken ct)
+    private static async Task<IResult> GetConnections(string? source, int? hours, HttpContext c, Store db, GeoIp geo, QueryCache cache, CancellationToken ct)
     {
-        var start = DateTimeOffset.UtcNow.AddHours(-Math.Clamp(hours ?? 24, 1, 168));
+        var windowHours = Math.Clamp(hours ?? 24, 1, 168);
         if (source == "sign-ins")
         {
             if (!c.User.IsInRole("Admin")) return Results.Forbid();
-            var loginStats = await db.Activities.AsNoTracking()
-                .Where(x => x.Entity == "Authentication" && x.Action == "Login" && x.At >= start)
-                .GroupBy(x => x.Country)
-                .Select(g => new { Country = g.Key, Count = g.LongCount() })
-                .ToListAsync(ct);
-            var countries = new Dictionary<string, long>(StringComparer.Ordinal);
-            foreach (var group in loginStats) Add(countries, group.Country, group.Count);
-            return MapResult(countries, loginStats.Sum(x => x.Count), geo);
+            var (signInRes, _) = await cache.GetOrCreateAsync(
+                $"overview:connections:sign-ins:{windowHours}",
+                async token =>
+                {
+                    var start = DateTimeOffset.UtcNow.AddHours(-windowHours);
+                    var loginStats = await db.Activities.AsNoTracking()
+                        .Where(x => x.Entity == "Authentication" && x.Action == "Login" && x.At >= start)
+                        .GroupBy(x => x.Country)
+                        .Select(g => new { Country = g.Key, Count = g.LongCount() })
+                        .ToListAsync(token);
+                    var countries = new Dictionary<string, long>(StringComparer.Ordinal);
+                    foreach (var group in loginStats) Add(countries, group.Country, group.Count);
+                    var total = loginStats.Sum(x => x.Count);
+                    return (MapResult(countries, total, geo), total);
+                },
+                shouldCache: r => r.total >= 50,
+                ct: ct);
+            return signInRes;
         }
 
         var normalized = string.IsNullOrWhiteSpace(source) ? "wazuh" : source;
@@ -136,53 +146,63 @@ internal static class Dashboard
         var isOther = normalized == "other";
         var includeFirewallOther = isOther && operate;
 
-        var origins = await db.Database.SqlQuery<AddressCount>($"""
-            WITH raw_origins AS (
-                SELECT "SourceIp" AS "Ip", COUNT(*)::bigint AS "Count"
-                FROM "Alerts"
-                WHERE {isWazuh} AND "Source" = 'wazuh' AND "LastSeen" >= {start}
-                GROUP BY "SourceIp"
-                UNION ALL
-                SELECT "SourceIp" AS "Ip", COUNT(*)::bigint AS "Count"
-                FROM "FirewallEvents"
-                WHERE {isOpnsense} AND "Kind" = 'Firewall' AND "Direction" = 'in' AND "ReceivedAt" >= {start}
-                GROUP BY "SourceIp"
-                UNION ALL
-                SELECT "SourceIp" AS "Ip", COUNT(*)::bigint AS "Count"
-                FROM "FirewallEvents"
-                WHERE {isHaproxy} AND "Kind" = 'HAProxy' AND "ReceivedAt" >= {start}
-                GROUP BY "SourceIp"
-                UNION ALL
-                SELECT "SourceIp" AS "Ip", COUNT(*)::bigint AS "Count"
-                FROM "FirewallEvents"
-                WHERE {isSuricata} AND "Kind" = 'Suricata' AND "ReceivedAt" >= {start}
-                GROUP BY "SourceIp"
-                UNION ALL
-                SELECT "SourceIp" AS "Ip", COUNT(*)::bigint AS "Count"
-                FROM "Alerts"
-                WHERE {isOther} AND "Source" <> 'wazuh' AND "SourceIp" IS NOT NULL AND "SourceIp" <> '' AND "LastSeen" >= {start}
-                GROUP BY "SourceIp"
-                UNION ALL
-                SELECT "SourceIp" AS "Ip", COUNT(*)::bigint AS "Count"
-                FROM "FirewallEvents"
-                WHERE {includeFirewallOther} AND "Kind" NOT IN ('Firewall', 'HAProxy', 'Suricata') AND "SourceIp" IS NOT NULL AND "SourceIp" <> '' AND "ReceivedAt" >= {start}
-                GROUP BY "SourceIp"
-            ),
-            origins AS (
-                SELECT "Ip", SUM("Count")::bigint AS "Count"
-                FROM raw_origins
-                GROUP BY "Ip"
-            )
-            SELECT "Ip", "Count", SUM("Count") OVER ()::bigint AS "Total"
-            FROM origins ORDER BY "Count" DESC, "Ip" NULLS LAST LIMIT {MaxOriginAddresses}
-            """).ToListAsync(ct);
-        var sourceCountries = new Dictionary<string, long>(StringComparer.Ordinal);
-        foreach (var row in origins)
-        {
-            if (IPAddress.TryParse(row.Ip, out var address))
-                Add(sourceCountries, geo.CountryCode(address), row.Count);
-        }
-        return MapResult(sourceCountries, origins.FirstOrDefault()?.Total ?? 0, geo);
+        var (result, _) = await cache.GetOrCreateAsync(
+            $"overview:connections:{normalized}:{windowHours}:{includeFirewallOther}",
+            async token =>
+            {
+                var start = DateTimeOffset.UtcNow.AddHours(-windowHours);
+                var origins = await db.Database.SqlQuery<AddressCount>($"""
+                    WITH raw_origins AS (
+                        SELECT "SourceIp" AS "Ip", COUNT(*)::bigint AS "Count"
+                        FROM "Alerts"
+                        WHERE {isWazuh} AND "Source" = 'wazuh' AND "LastSeen" >= {start}
+                        GROUP BY "SourceIp"
+                        UNION ALL
+                        SELECT "SourceIp" AS "Ip", COUNT(*)::bigint AS "Count"
+                        FROM "FirewallEvents"
+                        WHERE {isOpnsense} AND "Kind" = 'Firewall' AND "Direction" = 'in' AND "ReceivedAt" >= {start}
+                        GROUP BY "SourceIp"
+                        UNION ALL
+                        SELECT "SourceIp" AS "Ip", COUNT(*)::bigint AS "Count"
+                        FROM "FirewallEvents"
+                        WHERE {isHaproxy} AND "Kind" = 'HAProxy' AND "ReceivedAt" >= {start}
+                        GROUP BY "SourceIp"
+                        UNION ALL
+                        SELECT "SourceIp" AS "Ip", COUNT(*)::bigint AS "Count"
+                        FROM "FirewallEvents"
+                        WHERE {isSuricata} AND "Kind" = 'Suricata' AND "ReceivedAt" >= {start}
+                        GROUP BY "SourceIp"
+                        UNION ALL
+                        SELECT "SourceIp" AS "Ip", COUNT(*)::bigint AS "Count"
+                        FROM "Alerts"
+                        WHERE {isOther} AND "Source" <> 'wazuh' AND "SourceIp" IS NOT NULL AND "SourceIp" <> '' AND "LastSeen" >= {start}
+                        GROUP BY "SourceIp"
+                        UNION ALL
+                        SELECT "SourceIp" AS "Ip", COUNT(*)::bigint AS "Count"
+                        FROM "FirewallEvents"
+                        WHERE {includeFirewallOther} AND "Kind" NOT IN ('Firewall', 'HAProxy', 'Suricata') AND "SourceIp" IS NOT NULL AND "SourceIp" <> '' AND "ReceivedAt" >= {start}
+                        GROUP BY "SourceIp"
+                    ),
+                    origins AS (
+                        SELECT "Ip", SUM("Count")::bigint AS "Count"
+                        FROM raw_origins
+                        GROUP BY "Ip"
+                    )
+                    SELECT "Ip", "Count", SUM("Count") OVER ()::bigint AS "Total"
+                    FROM origins ORDER BY "Count" DESC, "Ip" NULLS LAST LIMIT {MaxOriginAddresses}
+                    """).ToListAsync(token);
+                var sourceCountries = new Dictionary<string, long>(StringComparer.Ordinal);
+                foreach (var row in origins)
+                {
+                    if (IPAddress.TryParse(row.Ip, out var address))
+                        Add(sourceCountries, geo.CountryCode(address), row.Count);
+                }
+                var total = origins.FirstOrDefault()?.Total ?? 0;
+                return (MapResult(sourceCountries, total, geo), total);
+            },
+            shouldCache: r => r.total >= 50,
+            ct: ct);
+        return result;
     }
 
     private static async Task<IResult> GetCountryIps(

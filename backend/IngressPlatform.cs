@@ -1,9 +1,12 @@
+using System.Data;
 using System.IO.Compression;
 using System.Net;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using NpgsqlTypes;
 
 namespace Kosmos;
 
@@ -189,6 +192,7 @@ internal static class IngressPlatform
         HttpContext context,
         Store db,
         IHubContext<Updates> hub,
+        SignalRThrottle throttle,
         CancellationToken ct)
     {
         var integration = await AuthenticateIntegrationAsync(context, db, ["traefik", "npm", "k3s"], ct);
@@ -245,6 +249,25 @@ internal static class IngressPlatform
         var rejected = 0;
         var suspicious = 0;
 
+        var seenEventIds = new HashSet<string>(StringComparer.Ordinal);
+        var ids = new List<Guid>(input.Events.Length);
+        var eventIds = new List<string>(input.Events.Length);
+        var occurredAts = new List<DateTimeOffset>(input.Events.Length);
+        var requestIds = new List<string>(input.Events.Length);
+        var clientIps = new List<string>(input.Events.Length);
+        var hosts = new List<string>(input.Events.Length);
+        var routers = new List<string>(input.Events.Length);
+        var services = new List<string>(input.Events.Length);
+        var backends = new List<string>(input.Events.Length);
+        var statuses = new List<int>(input.Events.Length);
+        var durations = new List<double>(input.Events.Length);
+        var methods = new List<string>(input.Events.Length);
+        var paths = new List<string>(input.Events.Length);
+        var userAgents = new List<string?>(input.Events.Length);
+        var originDurations = new List<double?>(input.Events.Length);
+        var overheads = new List<double?>(input.Events.Length);
+        var attackTags = new List<string?>(input.Events.Length);
+
         foreach (var item in input.Events)
         {
             if (item is null ||
@@ -256,6 +279,13 @@ internal static class IngressPlatform
                 item.OccurredAt < now.AddDays(-35) || item.OccurredAt > now.AddMinutes(5))
             {
                 rejected++;
+                continue;
+            }
+
+            var evId = item.EventId.Trim();
+            if (!seenEventIds.Add(evId))
+            {
+                duplicates++;
                 continue;
             }
 
@@ -275,23 +305,77 @@ internal static class IngressPlatform
             var attackTag = IngressAuditEngine.DetectAttackTag(method, path, ua, item.Status);
             if (attackTag is not null) suspicious++;
 
-            var id = Guid.CreateVersion7();
-            var inserted = await db.Database.ExecuteSqlInterpolatedAsync($"""
+            ids.Add(Guid.CreateVersion7());
+            eventIds.Add(evId);
+            occurredAts.Add(item.OccurredAt.ToUniversalTime());
+            requestIds.Add(reqId);
+            clientIps.Add(client.ToString());
+            hosts.Add(item.Host.Trim().ToLowerInvariant());
+            routers.Add(router);
+            services.Add(service);
+            backends.Add(backend);
+            statuses.Add(item.Status);
+            durations.Add(item.DurationMs);
+            methods.Add(method);
+            paths.Add(path);
+            userAgents.Add(ua);
+            originDurations.Add(item.OriginDurationMs);
+            overheads.Add(item.OverheadMs);
+            attackTags.Add(attackTag);
+        }
+
+        if (ids.Count > 0)
+        {
+            var conn = (NpgsqlConnection)db.Database.GetDbConnection();
+            if (conn.State != ConnectionState.Open) await conn.OpenAsync(ct);
+
+            await using var cmd = conn.CreateCommand();
+            cmd.CommandText = """
                 INSERT INTO "TrafficTraceEvents" (
                     "Id", "IntegrationId", "EventId", "OccurredAt", "ReceivedAt", "RequestId",
                     "ClientIp", "Host", "Router", "Service", "BackendAddress", "Status", "DurationMs",
                     "Provider", "NodeName", "Method", "Path", "UserAgent", "OriginDurationMs", "OverheadMs", "AttackTag"
                 )
-                VALUES (
-                    {id}, {integration.Id}, {item.EventId.Trim()}, {item.OccurredAt.ToUniversalTime()}, {now}, {reqId},
-                    {client.ToString()}, {item.Host.Trim().ToLowerInvariant()}, {router}, {service}, {backend}, {item.Status}, {item.DurationMs},
-                    {provider}, {nodeName}, {method}, {path}, {ua}, {item.OriginDurationMs}, {item.OverheadMs}, {attackTag}
+                SELECT
+                    u.id, @integrationId, u.event_id, u.occurred_at, @now, u.request_id,
+                    u.client_ip, u.host, u.router, u.service, u.backend_address, u.status, u.duration_ms,
+                    @provider, @nodeName, u.method, u.path, u.user_agent, u.origin_duration_ms, u.overhead_ms, u.attack_tag
+                FROM unnest(
+                    @ids, @eventIds, @occurredAts, @requestIds,
+                    @clientIps, @hosts, @routers, @services, @backends, @statuses, @durations,
+                    @methods, @paths, @userAgents, @originDurations, @overheads, @attackTags
+                ) AS u(
+                    id, event_id, occurred_at, request_id,
+                    client_ip, host, router, service, backend_address, status, duration_ms,
+                    method, path, user_agent, origin_duration_ms, overhead_ms, attack_tag
                 )
                 ON CONFLICT ("IntegrationId", "EventId") DO NOTHING
-                """, ct);
+                """;
+            cmd.Parameters.Add(new NpgsqlParameter("integrationId", NpgsqlDbType.Uuid) { Value = integration.Id });
+            cmd.Parameters.Add(new NpgsqlParameter("now", NpgsqlDbType.TimestampTz) { Value = now });
+            cmd.Parameters.Add(new NpgsqlParameter("provider", NpgsqlDbType.Text) { Value = provider });
+            cmd.Parameters.Add(new NpgsqlParameter("nodeName", NpgsqlDbType.Text) { Value = nodeName });
+            cmd.Parameters.Add(new NpgsqlParameter("ids", NpgsqlDbType.Array | NpgsqlDbType.Uuid) { Value = ids.ToArray() });
+            cmd.Parameters.Add(new NpgsqlParameter("eventIds", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = eventIds.ToArray() });
+            cmd.Parameters.Add(new NpgsqlParameter("occurredAts", NpgsqlDbType.Array | NpgsqlDbType.TimestampTz) { Value = occurredAts.ToArray() });
+            cmd.Parameters.Add(new NpgsqlParameter("requestIds", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = requestIds.ToArray() });
+            cmd.Parameters.Add(new NpgsqlParameter("clientIps", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = clientIps.ToArray() });
+            cmd.Parameters.Add(new NpgsqlParameter("hosts", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = hosts.ToArray() });
+            cmd.Parameters.Add(new NpgsqlParameter("routers", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = routers.ToArray() });
+            cmd.Parameters.Add(new NpgsqlParameter("services", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = services.ToArray() });
+            cmd.Parameters.Add(new NpgsqlParameter("backends", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = backends.ToArray() });
+            cmd.Parameters.Add(new NpgsqlParameter("statuses", NpgsqlDbType.Array | NpgsqlDbType.Integer) { Value = statuses.ToArray() });
+            cmd.Parameters.Add(new NpgsqlParameter("durations", NpgsqlDbType.Array | NpgsqlDbType.Double) { Value = durations.ToArray() });
+            cmd.Parameters.Add(new NpgsqlParameter("methods", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = methods.ToArray() });
+            cmd.Parameters.Add(new NpgsqlParameter("paths", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = paths.ToArray() });
+            cmd.Parameters.Add(new NpgsqlParameter("userAgents", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = userAgents.ToArray() });
+            cmd.Parameters.Add(new NpgsqlParameter("originDurations", NpgsqlDbType.Array | NpgsqlDbType.Double) { Value = originDurations.ToArray() });
+            cmd.Parameters.Add(new NpgsqlParameter("overheads", NpgsqlDbType.Array | NpgsqlDbType.Double) { Value = overheads.ToArray() });
+            cmd.Parameters.Add(new NpgsqlParameter("attackTags", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = attackTags.ToArray() });
 
-            if (inserted > 0) accepted++;
-            else duplicates++;
+            var inserted = await cmd.ExecuteNonQueryAsync(ct);
+            accepted = inserted;
+            duplicates += ids.Count - inserted;
         }
 
         await db.SaveChangesAsync(ct);
@@ -299,7 +383,13 @@ internal static class IngressPlatform
         {
             await db.Integrations.Where(x => x.Id == integration.Id)
                 .ExecuteUpdateAsync(u => u.SetProperty(x => x.LastReceived, now).SetProperty(x => x.LastProcessed, now), ct);
-            await hub.Clients.All.SendAsync("overview.changed", new { source = "ingress", provider, nodeName, accepted, suspicious }, ct);
+            await throttle.TrySendAsync(
+                hub,
+                $"ingress:{provider}:{nodeName}",
+                "overview.changed",
+                new { source = "ingress", provider, nodeName, accepted, suspicious },
+                TimeSpan.FromSeconds(5),
+                ct);
         }
 
         return Results.Ok(new { accepted, duplicates, rejected, suspicious, nodeId = node.Id });

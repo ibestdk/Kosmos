@@ -77,6 +77,9 @@ builder.Services.AddRateLimiter(o =>
     o.AddFixedWindowLimiter("ingress", opt => { opt.PermitLimit = 1200; opt.Window = TimeSpan.FromMinutes(1); });
     o.AddFixedWindowLimiter("ingress-batch", opt => { opt.PermitLimit = 600; opt.Window = TimeSpan.FromMinutes(1); });
 });
+builder.Services.AddMemoryCache();
+builder.Services.AddSingleton<QueryCache>();
+builder.Services.AddSingleton<SignalRThrottle>();
 builder.Services.AddSignalR();
 builder.Services.AddSingleton<GeoIp>();
 builder.Services.AddSingleton<OpenVpnAudit>();

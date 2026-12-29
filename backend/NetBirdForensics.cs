@@ -1,8 +1,11 @@
+using System.Data;
 using System.Net;
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using NpgsqlTypes;
 
 namespace Kosmos;
 
@@ -77,6 +80,7 @@ internal static class NetBirdForensics
         HttpContext context,
         Store db,
         IHubContext<Updates> hub,
+        SignalRThrottle throttle,
         CancellationToken ct)
     {
         var integration = await IngressPlatform.AuthenticateIntegrationAsync(context, db, ["netbird-router"], ct);
@@ -141,6 +145,30 @@ internal static class NetBirdForensics
 
         // Track distinct destinations per peer inside this batch for fast lateral-movement detection
         var batchDestByPeer = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+        var seenEventIds = new HashSet<string>(StringComparer.Ordinal);
+
+        var ids = new List<Guid>(input.Flows.Length);
+        var eventIds = new List<string>(input.Flows.Length);
+        var occurredAts = new List<DateTimeOffset>(input.Flows.Length);
+        var srcIps = new List<string>(input.Flows.Length);
+        var srcPorts = new List<int?>(input.Flows.Length);
+        var natSrcIps = new List<string?>(input.Flows.Length);
+        var natSrcPorts = new List<int?>(input.Flows.Length);
+        var dstIps = new List<string>(input.Flows.Length);
+        var dstPorts = new List<int?>(input.Flows.Length);
+        var protos = new List<string>(input.Flows.Length);
+        var scopes = new List<string>(input.Flows.Length);
+        var matchedResources = new List<string?>(input.Flows.Length);
+        var peerIds = new List<string?>(input.Flows.Length);
+        var peerNames = new List<string?>(input.Flows.Length);
+        var userEmails = new List<string?>(input.Flows.Length);
+        var userNames = new List<string?>(input.Flows.Length);
+        var peerGroupsJson = new List<string>(input.Flows.Length);
+        var bytesSent = new List<long>(input.Flows.Length);
+        var bytesReceived = new List<long>(input.Flows.Length);
+        var durationsMs = new List<double>(input.Flows.Length);
+        var actions = new List<string>(input.Flows.Length);
+        var anomalyTags = new List<string?>(input.Flows.Length);
 
         foreach (var item in input.Flows)
         {
@@ -151,6 +179,13 @@ internal static class NetBirdForensics
                 item.OccurredAt < now.AddDays(-35) || item.OccurredAt > now.AddMinutes(5))
             {
                 rejected++;
+                continue;
+            }
+
+            var evId = item.EventId.Trim();
+            if (!seenEventIds.Add(evId))
+            {
+                duplicates++;
                 continue;
             }
 
@@ -175,26 +210,92 @@ internal static class NetBirdForensics
             var anomalyTag = DetectFlowAnomaly(item, scope, destSet.Count);
             if (anomalyTag is not null) anomalies++;
 
-            var id = Guid.CreateVersion7();
-            var groups = peer?.Groups ?? [];
-            var inserted = await db.Database.ExecuteSqlInterpolatedAsync($"""
+            ids.Add(Guid.CreateVersion7());
+            eventIds.Add(evId);
+            occurredAts.Add(item.OccurredAt.ToUniversalTime());
+            srcIps.Add(srcStr);
+            srcPorts.Add(item.SourcePort);
+            natSrcIps.Add(natSrc);
+            natSrcPorts.Add(item.NatSourcePort);
+            dstIps.Add(dstStr);
+            dstPorts.Add(item.DestinationPort);
+            protos.Add(proto);
+            scopes.Add(scope);
+            matchedResources.Add(matchedResource);
+            peerIds.Add(peer?.PeerId);
+            peerNames.Add(peer?.Name);
+            userEmails.Add(peer?.UserEmail);
+            userNames.Add(peer?.UserName);
+            peerGroupsJson.Add(JsonSerializer.Serialize(peer?.Groups ?? []));
+            bytesSent.Add(Math.Max(0, item.BytesSent));
+            bytesReceived.Add(Math.Max(0, item.BytesReceived));
+            durationsMs.Add(double.IsFinite(item.DurationMs) ? Math.Max(0, item.DurationMs) : 0);
+            actions.Add(action);
+            anomalyTags.Add(anomalyTag);
+        }
+
+        if (ids.Count > 0)
+        {
+            var conn = (NpgsqlConnection)db.Database.GetDbConnection();
+            if (conn.State != ConnectionState.Open) await conn.OpenAsync(ct);
+
+            await using var cmd = conn.CreateCommand();
+            cmd.CommandText = """
                 INSERT INTO "NetBirdFlowEvents" (
                     "Id", "IntegrationId", "EventId", "Site", "RouterName", "OccurredAt", "ReceivedAt",
                     "SourcePeerIp", "SourcePort", "NatSourceIp", "NatSourcePort", "DestinationIp", "DestinationPort",
                     "Protocol", "DestinationScope", "MatchedResource", "PeerId", "PeerName", "UserEmail", "UserName",
                     "PeerGroups", "BytesSent", "BytesReceived", "DurationMs", "Action", "SourceKind", "AnomalyTag"
                 )
-                VALUES (
-                    {id}, {integration.Id}, {item.EventId.Trim()}, {integration.Site}, {routerName}, {item.OccurredAt.ToUniversalTime()}, {now},
-                    {srcStr}, {item.SourcePort}, {natSrc}, {item.NatSourcePort}, {dstStr}, {item.DestinationPort},
-                    {proto}, {scope}, {matchedResource}, {peer?.PeerId}, {peer?.Name}, {peer?.UserEmail}, {peer?.UserName},
-                    {groups}, {Math.Max(0, item.BytesSent)}, {Math.Max(0, item.BytesReceived)}, {Math.Max(0, item.DurationMs)}, {action}, 'conntrack', {anomalyTag}
+                SELECT
+                    u.id, @integrationId, u.event_id, @site, @routerName, u.occurred_at, @now,
+                    u.src_ip, u.src_port, u.nat_src_ip, u.nat_src_port, u.dst_ip, u.dst_port,
+                    u.proto, u.scope, u.matched_resource, u.peer_id, u.peer_name, u.user_email, u.user_name,
+                    COALESCE(ARRAY(SELECT jsonb_array_elements_text(u.peer_groups_json::jsonb)), ARRAY[]::text[]),
+                    u.bytes_sent, u.bytes_received, u.duration_ms, u.action, 'conntrack', u.anomaly_tag
+                FROM unnest(
+                    @ids, @eventIds, @occurredAts,
+                    @srcIps, @srcPorts, @natSrcIps, @natSrcPorts, @dstIps, @dstPorts,
+                    @protos, @scopes, @matchedResources, @peerIds, @peerNames, @userEmails, @userNames,
+                    @peerGroupsJson, @bytesSent, @bytesReceived, @durationsMs, @actions, @anomalyTags
+                ) AS u(
+                    id, event_id, occurred_at,
+                    src_ip, src_port, nat_src_ip, nat_src_port, dst_ip, dst_port,
+                    proto, scope, matched_resource, peer_id, peer_name, user_email, user_name,
+                    peer_groups_json, bytes_sent, bytes_received, duration_ms, action, anomaly_tag
                 )
                 ON CONFLICT ("RouterName", "EventId") DO NOTHING
-                """, ct);
+                """;
+            cmd.Parameters.Add(new NpgsqlParameter("integrationId", NpgsqlDbType.Uuid) { Value = integration.Id });
+            cmd.Parameters.Add(new NpgsqlParameter("site", NpgsqlDbType.Text) { Value = integration.Site });
+            cmd.Parameters.Add(new NpgsqlParameter("routerName", NpgsqlDbType.Text) { Value = routerName });
+            cmd.Parameters.Add(new NpgsqlParameter("now", NpgsqlDbType.TimestampTz) { Value = now });
+            cmd.Parameters.Add(new NpgsqlParameter("ids", NpgsqlDbType.Array | NpgsqlDbType.Uuid) { Value = ids.ToArray() });
+            cmd.Parameters.Add(new NpgsqlParameter("eventIds", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = eventIds.ToArray() });
+            cmd.Parameters.Add(new NpgsqlParameter("occurredAts", NpgsqlDbType.Array | NpgsqlDbType.TimestampTz) { Value = occurredAts.ToArray() });
+            cmd.Parameters.Add(new NpgsqlParameter("srcIps", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = srcIps.ToArray() });
+            cmd.Parameters.Add(new NpgsqlParameter("srcPorts", NpgsqlDbType.Array | NpgsqlDbType.Integer) { Value = srcPorts.ToArray() });
+            cmd.Parameters.Add(new NpgsqlParameter("natSrcIps", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = natSrcIps.ToArray() });
+            cmd.Parameters.Add(new NpgsqlParameter("natSrcPorts", NpgsqlDbType.Array | NpgsqlDbType.Integer) { Value = natSrcPorts.ToArray() });
+            cmd.Parameters.Add(new NpgsqlParameter("dstIps", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = dstIps.ToArray() });
+            cmd.Parameters.Add(new NpgsqlParameter("dstPorts", NpgsqlDbType.Array | NpgsqlDbType.Integer) { Value = dstPorts.ToArray() });
+            cmd.Parameters.Add(new NpgsqlParameter("protos", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = protos.ToArray() });
+            cmd.Parameters.Add(new NpgsqlParameter("scopes", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = scopes.ToArray() });
+            cmd.Parameters.Add(new NpgsqlParameter("matchedResources", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = matchedResources.ToArray() });
+            cmd.Parameters.Add(new NpgsqlParameter("peerIds", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = peerIds.ToArray() });
+            cmd.Parameters.Add(new NpgsqlParameter("peerNames", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = peerNames.ToArray() });
+            cmd.Parameters.Add(new NpgsqlParameter("userEmails", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = userEmails.ToArray() });
+            cmd.Parameters.Add(new NpgsqlParameter("userNames", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = userNames.ToArray() });
+            cmd.Parameters.Add(new NpgsqlParameter("peerGroupsJson", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = peerGroupsJson.ToArray() });
+            cmd.Parameters.Add(new NpgsqlParameter("bytesSent", NpgsqlDbType.Array | NpgsqlDbType.Bigint) { Value = bytesSent.ToArray() });
+            cmd.Parameters.Add(new NpgsqlParameter("bytesReceived", NpgsqlDbType.Array | NpgsqlDbType.Bigint) { Value = bytesReceived.ToArray() });
+            cmd.Parameters.Add(new NpgsqlParameter("durationsMs", NpgsqlDbType.Array | NpgsqlDbType.Double) { Value = durationsMs.ToArray() });
+            cmd.Parameters.Add(new NpgsqlParameter("actions", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = actions.ToArray() });
+            cmd.Parameters.Add(new NpgsqlParameter("anomalyTags", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = anomalyTags.ToArray() });
 
-            if (inserted > 0) accepted++;
-            else duplicates++;
+            var inserted = await cmd.ExecuteNonQueryAsync(ct);
+            accepted = inserted;
+            duplicates += ids.Count - inserted;
         }
 
         await db.SaveChangesAsync(ct);
@@ -202,7 +303,13 @@ internal static class NetBirdForensics
             .ExecuteUpdateAsync(u => u.SetProperty(x => x.LastReceived, now).SetProperty(x => x.LastProcessed, now), ct);
         if (accepted > 0)
         {
-            await hub.Clients.All.SendAsync("overview.changed", new { source = "netbird-flows", routerName, accepted, anomalies }, ct);
+            await throttle.TrySendAsync(
+                hub,
+                $"netbird-flows:{routerName}",
+                "overview.changed",
+                new { source = "netbird-flows", routerName, accepted, anomalies },
+                TimeSpan.FromSeconds(5),
+                ct);
         }
 
         return Results.Ok(new { accepted, duplicates, rejected, anomalies });
