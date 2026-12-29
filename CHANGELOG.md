@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.25.1
+
+### Ingress & NetBird Agent Hardening
+- **Traefik v3 API Pagination:** Paginate `/api/http/routers`, `/api/http/services`, and `/api/http/middlewares` via `X-Next-Page` (`?page=N&per_page=100`, up to 5,000 items) so large Traefik fleets (500+ routes) capture 100% of routers and router errors.
+- **Real Client IP Behind HAProxy:** Automatically fall back to `Cf-Connecting-Ip`, `X-Forwarded-For`, or `X-Real-Ip` when Traefik's `ClientHost` is a private proxy/gateway address.
+- **NetBird Router Netlink Conntrack Fallback:** Bundle `conntrack` in `kosmos-api` and automatically fall back from `/proc/net/nf_conntrack` to `conntrack -L -o extended` (Netlink) on Linux `-kvm` kernels compiled without `CONFIG_NF_CONNTRACK_PROCFS`, plus lightweight idle heartbeats so router version and Online status report continuously.
+- **Verbose Agent Delivery Error Logging & Dynamic Version:** Log exact HTTP status codes, response excerpts, or network exceptions on snapshot/batch delivery failure, read `AgentVersion` dynamically from the compiled assembly version, support `NPM_LETSENCRYPT_DIR` for standalone Let's Encrypt mounts, and auto-strip accidental `Token `/`Bearer ` prefixes from NetBird API tokens.
+
+### Expanded OPNsense Syslog Intelligence
+- Add **HAProxy TCP/SNI passthrough** log parsing alongside HTTP proxy logs so TLS-passthrough frontends are accurately counted on the HAProxy tier.
+- Add native parsers and Firewall Explorer filters for **`audit`**, **`gateways` (`dpinger`)**, **`kernel` (CARP HA Master/Backup failover & NIC link up/down)**, **`openvpn`**, **`resolver` (`unbound`)**, and **`configd.py`**.
+- Aggregate and display **OPNsense Inbound Public WAN IPs** and live **WAN Gateway (`dpinger`)** health across `IngressFlowWidget` and the Firewall Dashboard widget.
+
+### 4-Tier Live Ingress Flow, Integrations & Web GUI Polish
+- **4-Tier Live Per-Node Ingress Traffic Flow:** Upgrade `IngressFlowWidget` to `Internet (WAN Public IPs) → OPNsense Firewall → HAProxy / LB → [traefik-1, traefik-2, K3s]` with Direct DNAT bypass lanes `OPNsense → [npm-prod, Other Sources]`. Fix per-provider/per-node `TrafficTraceEvents` attribution, replace false-alarm red with smart health thresholds (red only on offline or ≥5% 5xx; muted grey for unconnected lanes).
+- **KOSMOS Version Badge & Agent Update Tracking:** Expose running KOSMOS version on `/api/v1/auth/me` and render a `v0.25.1` badge in the sidebar & status bar. Enrich `/api/v1/admin/integrations` with `serverVersion`, `agentVersion`, and `updateAvailable` so Integrations highlights `Up to date` vs `Update` per VM.
+- **HTTP-Safe Clipboard Copy, Bottom-Left Toast Cards & UI Redesign:** Replace raw clipboard calls with an HTTP-safe `<textarea>` fallback helper across all copy buttons, add global bottom-left stacked popup Toast cards for all errors and status notices, fix dynamic per-integration deploy snippets on Create/Rotate, add semantic status & provider badge colors globally, redesign Integrations (`Rotate`/`Revoke` bordered buttons + KPI cards + connection health cards), and compact Ingress Fleet & NetBird Forensics filter bars with non-wrapping forensic columns.
+
 ## v0.25.0
 
 ### Unified Ingress Platform & 4-Mode `kosmos-ingress-agent`

@@ -1,9 +1,12 @@
 import dynamic from "next/dynamic";
 import { Country } from "./country";
 import { useState } from "react";
+import { Check, Copy, KeyRound, RefreshCw, ShieldCheck, ShieldOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { request, useRead, date, searchString, type Activity, type Integration, type Page } from "./api";
+import { copyToClipboard } from "./clipboard";
 import { ActionForm, Choice, Field, Fields, Paging, Panel, Pill, State, field, optional } from "./shared";
+import { notifyError, notifySuccess } from "./toast";
 import type { ViewProps } from "./views";
 import { buildAgentDeploySnippet } from "./v0250-models";
 
@@ -27,31 +30,72 @@ type Setting = { key: string; value: string };
 
 type OpenVpnStatus = { state: string; sessions: number; usableSessions: number; checkedAt: string };
 
+function AgentVersionCell({ source }: { source: Integration }) {
+  const isAgentSource = source.source === "traefik" || source.source === "npm" || source.source === "k3s" || source.source === "netbird-router";
+  if (!isAgentSource) return <Pill tone="passive">Push / Passive</Pill>;
+  if (!source.agentVersion) return <Pill tone="awaiting-data">Awaiting agent</Pill>;
+  if (source.updateAvailable) {
+    return (
+      <div>
+        <Pill tone="update-available">v{source.agentVersion} → Update</Pill>
+        {source.serverVersion && <div className="muted">Server v{source.serverVersion}</div>}
+      </div>
+    );
+  }
+  return (
+    <div>
+      <Pill tone="up-to-date">v{source.agentVersion} · Up to date</Pill>
+      {source.agentNodes && source.agentNodes.length > 0 && (
+        <div className="muted">{source.agentNodes.map(n => n.nodeName).join(", ")}</div>
+      )}
+    </div>
+  );
+}
+
 function IntegrationStatus({ sources }: { sources: ReturnType<typeof useRead<Integration[]>> }) {
   const vpn = useRead<OpenVpnStatus>("/integrations/openvpn-status");
   const syslog = useRead<{ enabled: boolean; lastReceived?: string }>("/integrations/syslog-status");
-  return <Panel title="Connection status" action={<Button size="sm" variant="outline" onClick={() => { vpn.refresh(); syslog.refresh(); sources.refresh(); }}>Refresh status</Button>}>
-    <div className="table-wrap"><table><thead><tr><th>Connection</th><th>Status</th><th>Evidence</th></tr></thead><tbody>
-      <tr><td>OPNsense OpenVPN</td><td><Pill>{vpn.value?.state || (vpn.error ? "Check failed" : "Checking")}</Pill></td>
-        <td>{vpn.value?.state === "Connected" ? `${vpn.value.sessions} active client sessions · ${vpn.value.usableSessions} with a usable start time` : vpn.error}
-          {vpn.value && <div className="muted">Checked {date(vpn.value.checkedAt)}</div>}</td></tr>
-      <tr><td>OPNsense Syslog</td><td><Pill>{syslog.error ? "Check failed" : !syslog.value ? "Checking" :
-        !syslog.value.enabled ? "Disabled" : syslog.value.lastReceived ? "Data received" : "Awaiting data"}</Pill></td>
-        <td>{syslog.value?.lastReceived ? "Last received " + date(syslog.value.lastReceived) : syslog.error}</td></tr>
-    </tbody></table></div>
-    <h3>Configured source evidence</h3>
+  return <Panel title="Connection status" action={<Button size="sm" variant="outline" onClick={() => { vpn.refresh(); syslog.refresh(); sources.refresh(); }}><RefreshCw size={13} /> Refresh status</Button>}>
+    <div className="status-card-grid">
+      <div className="status-health-card">
+        <div className="status-health-card-head">
+          <strong><ShieldCheck size={15} /> OPNsense OpenVPN</strong>
+          <Pill>{vpn.value?.state || (vpn.error ? "Check failed" : "Checking")}</Pill>
+        </div>
+        <div className="muted">
+          {vpn.value?.state === "Connected"
+            ? `${vpn.value.sessions} active client sessions · ${vpn.value.usableSessions} with usable start time`
+            : vpn.error || "Checking OpenVPN audit telemetry…"}
+        </div>
+        {vpn.value && <small className="muted">Checked {date(vpn.value.checkedAt)}</small>}
+      </div>
+      <div className="status-health-card">
+        <div className="status-health-card-head">
+          <strong><ShieldCheck size={15} /> OPNsense Syslog</strong>
+          <Pill>{syslog.error ? "Check failed" : !syslog.value ? "Checking" :
+            !syslog.value.enabled ? "Disabled" : syslog.value.lastReceived ? "Data received" : "Awaiting data"}</Pill>
+        </div>
+        <div className="muted">
+          {syslog.value?.lastReceived ? "Last received " + date(syslog.value.lastReceived) : syslog.error || "Filterlog, HAProxy, Suricata, Audit, Gateways, Kernel, OpenVPN, Unbound"}
+        </div>
+      </div>
+    </div>
+    <h3>Configured source &amp; agent version evidence</h3>
     {sources.error && <State error={sources.error} retry={sources.refresh} />}
     {!sources.value && !sources.error && <State>Loading configured sources…</State>}
     {sources.value?.length === 0 && <State>No configured ingestion sources.</State>}
     {!!sources.value?.length && <div className="table-wrap"><table>
-      <thead><tr><th>Source</th><th>Site</th><th>Last received</th><th>Last processed</th><th>Failed deliveries</th><th>Key status</th></tr></thead>
+      <thead><tr><th>Source</th><th>Site</th><th>Agent version</th><th>Last received</th><th>Last processed</th><th>Failed</th><th>Key status</th></tr></thead>
       <tbody>{sources.value.map(source => <tr key={source.id}>
-        <td>{source.name}<div className="muted">{source.source} / {source.instance}{source.demo && " · Demo"}</div></td>
+        <td><strong>{source.name}</strong><div className="muted"><Pill>{source.source}</Pill> {source.instance}{source.demo && " · Demo"}</div></td>
         <td>{source.site}</td>
-        <td>{source.lastReceived ? date(source.lastReceived) : "No receipt recorded"}</td>
-        <td>{source.lastProcessed ? date(source.lastProcessed) : "No processing recorded"}</td>
-        <td>{source.failures?.toLocaleString() ?? "Unavailable"}</td>
-        <td><Pill>{source.keyActive === true ? "Key active" : source.keyActive === false ? "Key revoked" : "Unavailable"}</Pill></td>
+        <td><AgentVersionCell source={source} /></td>
+        <td className="cell-nowrap">{source.lastReceived ? date(source.lastReceived) : "No receipt recorded"}</td>
+        <td className="cell-nowrap">{source.lastProcessed ? date(source.lastProcessed) : "No processing recorded"}</td>
+        <td>{source.failures ? <strong className="error">{source.failures.toLocaleString()}</strong> : "0"}</td>
+        <td><Pill tone={source.keyActive === true ? "key-active" : source.keyActive === false ? "key-revoked" : undefined}>
+          {source.keyActive === true ? "Active" : source.keyActive === false ? "Revoked" : "Unavailable"}
+        </Pill></td>
       </tr>)}</tbody>
     </table></div>}
   </Panel>;
@@ -62,63 +106,147 @@ export function Integrations({ query, navigate, revision, title }: ViewProps) {
   const sites = useRead<Site[]>("/sites");
   const state = query.state || "Failed";
   const jobs = useRead<Page<Job>>("/jobs?" + searchString({ state, page: query.page || "" }), revision);
-  const [secret, setSecret] = useState<{ id: string; key: string; source?: string }>();
-  const [error, setError] = useState("");
+  const [secret, setSecret] = useState<{ id: string; key: string; name?: string; source?: string; instance?: string; site?: string }>();
+  const [copiedPart, setCopiedPart] = useState<"" | "key" | "snippet">("");
   const [confirm, setConfirm] = useState("");
-  async function credential(id: string, action: "rotate" | "revoke") {
-    setConfirm("");
-    setError("");
-    try {
-      const result = await request<{ id: string; key: string } | undefined>(`/integrations/${id}/credential/${action}`, "POST");
-      setSecret(result);
-      data.refresh();
-    } catch (e) { setError(e instanceof Error ? e.message : "Credential action failed."); }
+
+  async function handleCopy(text: string, part: "key" | "snippet", label: string) {
+    const ok = await copyToClipboard(text);
+    if (ok) {
+      setCopiedPart(part);
+      notifySuccess(`${label} copied to clipboard.`);
+      window.setTimeout(() => setCopiedPart(cur => (cur === part ? "" : cur)), 1800);
+    } else {
+      notifyError("Clipboard copy failed. Select the text manually to copy.", "Clipboard unavailable");
+    }
   }
-  return <><div className="page-heading"><div><h1>{title || "Integrations"}</h1><p>Manage source scopes, ingestion keys and delivery health</p></div></div>
+
+  async function credential(item: Integration, action: "rotate" | "revoke") {
+    setConfirm("");
+    try {
+      const result = await request<{ id: string; key: string } | undefined>(`/integrations/${item.id}/credential/${action}`, "POST");
+      if (result) {
+        setSecret({ ...result, name: item.name, source: item.source, instance: item.instance, site: item.site });
+        notifySuccess(`Rotated ingestion key for ${item.name}.`);
+      } else {
+        setSecret(undefined);
+        notifySuccess(`Revoked ingestion key for ${item.name}.`);
+      }
+      data.refresh();
+    } catch (e) {
+      notifyError(e instanceof Error ? e.message : "Credential action failed.", "Credential update failed");
+    }
+  }
+
+  const allSources = data.value ?? [];
+  const activeKeyCount = allSources.filter(x => x.keyActive).length;
+  const updateNeededCount = allSources.filter(x => x.updateAvailable).length;
+  const failedTotal = allSources.reduce((acc, x) => acc + (x.failures ?? 0), 0);
+
+  return <><div className="page-heading"><div><h1>{title || "Integrations"}</h1><p>Manage source scopes, ingestion keys, agent versions and delivery health</p></div></div>
     <nav className="section-tabs" aria-label="Integrations sections">
       <button aria-current={query.tab !== "status" ? "page" : undefined} onClick={() => navigate("integrations")}>Sources</button>
       <button aria-current={query.tab === "status" ? "page" : undefined} onClick={() => navigate("integrations", { tab: "status" })}>Connection status</button>
     </nav>
     {query.tab === "status" ? <IntegrationStatus sources={data} /> : <div className="stack">
+      {data.value && (
+        <div className="kpis">
+          <div className="metric-card"><span>Configured sources</span><strong>{allSources.length}</strong></div>
+          <div className="metric-card"><span>Active keys</span><strong>{activeKeyCount} / {allSources.length}</strong></div>
+          <div className="metric-card">
+            <span>Agent updates needed</span>
+            <strong className={updateNeededCount > 0 ? "error" : undefined}>{updateNeededCount}</strong>
+          </div>
+          <div className="metric-card"><span>Failed deliveries</span><strong>{failedTotal.toLocaleString()}</strong></div>
+        </div>
+      )}
+
       {secret && (() => {
         const origin = typeof window === "undefined" ? "https://kosmos.example.internal" : window.location.origin;
-        const snippet = secret.source ? buildAgentDeploySnippet(secret.source, secret.key, origin) : null;
-        return <Panel title="Ingestion key" action={<Button size="sm" variant="ghost" onClick={() => setSecret(undefined)}>Dismiss</Button>}>
-          <p>Copy this key to your collector or agent environment. Kosmos displays it once.</p><pre>{secret.key}</pre>
-          <Button variant="outline" size="sm" onClick={async () => {
-            try { await navigator.clipboard.writeText(secret.key); } catch { setError("Clipboard unavailable. Select and copy the key."); }
-          }}>Copy key</Button>
-          {snippet && <>
-            <p className="muted">Ready-to-deploy agent configuration snippet:</p>
-            <pre>{snippet}</pre>
-            <Button variant="outline" size="sm" onClick={async () => {
-              try { await navigator.clipboard.writeText(snippet); } catch { setError("Clipboard unavailable."); }
-            }}>Copy deploy snippet</Button>
-          </>}
+        const snippet = secret.source ? buildAgentDeploySnippet(secret.source, secret.key, origin, secret.instance) : null;
+        return <Panel
+          title={`Ingestion key${secret.name ? ` · ${secret.name}` : ""}`}
+          action={<Button size="sm" variant="ghost" onClick={() => setSecret(undefined)}>Dismiss</Button>}
+        >
+          <div className="secret-reveal-box">
+            <div className="actions">
+              {secret.source && <Pill>{secret.source}</Pill>}
+              {secret.instance && <code className="cell-mono">{secret.instance}</code>}
+              {secret.site && <span className="muted">Site: {secret.site}</span>}
+            </div>
+            <p className="muted">Copy this key to your collector or agent environment. KOSMOS displays it once.</p>
+            <div className="secret-code-bar">
+              <pre>{secret.key}</pre>
+              <Button variant="outline" size="sm" onClick={() => void handleCopy(secret.key, "key", "Ingestion key")}>
+                {copiedPart === "key" ? <Check size={14} /> : <Copy size={14} />}
+                {copiedPart === "key" ? "Copied" : "Copy key"}
+              </Button>
+            </div>
+            {snippet && <>
+              <p className="muted">Ready-to-deploy agent configuration snippet ({secret.instance || secret.source}):</p>
+              <pre>{snippet}</pre>
+              <div>
+                <Button variant="outline" size="sm" onClick={() => void handleCopy(snippet, "snippet", "Deploy snippet")}>
+                  {copiedPart === "snippet" ? <Check size={14} /> : <Copy size={14} />}
+                  {copiedPart === "snippet" ? "Copied snippet" : "Copy deploy snippet"}
+                </Button>
+              </div>
+            </>}
+          </div>
         </Panel>;
       })()}
-      {error && <State error={error} />}
+
       <Panel title="Configured sources">
         {!data.value ? <State error={data.error} retry={data.refresh} /> : data.value.length ? <div className="table-wrap"><table>
-          <thead><tr><th>Name</th><th>Source / instance</th><th>Site</th><th>Last received</th><th>Last processed</th><th>Failed</th><th>Key</th></tr></thead>
-          <tbody>{data.value.map(x => <tr key={x.id}><td>{x.name}{x.demo && <div className="muted">Demo</div>}</td>
-            <td>{x.source} / {x.instance}</td><td>{x.site}</td><td>{date(x.lastReceived)}</td><td>{date(x.lastProcessed)}</td>
-            <td>{x.failures}</td><td><div>{x.keyActive ? "Active" : "Revoked"}</div>
-              {confirm.startsWith(x.id + ":") ? <>
-                <Button size="sm" onClick={() => credential(x.id, confirm.endsWith(":rotate") ? "rotate" : "revoke")}>Confirm {confirm.split(":")[1]}</Button>
-                <Button size="sm" variant="ghost" onClick={() => setConfirm("")}>Cancel</Button>
-              </> : <>
-                <Button size="sm" variant="ghost" onClick={() => setConfirm(x.id + ":rotate")}>Rotate</Button>
-                {x.keyActive && <Button size="sm" variant="ghost" onClick={() => setConfirm(x.id + ":revoke")}>Revoke</Button>}
-              </>}</td></tr>)}</tbody></table></div> : <State>No integrations configured.</State>}
+          <thead><tr><th>Name</th><th>Source / instance</th><th>Site</th><th>Agent version</th><th>Last received</th><th>Failed</th><th>Key &amp; actions</th></tr></thead>
+          <tbody>{data.value.map(x => <tr key={x.id}>
+            <td><strong>{x.name}</strong>{x.demo && <div className="muted">Demo</div>}</td>
+            <td><Pill>{x.source}</Pill> <code className="cell-mono">{x.instance}</code></td>
+            <td>{x.site}</td>
+            <td><AgentVersionCell source={x} /></td>
+            <td className="cell-nowrap">{date(x.lastReceived)}<div className="muted">proc {date(x.lastProcessed)}</div></td>
+            <td>{x.failures ? <strong className="error">{x.failures}</strong> : "0"}</td>
+            <td>
+              <div className="key-cell">
+                <Pill tone={x.keyActive ? "key-active" : "key-revoked"}>{x.keyActive ? "Active" : "Revoked"}</Pill>
+                {confirm.startsWith(x.id + ":") ? <div className="key-actions">
+                  <Button
+                    size="xs"
+                    variant={confirm.endsWith(":revoke") ? "outline" : "default"}
+                    className={confirm.endsWith(":revoke") ? "btn-revoke" : undefined}
+                    onClick={() => void credential(x, confirm.endsWith(":rotate") ? "rotate" : "revoke")}
+                  >
+                    Confirm {confirm.split(":")[1]}
+                  </Button>
+                  <Button size="xs" variant="ghost" onClick={() => setConfirm("")}>Cancel</Button>
+                </div> : <div className="key-actions">
+                  <Button size="xs" variant="outline" className="btn-rotate" onClick={() => setConfirm(x.id + ":rotate")}>
+                    <KeyRound size={12} /> Rotate
+                  </Button>
+                  {x.keyActive && <Button size="xs" variant="outline" className="btn-revoke" onClick={() => setConfirm(x.id + ":revoke")}>
+                    <ShieldOff size={12} /> Revoke
+                  </Button>}
+                </div>}
+              </div>
+            </td>
+          </tr>)}</tbody></table></div> : <State>No integrations configured.</State>}
       </Panel>
       <Panel title="Add integration">
         {!sites.value ? <State error={sites.error} retry={sites.refresh} /> : sites.value.length ? <ActionForm submit="Create integration" onSaved={data.refresh}
           onSubmit={async f => {
+            const nameVal = field(f, "name");
             const src = field(f, "source");
-            const created = await request<{ id: string; key: string }>("/integrations", "POST", { name: field(f, "name"), source: src,
-              instance: field(f, "instance"), site: field(f, "site"), sourceBaseUrl: optional(f, "url"), demo: field(f, "site").startsWith("demo-") });
-            setSecret({ ...created, source: src });
+            const inst = field(f, "instance");
+            const siteVal = field(f, "site");
+            const created = await request<{ id: string; key: string }>("/integrations", "POST", {
+              name: nameVal,
+              source: src,
+              instance: inst,
+              site: siteVal,
+              sourceBaseUrl: optional(f, "url"),
+              demo: siteVal.startsWith("demo-"),
+            });
+            setSecret({ ...created, name: nameVal, source: src, instance: inst, site: siteVal });
           }}>
           <Field label="Name" name="name" required />
           <Choice label="Source" name="source" options={[

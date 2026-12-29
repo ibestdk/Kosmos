@@ -13,7 +13,8 @@ public static class Auth
         api.MapGet("/me", (HttpContext c) => Results.Ok(new
         {
             username = c.User.Identity!.Name,
-            role = c.User.IsInRole("Admin") ? "Admin" : c.User.IsInRole("Operator") ? "Operator" : "Viewer"
+            role = c.User.IsInRole("Admin") ? "Admin" : c.User.IsInRole("Operator") ? "Operator" : "Viewer",
+            version = IngressAgentRunner.AgentVersion,
         })).RequireAuthorization();
         api.MapGet("/options", (IConfiguration c) => Results.Ok(new { authentik = Authentik.Enabled(c), local = c["DISABLE_LOCAL_LOGIN"] != "true" }));
         api.MapGet("/authentik", Authentik.Start).RequireRateLimiting("login");

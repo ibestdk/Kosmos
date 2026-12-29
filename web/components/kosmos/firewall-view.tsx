@@ -4,14 +4,15 @@ import { type Navigate, type Query, date, searchString, useRead } from "./api";
 import { Choice, Field, Fields, Panel, Pill, State } from "./shared";
 
 type Event = {
-  id: string; receivedAt: string; occurredAt?: string; firewall: string; kind: "Firewall" | "Suricata" | "HAProxy";
+  id: string; receivedAt: string; occurredAt?: string; firewall: string;
+  kind: "Firewall" | "Suricata" | "HAProxy" | "Audit" | "Gateway" | "Kernel" | "OpenVPN" | "Dns" | "Configd";
   action?: string; sourceIp: string; destinationIp?: string; destinationPort?: number; interface?: string;
   direction?: string; protocol?: string; rule?: string; signature?: string; frontend?: string;
   backend?: string; backendServer?: string; httpStatus?: number; durationMs?: number;
 };
 type Data = { until: string; items: Event[]; enabled: boolean;
   totals: { kind: string; action: string; count: number }[]; next?: { before: string; beforeId: string } };
-const sources = ["All events", "Firewall", "Suricata", "HAProxy"];
+const sources = ["All events", "Firewall", "Suricata", "HAProxy", "Audit", "Gateway", "Kernel", "OpenVPN", "Dns", "Configd"];
 const periods: [string, string][] = [["1", "Last hour"], ["24", "Last 24 hours"], ["72", "Last 3 days"],
   ["168", "Last 7 days"], ["720", "Last 30 days"]];
 

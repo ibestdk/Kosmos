@@ -2,7 +2,7 @@ name: kosmos-npm-agent
 
 services:
   kosmos-npm-agent:
-    image: ${KOSMOS_IMAGE_REPOSITORY:-ghcr.io/ibestdk/kosmos}-api:${KOSMOS_VERSION:-0.25.0}
+    image: ${KOSMOS_IMAGE_REPOSITORY:-ghcr.io/ibestdk/kosmos}-api:${KOSMOS_VERSION:-0.25.1}
     command: ["ingress-agent"]
     restart: unless-stopped
     environment:
@@ -12,12 +12,14 @@ services:
       KOSMOS_NODE_NAME: ${KOSMOS_NODE_NAME:-npm-prod}
       KOSMOS_CLUSTER_GROUP: ${KOSMOS_CLUSTER_GROUP:-npm-edge}
       NPM_DATA_DIR: /npm-data
+      NPM_LETSENCRYPT_DIR: /npm-letsencrypt
       KOSMOS_SPOOL_DIR: /var/lib/kosmos-agent
       KOSMOS_FLUSH_SECONDS: "2"
       KOSMOS_SNAPSHOT_SECONDS: "30"
     volumes:
-      # Zero-credential read-only mount of NPM /data directory (reads access logs, proxy_host/*.conf, and public fullchain.pem expiry only).
-      - ${NPM_DATA_HOST_DIR:-/opt/npm/data}:/npm-data:ro
+      # Zero-credential read-only mount of NPM /data & public Let's Encrypt cert expiry directories.
+      - ${NPM_DATA_HOST_DIR:-/opt/nginx-proxy-manager/data}:/npm-data:ro
+      - ${NPM_LETSENCRYPT_HOST_DIR:-/opt/nginx-proxy-manager/letsencrypt}:/npm-letsencrypt:ro
       - kosmos_npm_spool:/var/lib/kosmos-agent
     read_only: true
     tmpfs: ["/tmp"]

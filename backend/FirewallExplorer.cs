@@ -14,8 +14,10 @@ internal static class FirewallExplorer
     public static async Task<IResult> Get([AsParameters] Filters filters, Store db, IConfiguration config, CancellationToken ct)
     {
         if (!Address(filters.SourceIp, out var sourceIp) || !Address(filters.DestinationIp, out var destinationIp) ||
-            filters.Kind is not (null or "all" or "Firewall" or "Suricata" or "HAProxy") ||
-            filters.Action is not (null or "Blocked" or "Passed" or "Dropped" or "Detected") ||
+            filters.Kind is not (null or "all" or "Firewall" or "Suricata" or "HAProxy" or "Audit" or "Gateway" or "Kernel" or "OpenVPN" or "Dns" or "Configd") ||
+            filters.Action is not (null or "Blocked" or "Passed" or "Dropped" or "Detected" or "AuthFail" or "Login" or "ConfigChange"
+                or "GatewayDown" or "GatewayAlarm" or "GatewayUp" or "CarpMaster" or "CarpBackup" or "CarpEvent" or "LinkDown" or "LinkUp"
+                or "VpnConnect" or "VpnDisconnect" or "VpnAuthFail" or "DnsQuery" or "DnsBlocked" or "DnsError" or "ConfigReload" or "ConfigError") ||
             filters.Direction is not (null or "in" or "out") ||
             filters.Port is < 0 or > 65535 || filters.Status is < 100 or > 599 || filters.StatusFamily is < 1 or > 5 ||
             filters.Firewall?.Length > 200 || filters.Interface?.Length > 64 || filters.Protocol?.Length > 16 ||

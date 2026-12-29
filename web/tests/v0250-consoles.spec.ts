@@ -11,7 +11,36 @@ async function setupV0250Mocks(page: Page) {
       return route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: JSON.stringify({ username: "admin", role: "Admin", mfaEnabled: true, providers: [] }),
+        body: JSON.stringify({ username: "admin", role: "Admin", version: "0.25.1", mfaEnabled: true, providers: [] }),
+      });
+    }
+    if (path.endsWith("/integrations")) {
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify([
+          {
+            id: "int-1", name: "Traefik Edge 1", source: "traefik", instance: "traefik-edge-1", site: "ReadyIDC",
+            environment: "Production", keyActive: true, demo: false, failures: 0,
+            lastReceived: "2026-12-29T08:59:50Z", lastProcessed: "2026-12-29T08:59:50Z",
+            serverVersion: "0.25.1", agentVersion: "0.25.0", updateAvailable: true,
+            agentNodes: [{ nodeName: "traefik-1", provider: "traefik", agentVersion: "0.25.0", status: "Online", lastHeartbeatAt: "2026-12-29T08:59:50Z", routeCount: 505, updateAvailable: true }],
+          },
+          {
+            id: "int-2", name: "NPM Prod", source: "npm", instance: "npm-prod", site: "ReadyIDC",
+            environment: "Production", keyActive: true, demo: false, failures: 0,
+            lastReceived: "2026-12-29T08:59:51Z", lastProcessed: "2026-12-29T08:59:51Z",
+            serverVersion: "0.25.1", agentVersion: "0.25.1", updateAvailable: false,
+            agentNodes: [{ nodeName: "npm-prod", provider: "npm", agentVersion: "0.25.1", status: "Online", lastHeartbeatAt: "2026-12-29T08:59:51Z", routeCount: 20, updateAvailable: false }],
+          },
+        ]),
+      });
+    }
+    if (path.endsWith("/sites")) {
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify([{ name: "ReadyIDC", environment: "Production" }]),
       });
     }
     if (path.endsWith("/overview")) {
@@ -176,4 +205,10 @@ test("v0.25.0: renders KOSMOS Host VM Health & ISO 27001 widgets, Ingress Fleet 
   await page.getByRole("button", { name: "ISO 27001", exact: true }).click();
   await expect(page.getByRole("heading", { name: /ISO\/IEC 27001:2022 Compliance/ })).toBeVisible();
   await expect(page.getByRole("button", { name: "Export Auditor Evidence Pack" })).toBeVisible();
+
+  // 5. Verify KOSMOS version badge & Integrations Agent Version status pills
+  await expect(page.getByTestId("kosmos-version-badge")).toHaveText("v0.25.1");
+  await page.getByRole("button", { name: "Integrations", exact: true }).click();
+  await expect(page.getByText("v0.25.0 → Update")).toBeVisible();
+  await expect(page.getByText("v0.25.1 · Up to date")).toBeVisible();
 });

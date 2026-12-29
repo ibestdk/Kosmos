@@ -2,12 +2,14 @@ name: kosmos-netbird-router-agent
 
 services:
   kosmos-netbird-router-agent:
-    image: ${KOSMOS_IMAGE_REPOSITORY:-ghcr.io/ibestdk/kosmos}-api:${KOSMOS_VERSION:-0.25.0}
+    image: ${KOSMOS_IMAGE_REPOSITORY:-ghcr.io/ibestdk/kosmos}-api:${KOSMOS_VERSION:-0.25.1}
     command: ["ingress-agent"]
     restart: unless-stopped
-    # Shares the exact network namespace of the existing `netbird-router` container to read pre-NAT /proc/net/nf_conntrack
-    # without modifying or restarting netbird-router. Switch to `network_mode: host` if netbird-router uses host networking.
-    network_mode: ${NETBIRD_NETWORK_MODE:-container:netbird-router}
+    # Matches `netbird-router` network namespace (default `host`; use `container:netbird-router` if bridge-networked).
+    # Automatically reads /proc/net/nf_conntrack or falls back to Netlink (`conntrack -L -o extended`) on Ubuntu -kvm kernels.
+    network_mode: ${NETBIRD_NETWORK_MODE:-host}
+    # Required so CAP_NET_ADMIN is retained for Netlink conntrack queries while keeping read_only + cap_drop ALL.
+    user: "0:0"
     environment:
       KOSMOS_URL: ${KOSMOS_URL:?Set the central KOSMOS HTTPS URL}
       KOSMOS_INGESTION_KEY: ${KOSMOS_INGESTION_KEY:?Set the netbird-router integration key from KOSMOS Admin}

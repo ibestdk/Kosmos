@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { type Activity, type Page, date } from "./api";
+import { notifyError, notifySuccess } from "./toast";
 
 export function Panel({ title, children, action }: { title: string; children: ReactNode; action?: ReactNode }) {
   return <Card className="panel"><div className="panel-head"><h2>{title}</h2>{action}</div><div className="panel-body">{children}</div></Card>;
@@ -21,7 +22,7 @@ export function Pill({ children, tone }: { children: ReactNode; tone?: string })
   const raw = String(children);
   const status = raw.match(/^(?:HTTP )?([1-5])[0-9]{2}$/);
   const value = tone || (status ? status[1] === "5" ? "failed" : status[1] === "4" ? "medium" : status[1] === "2" ? "success" : "low" : raw);
-  return <Badge variant="outline" className="pill" data-tone={value.toLowerCase().replaceAll(" ", "-")}>
+  return <Badge variant="outline" className="pill" data-tone={value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}>
     <span aria-hidden className="dot" />{children}
   </Badge>;
 }
@@ -64,12 +65,16 @@ export function ActionForm({ children, submit, onSubmit, onSaved, className = "f
     try {
       await onSubmit(form);
       set({ busy: false, error: "", success: true });
+      notifySuccess(`${submit} completed.`);
       onSaved?.();
-    } catch (error) { set({ busy: false, error: error instanceof Error ? error.message : "Request failed.", success: false }); }
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : "Request failed.";
+      set({ busy: false, error: msg, success: false });
+      notifyError(msg, `${submit} failed`);
+    }
   }
   return <form className={className} onSubmit={handle}>{children}
     <div className="form-actions"><Button type="submit" disabled={status.busy}>{status.busy ? "Working…" : submit}</Button>
-      {status.error && <span role="alert" className="error">{status.error}</span>}
       {status.success && <span role="status" className="muted">Saved</span>}
     </div></form>;
 }

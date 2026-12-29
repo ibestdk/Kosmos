@@ -11,6 +11,7 @@ import { State } from "./shared";
 import { ConsoleErrorBoundary } from "./error-boundary";
 import { BootstrapForm } from "./setup";
 import { OperationsDesk } from "./operations";
+import { ToastViewport } from "./toast";
 import { Overview } from "./overview";
 import { AlertDetail, AlertList, AssetDetail, AssetList, IncidentDetail, Incidents } from "./views";
 import { Integrations, SettingsView, SitesPanel } from "./admin";
@@ -349,6 +350,10 @@ export function Console() {
         (!x.operate || user.role !== "Viewer")).map(({ title, view, icon: Icon }) =>
         <Button key={view} variant="ghost" className="nav-link" title={title} aria-label={title} aria-current={view === active ? "page" : undefined}
           onClick={() => view === "noc" ? changeRoute(nocHome.path) : changeRoute("/", { view })}><Icon size={17} /><span>{title}</span></Button>)}</nav>}
+      <div className="sidebar-version-row" title={`KOSMOS core ${user.version ? `v${user.version}` : "v0.25.1"}`}>
+        <span className="sidebar-version-label">KOSMOS core</span>
+        <span className="version-chip" data-testid="kosmos-version-badge">v{user.version || "0.25.1"}</span>
+      </div>
       <footer><div className="avatar" aria-hidden>{user.username[0]?.toUpperCase()}</div><div className="account"><strong>{user.username}</strong><span>{user.role}</span></div>
         <Button size="icon-sm" variant="ghost" aria-label="Sign out" onClick={logout}><LogOut /></Button></footer>
       {!sidebar.collapsed && <SidebarResize width={sidebar.width} onResize={sidebar.resize} />}
@@ -392,7 +397,7 @@ export function Console() {
         </div>
       </header>
       <main className="workspace-body" id="console-main" tabIndex={-1} ref={main} aria-busy={pending}>
-        <div className="connection" title="Live updates over SignalR"><span className={online ? "online" : ""} /><span role="status">{online ? "Live updates" : "Disconnected · polling"}</span><span className="timezone">Asia/Bangkok</span></div>
+        <div className="connection" title="Live updates over SignalR"><span className={online ? "online" : ""} /><span role="status">{online ? "Live updates" : "Disconnected · polling"}</span><span className="timezone">Asia/Bangkok</span><span className="version-chip">v{user.version || "0.25.1"}</span></div>
         {failed && <State error={failed} retry={loadUser} />}
         <div className="console-page" key={(noc?.path ?? "/") + ":" + view}>
           <ConsoleErrorBoundary resetKey={(noc?.path ?? "/") + ":" + view}>{content}</ConsoleErrorBoundary>
@@ -406,6 +411,7 @@ export function Console() {
       openPage={p => changeRoute(p.path)}
       navigate={navigate}
     />
+    <ToastViewport />
   </div>;
 }
 

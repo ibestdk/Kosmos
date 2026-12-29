@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Check, Copy } from "lucide-react";
+import { copyToClipboard } from "./clipboard";
 import { Button } from "@/components/ui/button";
 
 type Block =
@@ -94,9 +95,12 @@ function CodeBlock({ lang, content }: { lang: string; content: string }) {
           size="xs"
           variant="ghost"
           onClick={() => {
-            void navigator.clipboard?.writeText(content);
-            setCopied(true);
-            window.setTimeout(() => setCopied(false), 1500);
+            void copyToClipboard(content).then(ok => {
+              if (ok) {
+                setCopied(true);
+                window.setTimeout(() => setCopied(false), 1500);
+              }
+            });
           }}
         >
           {copied ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}

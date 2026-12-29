@@ -39,18 +39,18 @@ test("formats bytes, uptime, resource tones, parity percentage, and sparkline SV
   assert.ok(spark.startsWith("M 0.0 ") && spark.includes("L 120.0 "));
 });
 
-test("generates copyable deployment snippets for traefik, npm, k3s, and netbird-router agents", () => {
-  const tr = buildAgentDeploySnippet("traefik", "abc123", "https://kosmos.builk.id/");
-  assert.ok(tr && tr.includes("KOSMOS_INGRESS_PROVIDER=traefik") && tr.includes("TRAEFIK_CONFIG_HOST_DIR=/etc/traefik"));
+test("generates copyable dynamic deployment snippets for traefik, npm, k3s, and netbird-router agents", () => {
+  const tr = buildAgentDeploySnippet("traefik", "abc123", "https://kosmos.builk.id/", "traefik-edge-2");
+  assert.ok(tr && tr.includes("KOSMOS_INGRESS_PROVIDER=traefik") && tr.includes("KOSMOS_NODE_NAME=traefik-edge-2") && tr.includes("KOSMOS_CLUSTER_GROUP=traefik-edge"));
 
-  const npm = buildAgentDeploySnippet("npm", "abc123", "https://kosmos.builk.id");
-  assert.ok(npm && npm.includes("KOSMOS_INGRESS_PROVIDER=npm"));
+  const npm = buildAgentDeploySnippet("npm", "abc123", "https://kosmos.builk.id", "npm-prod");
+  assert.ok(npm && npm.includes("KOSMOS_INGRESS_PROVIDER=npm") && npm.includes("KOSMOS_NODE_NAME=npm-prod") && npm.includes("NPM_LETSENCRYPT_HOST_DIR="));
 
-  const k3s = buildAgentDeploySnippet("k3s", "abc123", "https://kosmos.builk.id");
-  assert.ok(k3s && k3s.includes("kubectl apply -f k8s/kosmos-k3s-agent.yaml"));
+  const k3s = buildAgentDeploySnippet("k3s", "abc123", "https://kosmos.builk.id", "k3s-softsquare");
+  assert.ok(k3s && k3s.includes("kubectl apply -f k8s/kosmos-k3s-agent.yaml") && k3s.includes("KOSMOS_NODE_NAME=\"k3s-softsquare\""));
 
-  const nb = buildAgentDeploySnippet("netbird-router", "abc123", "https://kosmos.builk.id");
-  assert.ok(nb && nb.includes("container:netbird-router"));
+  const nb = buildAgentDeploySnippet("netbird-router", "abc123", "https://kosmos.builk.id", "netbird-router-ready-02");
+  assert.ok(nb && nb.includes("NETBIRD_NETWORK_MODE=host") && nb.includes("KOSMOS_NODE_NAME=netbird-router-ready-02"));
 
   assert.equal(buildAgentDeploySnippet("zabbix", "abc123", "https://kosmos.builk.id"), null);
 });

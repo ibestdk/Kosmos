@@ -150,6 +150,10 @@ internal sealed class NetBirdLiveStore(IDataProtectionProvider protection, IHttp
         else if (!string.IsNullOrWhiteSpace(input.ApiToken))
         {
             var tokenTrimmed = input.ApiToken.Trim();
+            if (tokenTrimmed.StartsWith("Token ", StringComparison.OrdinalIgnoreCase))
+                tokenTrimmed = tokenTrimmed[6..].Trim();
+            else if (tokenTrimmed.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+                tokenTrimmed = tokenTrimmed[7..].Trim();
             if (tokenTrimmed.Length > 512)
                 return (false, "NetBird API token is too long.", null, false);
             var encrypted = _protector.Protect(tokenTrimmed);

@@ -139,7 +139,7 @@ export function NetBirdForensicsView({ query, navigate, revision }: {
           title="30-Day Pre-NAT VPN Client Activity"
           action={<a className="button-link" href={csvUrl} download="netbird-flows.csv"><Download size={14} /> Export CSV</a>}
         >
-          <div className="actions">
+          <div className="filter-bar-compact">
             <select aria-label="Flow window" value={flowHours} onChange={e => setFlowHours(e.target.value)}>
               <option value="24">Last 24h</option>
               <option value="168">Last 7 days</option>
@@ -176,12 +176,12 @@ export function NetBirdForensicsView({ query, navigate, revision }: {
                     <tbody>
                       {flows.value.items.map(f => (
                         <tr key={f.id}>
-                          <td>{date(f.occurredAt)}</td>
-                          <td>
+                          <td className="cell-nowrap">{date(f.occurredAt)}</td>
+                          <td className="cell-nowrap">
                             <strong>{f.userEmail || f.peerName || f.sourcePeerIp}</strong>
-                            <div className="muted"><code>{f.sourcePeerIp}</code>{f.peerName ? ` · ${f.peerName}` : ""}</div>
+                            <div className="muted"><code className="cell-mono">{f.sourcePeerIp}</code>{f.peerName ? ` · ${f.peerName}` : ""}</div>
                           </td>
-                          <td>{f.routerName}{f.natSourceIp && <div className="muted">NAT {f.natSourceIp}</div>}</td>
+                          <td className="cell-nowrap">{f.routerName}{f.natSourceIp && <div className="muted">NAT {f.natSourceIp}</div>}</td>
                           <td>
                             <strong>{f.matchedResource || f.destinationIp}</strong>
                             <div className="muted"><code>{f.destinationIp}:{f.destinationPort ?? "*"}</code> ({f.protocol.toUpperCase()})</div>

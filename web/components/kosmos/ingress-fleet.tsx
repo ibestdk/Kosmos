@@ -3,7 +3,9 @@ import { Check, Copy, FileCode2, GitCompare, Globe, RefreshCw, Search, ShieldAle
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { type Navigate, type Query, type User, date, request, searchString, useRead } from "./api";
+import { copyToClipboard } from "./clipboard";
 import { Panel, Pill, State } from "./shared";
+import { notifyError, notifySuccess } from "./toast";
 import { computeParityPct, formatBytes } from "./v0250-models";
 
 type FleetNode = {
@@ -75,7 +77,6 @@ export function IngressFleetView({ query, navigate, revision, user }: {
   const [nodeBId, setNodeBId] = useState("");
   const [driftLayer, setDriftLayer] = useState<"routes" | "files">("routes");
   const [copiedCmd, setCopiedCmd] = useState("");
-  const [policyNotice, setPolicyNotice] = useState("");
 
   // Logs filters
   const [logHours, setLogHours] = useState("24");
@@ -114,20 +115,25 @@ export function IngressFleetView({ query, navigate, revision, user }: {
     revision,
   );
 
-  function copyText(text: string, label: string) {
-    void navigator.clipboard?.writeText(text).catch(() => undefined);
-    setCopiedCmd(label);
-    window.setTimeout(() => setCopiedCmd(cur => (cur === label ? "" : cur)), 1800);
+  async function copyText(text: string, label: string) {
+    const ok = await copyToClipboard(text);
+    if (ok) {
+      setCopiedCmd(label);
+      notifySuccess("Command copied to clipboard.");
+      window.setTimeout(() => setCopiedCmd(cur => (cur === label ? "" : cur)), 1800);
+    } else {
+      notifyError("Clipboard copy failed. Select and copy manually.", "Clipboard unavailable");
+    }
   }
 
   async function toggleDriftMode(id: string, nextMode: "ActiveActive" | "SplitRole") {
     try {
       await request(`/ingress/nodes/${id}/policy`, "PUT", { driftMode: nextMode });
-      setPolicyNotice(`Drift mode updated to ${nextMode}.`);
+      notifySuccess(`Drift mode updated to ${nextMode}.`);
       drift.refresh();
       fleet.refresh();
     } catch (e) {
-      setPolicyNotice(e instanceof Error ? e.message : "Could not update policy.");
+      notifyError(e instanceof Error ? e.message : "Could not update policy.");
     }
   }
 
@@ -180,13 +186,13 @@ export function IngressFleetView({ query, navigate, revision, user }: {
                           <td><strong>{n.nodeName}</strong><div className="muted">{n.site} · {n.clusterGroup}</div></td>
                           <td><Pill>{n.provider}</Pill></td>
                           <td><Pill>{n.watchdogOffline ? "Offline" : n.status}</Pill></td>
-                          <td>{n.version || "—"}<div className="muted">agent {n.agentVersion || "—"}</div></td>
-                          <td>{n.routeCount.toLocaleString()} / {n.fileCount.toLocaleString()}</td>
+                          <td className="cell-nowrap">{n.version || "—"}<div className="muted">agent {n.agentVersion || "—"}</div></td>
+                          <td className="cell-nowrap">{n.routeCount.toLocaleString()} / {n.fileCount.toLocaleString()}</td>
                           <td>{n.errorCount > 0 ? <strong className="error">{n.errorCount}</strong> : "0"}</td>
-                          <td>{n.requests.toLocaleString()} <span className="muted">({n.rps} rps)</span></td>
-                          <td>{n.errors5xx} / {n.suspicious}</td>
-                          <td>{formatBytes(n.spoolBytes)}</td>
-                          <td>{date(n.lastHeartbeatAt)}</td>
+                          <td className="cell-nowrap">{n.requests.toLocaleString()} <span className="muted">({n.rps} rps)</span></td>
+                          <td className="cell-nowrap">{n.errors5xx} / {n.suspicious}</td>
+                          <td className="cell-nowrap">{formatBytes(n.spoolBytes)}</td>
+                          <td className="cell-nowrap">{date(n.lastHeartbeatAt)}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -200,7 +206,7 @@ export function IngressFleetView({ query, navigate, revision, user }: {
 
       {tab === "routes" && (
         <Panel title="Web & Domain Catalog" action={<span className="muted">{routes.value ? `${routes.value.total.toLocaleString()} routes` : ""}</span>}>
-          <div className="actions">
+          <div className="filter-bar-compact">
             <Input value={routeSearch} onChange={e => setRouteSearch(e.target.value)} placeholder="Search domain, router, backend IP…" aria-label="Search routes" />
             <select aria-label="Filter provider" value={providerFilter} onChange={e => setProviderFilter(e.target.value)}>
               <option value="">All providers</option>
@@ -281,7 +287,6 @@ export function IngressFleetView({ query, navigate, revision, user }: {
           <Panel title="Node Parity & Drift Comparator"><State>{drift.value.message || "Add at least two ingress nodes to compare parity."}</State></Panel>
         ) : (
           <div className="stack">
-            {policyNotice && <p role="status" className="dashboard-notice">{policyNotice}</p>}
             <Panel
               title="Node Parity & Sync Drift Comparator"
               action={
@@ -314,6 +319,9 @@ export function IngressFleetView({ query, navigate, revision, user }: {
                 <div className="metric-card"><span>Only on {drift.value.comparison.nodeB.nodeName}</span><strong>{drift.value.comparison.routeSummary.onlyNodeB}</strong></div>
                 <div className="metric-card"><span>Config Mismatch</span><strong>{drift.value.comparison.routeSummary.mismatch}</strong></div>
                 <div className="metric-card"><span>YAML File Hash Drift</span><strong>{drift.value.comparison.fileSummary.hashMismatch + drift.value.comparison.fileSummary.onlyNodeA + drift.value.comparison.fileSummary.onlyNodeB}</strong></div>
+              </div>
+              <div className="parity-bar-track" aria-label="Route parity percentage">
+                <div className="parity-bar-fill" style={{ width: `${computeParityPct(drift.value.comparison.routeSummary.synced, drift.value.comparison.routeSummary.total)}%` }} />
               </div>
 
               <div className="actions">
@@ -392,7 +400,7 @@ export function IngressFleetView({ query, navigate, revision, user }: {
 
       {tab === "logs" && (
         <Panel title="30-Day Forensic Access Logs" action={<span className="muted">100% full request retention</span>}>
-          <div className="actions">
+          <div className="filter-bar-compact">
             <select aria-label="Log window" value={logHours} onChange={e => setLogHours(e.target.value)}>
               <option value="1">Last 1h</option>
               <option value="24">Last 24h</option>
@@ -420,14 +428,14 @@ export function IngressFleetView({ query, navigate, revision, user }: {
                 <tbody>
                   {logs.value.items.map(l => (
                     <tr key={l.id}>
-                      <td>{date(l.occurredAt)}</td>
-                      <td><Pill>{l.provider}</Pill> {l.nodeName || "—"}</td>
-                      <td><code>{l.clientIp}</code></td>
+                      <td className="cell-nowrap">{date(l.occurredAt)}</td>
+                      <td className="cell-nowrap"><Pill>{l.provider}</Pill> {l.nodeName || "—"}</td>
+                      <td className="cell-nowrap"><code className="cell-mono">{l.clientIp}</code></td>
                       <td><strong>{l.method || "GET"}</strong> {l.host}<code>{l.path || "/"}</code>{l.userAgent && <div className="muted">{l.userAgent}</div>}</td>
-                      <td><Pill>{String(l.status)}</Pill></td>
-                      <td>{l.durationMs.toFixed(1)} ms</td>
-                      <td>{l.attackTag ? <Pill>{l.attackTag}</Pill> : "—"}</td>
-                      <td>
+                      <td className="cell-nowrap"><Pill>{String(l.status)}</Pill></td>
+                      <td className="cell-nowrap">{l.durationMs.toFixed(1)} ms</td>
+                      <td className="cell-nowrap">{l.attackTag ? <Pill>{l.attackTag}</Pill> : "—"}</td>
+                      <td className="cell-nowrap">
                         <div className="actions">
                           <Button size="xs" variant="ghost" onClick={() => navigate("investigation", { ip: l.clientIp, hours: logHours })}>
                             <Search size={12} /> IP

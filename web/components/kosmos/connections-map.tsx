@@ -5,6 +5,8 @@ import { Check, Copy, Minus, Pause, Play, Plus, RotateCcw, Search, ShieldAlert, 
 import { feature } from "topojson-client";
 import type { GeometryCollection, Topology } from "topojson-specification";
 import atlas from "world-atlas/countries-110m.json";
+import { copyToClipboard } from "./clipboard";
+import { notifySuccess } from "./toast";
 import { Country } from "./country";
 import { Button } from "@/components/ui/button";
 import { useRead } from "./api";
@@ -94,9 +96,13 @@ export function ConnectionsMap({
   );
   const drilldownItems = Array.isArray(drilldown.value?.items) ? drilldown.value.items : null;
   const copyIp = useCallback((ip: string) => {
-    void navigator.clipboard?.writeText(ip).catch(() => undefined);
-    setCopiedIp(ip);
-    window.setTimeout(() => setCopiedIp(cur => (cur === ip ? null : cur)), 1600);
+    void copyToClipboard(ip).then(ok => {
+      if (ok) {
+        setCopiedIp(ip);
+        notifySuccess(`Copied ${ip}`);
+        window.setTimeout(() => setCopiedIp(cur => (cur === ip ? null : cur)), 1600);
+      }
+    });
   }, []);
   const countries = Array.isArray(value?.countries) ? value.countries : undefined;
   const totalCount = typeof value?.total === "number" ? value.total : null;

@@ -1,7 +1,9 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
@@ -17,9 +19,19 @@ namespace Kosmos;
 /// </summary>
 internal static partial class IngressAgentRunner
 {
-    private const string AgentVersion = "0.25.0";
+    internal static readonly string AgentVersion = ResolveAgentVersion();
     private const long DefaultSpoolLimitBytes = 64L * 1024 * 1024;
     private static readonly JsonSerializerOptions JsonOpts = new(JsonSerializerDefaults.Web);
+
+    private static string ResolveAgentVersion()
+    {
+        var raw = typeof(IngressAgentRunner).Assembly
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
+            ?? typeof(IngressAgentRunner).Assembly.GetName().Version?.ToString(3)
+            ?? "0.25.1";
+        var plus = raw.IndexOf('+');
+        return plus > 0 ? raw[..plus] : raw;
+    }
 
     [GeneratedRegex(@"^\[(?<time>[^\]]+)\]\s+-\s+(?<status>\d{3})\s+(?<upstatus>\d{3}|-)\s+-\s+(?<method>[A-Z]+)\s+(?<scheme>https?)\s+(?<host>\S+)\s+""(?<path>[^""]*)""\s+\[Client\s+(?<ip>[^\]]+)\].*?\[Sent-to\s+(?<backend>[^\]]+)\]\s+""(?<ua>[^""]*)""", RegexOptions.CultureInvariant)]
     private static partial Regex NpmAccessLogRegex();
@@ -213,36 +225,30 @@ internal static partial class IngressAgentRunner
 
         try
         {
-            var svcJson = await localHttp.GetStringAsync($"{apiBase}/api/http/services", ct);
-            using var svcDoc = JsonDocument.Parse(svcJson);
-            if (svcDoc.RootElement.ValueKind == JsonValueKind.Array)
+            var services = await FetchTraefikPaginatedArrayAsync(localHttp, apiBase, "/api/http/services", ct);
+            serviceCount = services.Count;
+            foreach (var svc in services)
             {
-                serviceCount = svcDoc.RootElement.GetArrayLength();
-                foreach (var svc in svcDoc.RootElement.EnumerateArray())
+                var name = svc.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "";
+                if (string.IsNullOrEmpty(name)) continue;
+                var servers = new List<string>();
+                if (svc.TryGetProperty("loadBalancer", out var lb) && lb.TryGetProperty("servers", out var srvArr) && srvArr.ValueKind == JsonValueKind.Array)
                 {
-                    var name = svc.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "";
-                    if (string.IsNullOrEmpty(name)) continue;
-                    var servers = new List<string>();
-                    if (svc.TryGetProperty("loadBalancer", out var lb) && lb.TryGetProperty("servers", out var srvArr) && srvArr.ValueKind == JsonValueKind.Array)
+                    foreach (var srv in srvArr.EnumerateArray())
                     {
-                        foreach (var srv in srvArr.EnumerateArray())
-                        {
-                            if (srv.TryGetProperty("url", out var u) && !string.IsNullOrWhiteSpace(u.GetString()))
-                                servers.Add(u.GetString()!.Trim());
-                        }
+                        if (srv.TryGetProperty("url", out var u) && !string.IsNullOrWhiteSpace(u.GetString()))
+                            servers.Add(u.GetString()!.Trim());
                     }
-                    serviceBackends[name] = [.. servers];
                 }
+                serviceBackends[name] = [.. servers];
             }
         }
         catch { /* optional */ }
 
         try
         {
-            var mwJson = await localHttp.GetStringAsync($"{apiBase}/api/http/middlewares", ct);
-            using var mwDoc = JsonDocument.Parse(mwJson);
-            if (mwDoc.RootElement.ValueKind == JsonValueKind.Array)
-                middlewareCount = mwDoc.RootElement.GetArrayLength();
+            var middlewares = await FetchTraefikPaginatedArrayAsync(localHttp, apiBase, "/api/http/middlewares", ct);
+            middlewareCount = middlewares.Count;
         }
         catch { /* optional */ }
 
@@ -251,55 +257,51 @@ internal static partial class IngressAgentRunner
 
         try
         {
-            var rtrJson = await localHttp.GetStringAsync($"{apiBase}/api/http/routers", ct);
-            using var rtrDoc = JsonDocument.Parse(rtrJson);
-            if (rtrDoc.RootElement.ValueKind == JsonValueKind.Array)
+            var routers = await FetchTraefikPaginatedArrayAsync(localHttp, apiBase, "/api/http/routers", ct);
+            foreach (var rtr in routers)
             {
-                foreach (var rtr in rtrDoc.RootElement.EnumerateArray())
-                {
-                    var name = rtr.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "";
-                    if (string.IsNullOrEmpty(name)) continue;
-                    var rule = rtr.TryGetProperty("rule", out var ru) ? ru.GetString() ?? "" : "";
-                    var svcName = rtr.TryGetProperty("service", out var sv) ? sv.GetString() ?? "" : "";
-                    var provider = rtr.TryGetProperty("provider", out var pr) ? pr.GetString() ?? "" : "";
-                    var status = rtr.TryGetProperty("status", out var st) ? st.GetString() ?? "enabled" : "enabled";
-                    var entryPoints = ReadStringArray(rtr, "entryPoints");
-                    var middlewares = ReadStringArray(rtr, "middlewares");
-                    var errors = ReadStringArray(rtr, "error");
-                    var tlsEnabled = rtr.TryGetProperty("tls", out var tlsEl) && tlsEl.ValueKind == JsonValueKind.Object;
-                    var certResolver = tlsEnabled && tlsEl.TryGetProperty("certResolver", out var cr) ? cr.GetString() ?? "" : "";
-                    var baseRouterName = name.Contains('@') ? name[..name.IndexOf('@')] : name;
-                    routerProjectMap.TryGetValue(baseRouterName, out var fileMeta);
+                var name = rtr.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "";
+                if (string.IsNullOrEmpty(name)) continue;
+                var rule = rtr.TryGetProperty("rule", out var ru) ? ru.GetString() ?? "" : "";
+                var svcName = rtr.TryGetProperty("service", out var sv) ? sv.GetString() ?? "" : "";
+                var provider = rtr.TryGetProperty("provider", out var pr) ? pr.GetString() ?? "" : "";
+                var status = rtr.TryGetProperty("status", out var st) ? st.GetString() ?? "enabled" : "enabled";
+                var entryPoints = ReadStringArray(rtr, "entryPoints");
+                var middlewares = ReadStringArray(rtr, "middlewares");
+                var errors = ReadStringArray(rtr, "error");
+                var tlsEnabled = rtr.TryGetProperty("tls", out var tlsEl) && tlsEl.ValueKind == JsonValueKind.Object;
+                var certResolver = tlsEnabled && tlsEl.TryGetProperty("certResolver", out var cr) ? cr.GetString() ?? "" : "";
+                var baseRouterName = name.Contains('@') ? name[..name.IndexOf('@')] : name;
+                routerProjectMap.TryGetValue(baseRouterName, out var fileMeta);
 
-                    var fullSvcKey = svcName.Contains('@') ? svcName : $"{svcName}@{provider}";
-                    serviceBackends.TryGetValue(svcName, out var backends);
-                    backends ??= serviceBackends.GetValueOrDefault(fullSvcKey) ?? [];
+                var fullSvcKey = svcName.Contains('@') ? svcName : $"{svcName}@{provider}";
+                serviceBackends.TryGetValue(svcName, out var backends);
+                backends ??= serviceBackends.GetValueOrDefault(fullSvcKey) ?? [];
 
-                    var normStatus = status.Equals("enabled", StringComparison.OrdinalIgnoreCase) && errors.Length == 0
-                        ? "Enabled"
-                        : errors.Length > 0 ? "Error" : "Warning";
+                var normStatus = status.Equals("enabled", StringComparison.OrdinalIgnoreCase) && errors.Length == 0
+                    ? "Enabled"
+                    : errors.Length > 0 ? "Error" : "Warning";
 
-                    routes.Add(new IngressPlatform.SnapshotRouteInput(
-                        RouteKey: $"http:{name}",
-                        Name: name,
-                        ProjectGroup: fileMeta.ProjectGroup ?? provider,
-                        SourceFile: fileMeta.RelativePath ?? "",
-                        Protocol: "http",
-                        Domains: IngressAuditEngine.ExtractDomainsFromRule(rule),
-                        Rule: rule,
-                        EntryPoints: entryPoints,
-                        ServiceName: svcName,
-                        BackendTargets: backends,
-                        Middlewares: middlewares,
-                        TlsEnabled: tlsEnabled,
-                        CertResolver: certResolver,
-                        CertExpiresAt: null,
-                        Status: normStatus,
-                        Errors: errors,
-                        Warnings: [],
-                        ReadyEndpoints: null,
-                        TotalEndpoints: null));
-                }
+                routes.Add(new IngressPlatform.SnapshotRouteInput(
+                    RouteKey: $"http:{name}",
+                    Name: name,
+                    ProjectGroup: fileMeta.ProjectGroup ?? provider,
+                    SourceFile: fileMeta.RelativePath ?? "",
+                    Protocol: "http",
+                    Domains: IngressAuditEngine.ExtractDomainsFromRule(rule),
+                    Rule: rule,
+                    EntryPoints: entryPoints,
+                    ServiceName: svcName,
+                    BackendTargets: backends,
+                    Middlewares: middlewares,
+                    TlsEnabled: tlsEnabled,
+                    CertResolver: certResolver,
+                    CertExpiresAt: null,
+                    Status: normStatus,
+                    Errors: errors,
+                    Warnings: [],
+                    ReadyEndpoints: null,
+                    TotalEndpoints: null));
             }
         }
         catch (Exception ex)
@@ -310,6 +312,52 @@ internal static partial class IngressAgentRunner
         return new IngressPlatform.SnapshotInput(
             "traefik", nodeName, clusterGroup, version, AgentVersion, serviceCount, middlewareCount, spoolBytes, droppedEvents,
             [.. routes], [.. files], null);
+    }
+
+    /// <summary>
+    /// Fetches all pages from Traefik v3 paginated API endpoints (default 100 items/page)
+    /// by following X-Next-Page response headers until exhausted (capped at 50 pages / 5,000 items).
+    /// </summary>
+    internal static async Task<List<JsonElement>> FetchTraefikPaginatedArrayAsync(
+        HttpClient client, string apiBase, string path, CancellationToken ct)
+    {
+        var items = new List<JsonElement>();
+        var page = 1;
+        const int perPage = 100;
+        const int maxPages = 50;
+
+        while (page <= maxPages)
+        {
+            using var resp = await client.GetAsync($"{apiBase}{path}?page={page}&per_page={perPage}", ct);
+            resp.EnsureSuccessStatusCode();
+            var raw = await resp.Content.ReadAsStringAsync(ct);
+            using var doc = JsonDocument.Parse(raw);
+            if (doc.RootElement.ValueKind != JsonValueKind.Array) break;
+
+            var count = 0;
+            foreach (var el in doc.RootElement.EnumerateArray())
+            {
+                items.Add(el.Clone());
+                count++;
+            }
+
+            if (resp.Headers.TryGetValues("X-Next-Page", out var nextVals))
+            {
+                var nextStr = nextVals.FirstOrDefault()?.Trim();
+                if (!string.IsNullOrEmpty(nextStr) && int.TryParse(nextStr, out var nextPage) && nextPage > page)
+                {
+                    page = nextPage;
+                    continue;
+                }
+                break;
+            }
+
+            // Fallback if proxy strips X-Next-Page: stop when a partial page (< perPage) is returned
+            if (count < perPage) break;
+            page++;
+        }
+
+        return items;
     }
 
     private static List<IngressPlatform.SnapshotFileInput> ScanTraefikConfigFiles(
@@ -429,8 +477,11 @@ internal static partial class IngressAgentRunner
                     if (certMatch.Success)
                     {
                         var certPath = certMatch.Groups[1].Value.Trim();
-                        // Remap /etc/letsencrypt -> /npm-data/letsencrypt or /data -> /npm-data (reads PUBLIC cert only!)
-                        var mapped = certPath.Replace("/etc/letsencrypt", Path.Combine(npmDataDir, "letsencrypt"))
+                        var letsEncryptDir = Environment.GetEnvironmentVariable("NPM_LETSENCRYPT_DIR");
+                        if (string.IsNullOrWhiteSpace(letsEncryptDir))
+                            letsEncryptDir = Directory.Exists("/npm-letsencrypt") ? "/npm-letsencrypt" : Path.Combine(npmDataDir, "letsencrypt");
+                        // Remap /etc/letsencrypt -> NPM_LETSENCRYPT_DIR or /data -> /npm-data (reads PUBLIC cert only!)
+                        var mapped = certPath.Replace("/etc/letsencrypt", letsEncryptDir)
                                              .Replace("/data", npmDataDir);
                         if (!mapped.Contains("privkey", StringComparison.OrdinalIgnoreCase) && File.Exists(mapped))
                         {
@@ -713,63 +764,74 @@ internal static partial class IngressAgentRunner
         var overlayPrefix = Environment.GetEnvironmentVariable("NETBIRD_OVERLAY_PREFIX") ?? "100.72.";
         var endpoint = $"{serverUrl}/api/v1/ingest/netbird/flows";
         var prevBytes = new Dictionary<string, (long Sent, long Recv)>(StringComparer.Ordinal);
+        var lastHeartbeatAt = DateTimeOffset.MinValue;
+        var mode = File.Exists(conntrackPath) ? $"procfs:{conntrackPath}" : "netlink:conntrack";
 
-        Console.WriteLine($"[kosmos-ingress-agent] NetBird router pre-NAT collector reading {conntrackPath} (prefix={overlayPrefix})");
+        Console.WriteLine($"[kosmos-ingress-agent] NetBird router pre-NAT collector mode={mode} prefix={overlayPrefix}");
 
         while (!ct.IsCancellationRequested)
         {
             await DrainSpoolAsync(http, endpoint, spoolDir, "nbflow-", ct);
             try
             {
-                if (File.Exists(conntrackPath))
+                var lines = await ReadConntrackLinesAsync(conntrackPath, ct);
+                var now = DateTimeOffset.UtcNow;
+                var flows = new List<NetBirdForensics.FlowIngestItem>();
+                var seenKeys = new HashSet<string>(StringComparer.Ordinal);
+
+                foreach (var line in lines)
                 {
-                    var lines = await File.ReadAllLinesAsync(conntrackPath, ct);
-                    var now = DateTimeOffset.UtcNow;
-                    var flows = new List<NetBirdForensics.FlowIngestItem>();
-                    var seenKeys = new HashSet<string>(StringComparer.Ordinal);
+                    var parsed = ParseConntrackLine(line, overlayPrefix);
+                    if (parsed is null) continue;
+                    var key = $"{parsed.Proto}|{parsed.SrcIp}:{parsed.SrcPort}|{parsed.DstIp}:{parsed.DstPort}";
+                    seenKeys.Add(key);
 
-                    foreach (var line in lines)
+                    var prev = prevBytes.GetValueOrDefault(key);
+                    var deltaSent = parsed.BytesSent >= prev.Sent ? parsed.BytesSent - prev.Sent : parsed.BytesSent;
+                    var deltaRecv = parsed.BytesRecv >= prev.Recv ? parsed.BytesRecv - prev.Recv : parsed.BytesRecv;
+                    prevBytes[key] = (parsed.BytesSent, parsed.BytesRecv);
+
+                    if (prev.Sent == 0 && prev.Recv == 0 || deltaSent > 0 || deltaRecv > 0)
                     {
-                        var parsed = ParseConntrackLine(line, overlayPrefix);
-                        if (parsed is null) continue;
-                        var key = $"{parsed.Proto}|{parsed.SrcIp}:{parsed.SrcPort}|{parsed.DstIp}:{parsed.DstPort}";
-                        seenKeys.Add(key);
-
-                        var prev = prevBytes.GetValueOrDefault(key);
-                        var deltaSent = parsed.BytesSent >= prev.Sent ? parsed.BytesSent - prev.Sent : parsed.BytesSent;
-                        var deltaRecv = parsed.BytesRecv >= prev.Recv ? parsed.BytesRecv - prev.Recv : parsed.BytesRecv;
-                        prevBytes[key] = (parsed.BytesSent, parsed.BytesRecv);
-
-                        if (prev.Sent == 0 && prev.Recv == 0 || deltaSent > 0 || deltaRecv > 0)
-                        {
-                            var eventId = IngressAuditEngine.ComputeSha256($"{routerName}|{key}|{now.ToUnixTimeSeconds() / 10}|{parsed.BytesSent}|{parsed.BytesRecv}");
-                            flows.Add(new NetBirdForensics.FlowIngestItem(
-                                EventId: eventId,
-                                OccurredAt: now,
-                                SourcePeerIp: parsed.SrcIp,
-                                SourcePort: parsed.SrcPort,
-                                NatSourceIp: parsed.NatSrcIp,
-                                NatSourcePort: parsed.NatSrcPort,
-                                DestinationIp: parsed.DstIp,
-                                DestinationPort: parsed.DstPort,
-                                Protocol: parsed.Proto,
-                                BytesSent: deltaSent,
-                                BytesReceived: deltaRecv,
-                                DurationMs: flushSeconds * 1000.0,
-                                Action: "Allowed"));
-                        }
+                        var eventId = IngressAuditEngine.ComputeSha256($"{routerName}|{key}|{now.ToUnixTimeSeconds() / 10}|{parsed.BytesSent}|{parsed.BytesRecv}");
+                        flows.Add(new NetBirdForensics.FlowIngestItem(
+                            EventId: eventId,
+                            OccurredAt: now,
+                            SourcePeerIp: parsed.SrcIp,
+                            SourcePort: parsed.SrcPort,
+                            NatSourceIp: parsed.NatSrcIp,
+                            NatSourcePort: parsed.NatSrcPort,
+                            DestinationIp: parsed.DstIp,
+                            DestinationPort: parsed.DstPort,
+                            Protocol: parsed.Proto,
+                            BytesSent: deltaSent,
+                            BytesReceived: deltaRecv,
+                            DurationMs: flushSeconds * 1000.0,
+                            Action: "Allowed"));
                     }
+                }
 
-                    foreach (var stale in prevBytes.Keys.Where(k => !seenKeys.Contains(k)).ToArray())
-                        prevBytes.Remove(stale);
+                foreach (var stale in prevBytes.Keys.Where(k => !seenKeys.Contains(k)).ToArray())
+                    prevBytes.Remove(stale);
 
+                if (flows.Count > 0)
+                {
                     for (var i = 0; i < flows.Count; i += 250)
                     {
                         var chunk = flows.Skip(i).Take(250).ToArray();
                         var batch = new NetBirdForensics.FlowBatchInput(routerName, AgentVersion, chunk);
                         if (!await PostGzipJsonAsync(http, endpoint, batch, ct))
                             SpoolPayload(spoolDir, "nbflow-", batch);
+                        else
+                            lastHeartbeatAt = now;
                     }
+                }
+                else if (now - lastHeartbeatAt >= TimeSpan.FromSeconds(30))
+                {
+                    // Send lightweight heartbeat so KOSMOS tracks Online status & AgentVersion even when idle
+                    var hb = new NetBirdForensics.FlowBatchInput(routerName, AgentVersion, []);
+                    if (await PostGzipJsonAsync(http, endpoint, hb, ct))
+                        lastHeartbeatAt = now;
                 }
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
@@ -779,6 +841,33 @@ internal static partial class IngressAgentRunner
 
             await Task.Delay(TimeSpan.FromSeconds(Math.Max(2, flushSeconds)), ct);
         }
+    }
+
+    private static async Task<string[]> ReadConntrackLinesAsync(string procPath, CancellationToken ct)
+    {
+        if (File.Exists(procPath))
+            return await File.ReadAllLinesAsync(procPath, ct);
+
+        // Fallback for Linux kernels compiled without CONFIG_NF_CONNTRACK_PROCFS (e.g. Ubuntu 22.04 -kvm)
+        var psi = new ProcessStartInfo("conntrack", "-L -o extended")
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+        using var proc = Process.Start(psi);
+        if (proc is null) return [];
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeoutCts.CancelAfter(TimeSpan.FromSeconds(8));
+        var stdoutTask = proc.StandardOutput.ReadToEndAsync(timeoutCts.Token);
+        var stderrTask = proc.StandardError.ReadToEndAsync(timeoutCts.Token);
+        await proc.WaitForExitAsync(timeoutCts.Token);
+        var stdout = await stdoutTask;
+        var stderr = await stderrTask;
+        if (proc.ExitCode != 0 && !string.IsNullOrWhiteSpace(stderr) && !stderr.Contains("0 flow entries", StringComparison.OrdinalIgnoreCase))
+            Console.Error.WriteLine($"[kosmos-ingress-agent] conntrack -L exited {proc.ExitCode}: {stderr.Trim()}");
+        return string.IsNullOrWhiteSpace(stdout) ? [] : stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries);
     }
 
     internal sealed record ConntrackFlow(string Proto, string SrcIp, int SrcPort, string DstIp, int DstPort, string? NatSrcIp, int? NatSrcPort, long BytesSent, long BytesRecv);
@@ -845,7 +934,7 @@ internal static partial class IngressAgentRunner
             var root = doc.RootElement;
             if (!root.TryGetProperty("StartUTC", out var startEl) || !DateTimeOffset.TryParse(startEl.GetString(), out var occurredAt))
                 return null;
-            var clientIp = root.TryGetProperty("ClientHost", out var ch) ? ch.GetString() ?? "" : "";
+            var clientIp = ExtractTraefikClientIp(root);
             var host = root.TryGetProperty("RequestHost", out var rh) ? rh.GetString() ?? "" : "";
             var status = root.TryGetProperty("DownstreamStatus", out var ds) ? ds.GetInt32() : 0;
             if (!IPAddress.TryParse(clientIp, out _) || string.IsNullOrWhiteSpace(host) || status < 100) return null;
@@ -1019,6 +1108,42 @@ internal static partial class IngressAgentRunner
             await Task.Delay(TimeSpan.FromSeconds(30), ct);
     }
 
+    internal static string ExtractTraefikClientIp(JsonElement root)
+    {
+        var raw = root.TryGetProperty("ClientHost", out var ch) ? ch.GetString()?.Trim() ?? "" : "";
+        if (!IPAddress.TryParse(raw, out var parsed) || IsPrivateOrLoopback(parsed))
+        {
+            foreach (var headerName in new[] { "request_Cf-Connecting-Ip", "request_CF-Connecting-IP", "request_X-Forwarded-For", "request_X-Real-Ip", "request_X-Real-IP" })
+            {
+                if (!root.TryGetProperty(headerName, out var hdr) || hdr.ValueKind != JsonValueKind.String) continue;
+                var val = hdr.GetString();
+                if (string.IsNullOrWhiteSpace(val)) continue;
+                foreach (var candidate in val.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                {
+                    if (IPAddress.TryParse(candidate, out var candIp))
+                        return candIp.ToString();
+                }
+            }
+        }
+        return raw;
+    }
+
+    internal static bool IsPrivateOrLoopback(IPAddress ip)
+    {
+        if (IPAddress.IsLoopback(ip)) return true;
+        if (ip.IsIPv4MappedToIPv6) ip = ip.MapToIPv4();
+        var bytes = ip.GetAddressBytes();
+        if (bytes.Length == 4)
+        {
+            return bytes[0] == 10
+                || (bytes[0] == 172 && bytes[1] >= 16 && bytes[1] <= 31)
+                || (bytes[0] == 192 && bytes[1] == 168)
+                || (bytes[0] == 100 && bytes[1] >= 64 && bytes[1] <= 127)
+                || (bytes[0] == 169 && bytes[1] == 254);
+        }
+        return bytes.Length == 16 && ((bytes[0] & 0xFE) == 0xFC || (bytes[0] == 0xFE && (bytes[1] & 0xC0) == 0x80));
+    }
+
     private static async Task<bool> PostGzipJsonAsync<T>(HttpClient http, string url, T payload, CancellationToken ct)
     {
         try
@@ -1033,9 +1158,25 @@ internal static partial class IngressAgentRunner
             content.Headers.ContentEncoding.Add("gzip");
 
             using var resp = await http.PostAsync(url, content, ct);
-            return resp.IsSuccessStatusCode;
+            if (!resp.IsSuccessStatusCode)
+            {
+                var body = "";
+                try
+                {
+                    body = await resp.Content.ReadAsStringAsync(ct);
+                    if (body.Length > 240) body = body[..240] + "...";
+                }
+                catch { /* ignore body read error */ }
+                Console.Error.WriteLine($"[kosmos-ingress-agent] POST {url} failed: HTTP {(int)resp.StatusCode} {resp.ReasonPhrase}{(string.IsNullOrWhiteSpace(body) ? "" : $" | {body.Trim()}")}");
+                return false;
+            }
+            return true;
         }
-        catch { return false; }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            Console.Error.WriteLine($"[kosmos-ingress-agent] POST {url} error ({ex.GetType().Name}): {ex.Message}");
+            return false;
+        }
     }
 
     private static void SpoolPayload<T>(string spoolDir, string prefix, T payload)

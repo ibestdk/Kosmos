@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { date, levels, request, searchString, useRead, type Query } from "./api";
 import { TimeChart } from "./chart-widget";
+import { copyToClipboard } from "./clipboard";
+import { notifyError, notifySuccess } from "./toast";
 import { ActionForm, Choice, Field, Fields, Panel, Pill, State, field } from "./shared";
 
 type Result = { outcome: string; statusCode?: number; durationMs: number; certificateUntil?: string; reason?: string };
@@ -177,10 +179,12 @@ function ManageProbes({ probes, error, refresh }: { probes?: Probe[]; error?: st
     {token && <div className="stack">
       <label className="field"><span>One-time probe token</span><input readOnly value={token} onFocus={e => e.currentTarget.select()} /></label>
       <div className="actions">
-        {globalThis.navigator?.clipboard && <Button type="button" size="sm" variant="outline" onClick={async () => {
-          try { await navigator.clipboard.writeText(token); setCopied(true); }
-          catch { setCopied(false); }
-        }}>{copied ? "Copied" : "Copy token"}</Button>}
+        <Button type="button" size="sm" variant="outline" onClick={async () => {
+          const ok = await copyToClipboard(token);
+          setCopied(ok);
+          if (ok) notifySuccess("Probe token copied to clipboard.");
+          else notifyError("Clipboard copy failed. Select and copy manually.");
+        }}>{copied ? "Copied" : "Copy token"}</Button>
         <Button type="button" size="sm" variant="ghost" onClick={() => setToken("")}>Hide token</Button>
       </div>
     </div>}
