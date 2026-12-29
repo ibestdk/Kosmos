@@ -30,9 +30,11 @@ public sealed class FirewallEvent
 
 internal static class FirewallDashboard
 {
+    private sealed record KindActionCountRow(string Kind, string Action, long Count);
     private sealed record InboundIpRankRow(string Bucket, string Ip, long Count, long Blocked);
+    private sealed record InboundDestRow(string Ip, long Count, long Passed, long Blocked);
 
-    public static async Task<IResult> Get(Store db, GeoIp geo, IConfiguration config, QueryCache cache, int? hours, string? ip, CancellationToken ct)
+    public static async Task<IResult> Get(Store db, GeoIp geo, IConfiguration config, QueryCache cache, FirewallRollupService rollups, int? hours, string? ip, CancellationToken ct)
     {
         if (ip is not null)
         {
@@ -44,57 +46,145 @@ internal static class FirewallDashboard
 
         async Task<(object Payload, long TotalVolume)> BuildAsync(CancellationToken token)
         {
-            var start = DateTimeOffset.UtcNow.AddHours(-windowHours);
+            var now = DateTimeOffset.UtcNow;
+            var start = now.AddHours(-windowHours);
+            var (useRollup, rollupStartHour, currentHour) = await rollups.ResolveHybridWindowAsync(db, windowHours, now, token);
+
             await using var snapshot = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, token);
             var events = db.FirewallEvents.AsNoTracking().Where(x => x.ReceivedAt >= start && x.Kind != "HAProxy");
-            var totals = await events.GroupBy(x => new { x.Kind, x.Action })
-                .Select(g => new { g.Key.Kind, g.Key.Action, Count = g.LongCount() }).ToListAsync(token);
 
-            // Single-pass CTE for both Top Blocked and Top Repeated inbound IPs (avoids 2 full 24h scans)
-            var ipRanks = await db.Database.SqlQuery<InboundIpRankRow>($"""
-                WITH inbound_ips AS (
-                    SELECT "SourceIp" AS "Ip",
-                           COUNT(*)::bigint AS "Count",
-                           COUNT(*) FILTER (WHERE "Action" = 'Blocked')::bigint AS "Blocked"
-                    FROM "FirewallEvents"
-                    WHERE "ReceivedAt" >= {start} AND "Kind" = 'Firewall' AND "Direction" = 'in'
-                    GROUP BY "SourceIp"
-                ),
-                top_blocked AS (
-                    SELECT 'blocked'::text AS "Bucket", "Ip", "Count", "Blocked"
-                    FROM inbound_ips
-                    WHERE "Blocked" > 0
-                    ORDER BY "Blocked" DESC, "Ip" ASC
-                    LIMIT 8
-                ),
-                top_repeated AS (
-                    SELECT 'repeated'::text AS "Bucket", "Ip", "Count", "Blocked"
-                    FROM inbound_ips
-                    WHERE "Count" > 1
-                    ORDER BY "Count" DESC, "Ip" ASC
-                    LIMIT 8
-                )
-                SELECT * FROM top_blocked
-                UNION ALL
-                SELECT * FROM top_repeated
-                """).ToListAsync(token);
+            List<KindActionCountRow> totals;
+            List<InboundIpRankRow> ipRanks;
+            List<InboundDestRow> inboundDestCandidates;
+
+            if (useRollup)
+            {
+                totals = await db.Database.SqlQuery<KindActionCountRow>($"""
+                    WITH combined AS (
+                        SELECT "Kind", "Action", "EventCount" AS cnt
+                        FROM "FirewallHourlyRollups"
+                        WHERE "Kind" <> 'HAProxy' AND "BucketHour" >= {rollupStartHour} AND "BucketHour" < {currentHour}
+                        UNION ALL
+                        SELECT "Kind", "Action", COUNT(*)::bigint AS cnt
+                        FROM "FirewallEvents"
+                        WHERE "Kind" <> 'HAProxy' AND "ReceivedAt" >= {currentHour}
+                        GROUP BY "Kind", "Action"
+                    )
+                    SELECT "Kind", "Action", SUM(cnt)::bigint AS "Count"
+                    FROM combined
+                    GROUP BY "Kind", "Action"
+                    """).ToListAsync(token);
+
+                ipRanks = await db.Database.SqlQuery<InboundIpRankRow>($"""
+                    WITH combined AS (
+                        SELECT "SourceIp" AS ip, "TotalCount" AS cnt, "BlockedCount" AS blk
+                        FROM "FirewallSourceIpHourly"
+                        WHERE "Kind" = 'Firewall' AND "Direction" = 'in'
+                          AND "BucketHour" >= {rollupStartHour} AND "BucketHour" < {currentHour}
+                        UNION ALL
+                        SELECT "SourceIp" AS ip,
+                               COUNT(*)::bigint AS cnt,
+                               COUNT(*) FILTER (WHERE "Action" = 'Blocked')::bigint AS blk
+                        FROM "FirewallEvents"
+                        WHERE "Kind" = 'Firewall' AND "Direction" = 'in' AND "ReceivedAt" >= {currentHour}
+                        GROUP BY "SourceIp"
+                    ),
+                    inbound_ips AS (
+                        SELECT ip AS "Ip", SUM(cnt)::bigint AS "Count", SUM(blk)::bigint AS "Blocked"
+                        FROM combined
+                        GROUP BY ip
+                    ),
+                    top_blocked AS (
+                        SELECT 'blocked'::text AS "Bucket", "Ip", "Count", "Blocked"
+                        FROM inbound_ips
+                        WHERE "Blocked" > 0
+                        ORDER BY "Blocked" DESC, "Ip" ASC
+                        LIMIT 8
+                    ),
+                    top_repeated AS (
+                        SELECT 'repeated'::text AS "Bucket", "Ip", "Count", "Blocked"
+                        FROM inbound_ips
+                        WHERE "Count" > 1
+                        ORDER BY "Count" DESC, "Ip" ASC
+                        LIMIT 8
+                    )
+                    SELECT * FROM top_blocked
+                    UNION ALL
+                    SELECT * FROM top_repeated
+                    """).ToListAsync(token);
+
+                inboundDestCandidates = await db.Database.SqlQuery<InboundDestRow>($"""
+                    WITH combined AS (
+                        SELECT "DestinationIp" AS ip, "TotalCount" AS cnt, "PassedCount" AS pass, "BlockedCount" AS blk
+                        FROM "FirewallDestHourly"
+                        WHERE "Kind" = 'Firewall' AND "Direction" = 'in' AND "DestinationIp" <> ''
+                          AND "BucketHour" >= {rollupStartHour} AND "BucketHour" < {currentHour}
+                        UNION ALL
+                        SELECT "DestinationIp" AS ip,
+                               COUNT(*)::bigint AS cnt,
+                               COUNT(*) FILTER (WHERE "Action" = 'Passed')::bigint AS pass,
+                               COUNT(*) FILTER (WHERE "Action" = 'Blocked')::bigint AS blk
+                        FROM "FirewallEvents"
+                        WHERE "Kind" = 'Firewall' AND "Direction" = 'in' AND "DestinationIp" <> '' AND "ReceivedAt" >= {currentHour}
+                        GROUP BY "DestinationIp"
+                    )
+                    SELECT ip AS "Ip", SUM(cnt)::bigint AS "Count", SUM(pass)::bigint AS "Passed", SUM(blk)::bigint AS "Blocked"
+                    FROM combined
+                    GROUP BY ip
+                    ORDER BY SUM(cnt) DESC
+                    LIMIT 24
+                    """).ToListAsync(token);
+            }
+            else
+            {
+                totals = await events.GroupBy(x => new { x.Kind, x.Action })
+                    .Select(g => new KindActionCountRow(g.Key.Kind, g.Key.Action, g.LongCount())).ToListAsync(token);
+
+                // Single-pass CTE for both Top Blocked and Top Repeated inbound IPs (avoids 2 full scans)
+                ipRanks = await db.Database.SqlQuery<InboundIpRankRow>($"""
+                    WITH inbound_ips AS (
+                        SELECT "SourceIp" AS "Ip",
+                               COUNT(*)::bigint AS "Count",
+                               COUNT(*) FILTER (WHERE "Action" = 'Blocked')::bigint AS "Blocked"
+                        FROM "FirewallEvents"
+                        WHERE "ReceivedAt" >= {start} AND "Kind" = 'Firewall' AND "Direction" = 'in'
+                        GROUP BY "SourceIp"
+                    ),
+                    top_blocked AS (
+                        SELECT 'blocked'::text AS "Bucket", "Ip", "Count", "Blocked"
+                        FROM inbound_ips
+                        WHERE "Blocked" > 0
+                        ORDER BY "Blocked" DESC, "Ip" ASC
+                        LIMIT 8
+                    ),
+                    top_repeated AS (
+                        SELECT 'repeated'::text AS "Bucket", "Ip", "Count", "Blocked"
+                        FROM inbound_ips
+                        WHERE "Count" > 1
+                        ORDER BY "Count" DESC, "Ip" ASC
+                        LIMIT 8
+                    )
+                    SELECT * FROM top_blocked
+                    UNION ALL
+                    SELECT * FROM top_repeated
+                    """).ToListAsync(token);
+
+                inboundDestCandidates = await events
+                    .Where(x => x.Kind == "Firewall" && x.Direction == "in" && x.DestinationIp != "")
+                    .GroupBy(x => x.DestinationIp)
+                    .Select(g => new InboundDestRow(
+                        g.Key,
+                        g.LongCount(),
+                        g.LongCount(x => x.Action == "Passed"),
+                        g.LongCount(x => x.Action == "Blocked")))
+                    .OrderByDescending(x => x.Count)
+                    .Take(24)
+                    .ToListAsync(token);
+            }
 
             var blocked = ipRanks.Where(x => x.Bucket == "blocked").ToList();
             var repeated = ipRanks.Where(x => x.Bucket == "repeated").ToList();
 
-            var inboundDestCandidates = await events
-                .Where(x => x.Kind == "Firewall" && x.Direction == "in" && x.DestinationIp != "")
-                .GroupBy(x => x.DestinationIp)
-                .Select(g => new
-                {
-                    Ip = g.Key,
-                    Count = g.LongCount(),
-                    Passed = g.LongCount(x => x.Action == "Passed"),
-                    Blocked = g.LongCount(x => x.Action == "Blocked"),
-                })
-                .OrderByDescending(x => x.Count)
-                .Take(24)
-                .ToListAsync(token);
             var inboundPublicIps = inboundDestCandidates
                 .Where(x => IPAddress.TryParse(x.Ip, out var parsed) && !IngressAgentRunner.IsPrivateOrLoopback(parsed))
                 .Take(8)

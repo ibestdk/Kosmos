@@ -5,8 +5,9 @@ namespace Kosmos;
 internal static class SourceWidgets
 {
     private sealed record Row(string Label, long Value, string? Detail = null, string? Key = null);
+    private sealed record ProtoPortCountRow(string Protocol, int Port, long Count);
 
-    public static async Task<IResult> Get(string widget, int? hours, Store db, QueryCache cache, HttpContext http, CancellationToken ct)
+    public static async Task<IResult> Get(string widget, int? hours, Store db, QueryCache cache, FirewallRollupService rollups, HttpContext http, CancellationToken ct)
     {
         if (widget is "firewall-ports" or "ids-signatures" or "proxy-errors" or "proxy-latency" &&
             !http.User.IsInRole("Admin") && !http.User.IsInRole("Operator"))
@@ -22,19 +23,48 @@ internal static class SourceWidgets
             $"overview:source-widget:{widget}:{windowHours}",
             async token =>
             {
-                var start = DateTimeOffset.UtcNow.AddHours(-windowHours);
+                var now = DateTimeOffset.UtcNow;
+                var start = now.AddHours(-windowHours);
                 var network = db.FirewallEvents.AsNoTracking().Where(x => x.ReceivedAt >= start);
                 switch (widget)
                 {
                     case "firewall-ports":
                     {
-                        var ports = await network.Where(x => x.Kind == "Firewall" && x.Direction == "in" &&
-                            x.Action == "Blocked" && x.DestinationPort != null)
-                            .GroupBy(x => new { x.Protocol, x.DestinationPort })
-                            .Select(g => new { g.Key.Protocol, Port = g.Key.DestinationPort, Count = g.LongCount() })
-                            .OrderByDescending(x => x.Count).ThenBy(x => x.Port).ThenBy(x => x.Protocol).Take(10).ToListAsync(token);
-                        var rows = ports.Select(x => new Row($"{x.Protocol.ToUpperInvariant()} {x.Port}", x.Count)).ToArray();
-                        return ((object)rows, rows.Sum(r => r.Value));
+                        var (useRollup, rollupStartHour, currentHour) = await rollups.ResolveHybridWindowAsync(db, windowHours, now, token);
+                        if (useRollup)
+                        {
+                            var ports = await db.Database.SqlQuery<ProtoPortCountRow>($"""
+                                WITH combined AS (
+                                    SELECT "Protocol" AS proto, "DestinationPort" AS port, "BlockedCount" AS cnt
+                                    FROM "FirewallDestHourly"
+                                    WHERE "Kind" = 'Firewall' AND "Direction" = 'in' AND "DestinationPort" >= 0 AND "BlockedCount" > 0
+                                      AND "BucketHour" >= {rollupStartHour} AND "BucketHour" < {currentHour}
+                                    UNION ALL
+                                    SELECT "Protocol" AS proto, "DestinationPort" AS port, COUNT(*)::bigint AS cnt
+                                    FROM "FirewallEvents"
+                                    WHERE "Kind" = 'Firewall' AND "Direction" = 'in' AND "Action" = 'Blocked' AND "DestinationPort" IS NOT NULL
+                                      AND "ReceivedAt" >= {currentHour}
+                                    GROUP BY "Protocol", "DestinationPort"
+                                )
+                                SELECT proto AS "Protocol", port AS "Port", SUM(cnt)::bigint AS "Count"
+                                FROM combined
+                                GROUP BY proto, port
+                                ORDER BY SUM(cnt) DESC, port ASC, proto ASC
+                                LIMIT 10
+                                """).ToListAsync(token);
+                            var rows = ports.Select(x => new Row($"{x.Protocol.ToUpperInvariant()} {x.Port}", x.Count)).ToArray();
+                            return ((object)rows, rows.Sum(r => r.Value));
+                        }
+                        else
+                        {
+                            var ports = await network.Where(x => x.Kind == "Firewall" && x.Direction == "in" &&
+                                x.Action == "Blocked" && x.DestinationPort != null)
+                                .GroupBy(x => new { x.Protocol, x.DestinationPort })
+                                .Select(g => new { g.Key.Protocol, Port = g.Key.DestinationPort, Count = g.LongCount() })
+                                .OrderByDescending(x => x.Count).ThenBy(x => x.Port).ThenBy(x => x.Protocol).Take(10).ToListAsync(token);
+                            var rows = ports.Select(x => new Row($"{x.Protocol.ToUpperInvariant()} {x.Port}", x.Count)).ToArray();
+                            return ((object)rows, rows.Sum(r => r.Value));
+                        }
                     }
                     case "ids-signatures":
                     {

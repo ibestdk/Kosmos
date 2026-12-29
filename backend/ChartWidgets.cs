@@ -52,7 +52,7 @@ internal static class ChartWidgets
 
     public static IEnumerable<string> Ids => Charts.Keys;
 
-    public static async Task<IResult> Get(string widget, int? hours, Store db, QueryCache cache, HttpContext http, CancellationToken ct)
+    public static async Task<IResult> Get(string widget, int? hours, Store db, QueryCache cache, FirewallRollupService rollups, HttpContext http, CancellationToken ct)
     {
         if (!Charts.TryGetValue(widget, out var chart)) return Results.NotFound();
         if (chart.Role == "Admin" && !http.User.IsInRole("Admin") ||
@@ -67,17 +67,86 @@ internal static class ChartWidgets
             {
                 var end = DateTimeOffset.UtcNow;
                 var start = end.AddHours(-range);
+                List<Point> rows;
+
+                var rollupSql = step >= 60 ? GetRollupChartSql(widget) : null;
+                if (rollupSql is not null)
+                {
+                    var (useRollup, rollupStartHour, currentHour) = await rollups.ResolveHybridWindowAsync(db, range, end, token);
+                    if (useRollup)
+                    {
+                        rows = await db.Database.SqlQueryRaw<Point>(rollupSql,
+                            new NpgsqlParameter("rollupStart", rollupStartHour),
+                            new NpgsqlParameter("currentHour", currentHour),
+                            new NpgsqlParameter("end", end),
+                            new NpgsqlParameter("step", step)).ToListAsync(token);
+                        var rollupTotal = rows.Sum(r => r.Value);
+                        return ((object)new { rows, start, end, step }, rollupTotal);
+                    }
+                }
+
                 // All SQL fragments come from the fixed chart definitions above. Request values are bound parameters.
-                var rows = await db.Database.SqlQueryRaw<Point>(chart.Sql,
+                rows = await db.Database.SqlQueryRaw<Point>(chart.Sql,
                     new NpgsqlParameter("start", start), new NpgsqlParameter("end", end), new NpgsqlParameter("step", step)).ToListAsync(token);
                 var total = rows.Sum(r => r.Value);
                 return ((object)new { rows, start, end, step }, total);
             },
-            shouldCache: r => r.total >= 50,
+            shouldCache: r => r.Item2 >= 50,
             ct: ct);
 
         return Results.Ok(payload);
     }
+
+    private static string? GetRollupChartSql(string widget) => widget switch
+    {
+        "fw-volume" => RollupTime("\"Action\"", "\"Kind\" = 'Firewall'"),
+        "fw-block-heatmap" => RollupTime("'Blocks'", "\"Kind\" = 'Firewall' AND \"Action\" = 'Blocked'"),
+        "ids-volume" => RollupTime("'Alerts'", "\"Kind\" = 'Suricata'"),
+        "proxy-volume" => RollupTime("'Requests'", "\"Kind\" = 'HAProxy'"),
+        "fw-actions" => RollupRank("\"Action\"", "\"Kind\" = 'Firewall'"),
+        "fw-directions" => RollupRank("CASE WHEN \"Direction\" = 'in' THEN 'Inbound' ELSE 'Outbound' END",
+            "\"Kind\" = 'Firewall' AND \"Direction\" IN ('in','out')"),
+        _ => null,
+    };
+
+    private static string RollupTime(string labelExpr, string filter) => $"""
+        WITH combined AS (
+            SELECT date_bin(@step * INTERVAL '1 minute', "BucketHour", TIMESTAMPTZ 'epoch') AS bucket,
+                   {labelExpr} AS label,
+                   "EventCount"::float8 AS val
+            FROM "FirewallHourlyRollups"
+            WHERE "BucketHour" >= @rollupStart AND "BucketHour" < @currentHour AND ({filter})
+            UNION ALL
+            SELECT date_bin(@step * INTERVAL '1 minute', "ReceivedAt", TIMESTAMPTZ 'epoch') AS bucket,
+                   {labelExpr} AS label,
+                   count(*)::float8 AS val
+            FROM "FirewallEvents"
+            WHERE "ReceivedAt" >= @currentHour AND "ReceivedAt" <= @end AND ({filter})
+            GROUP BY 1, 2
+        )
+        SELECT bucket AS "Bucket", label AS "Label", SUM(val)::float8 AS "Value"
+        FROM combined
+        GROUP BY 1, 2
+        ORDER BY 1, 2
+        """;
+
+    private static string RollupRank(string labelExpr, string filter) => $"""
+        WITH combined AS (
+            SELECT {labelExpr} AS label, "EventCount"::float8 AS val
+            FROM "FirewallHourlyRollups"
+            WHERE "BucketHour" >= @rollupStart AND "BucketHour" < @currentHour AND ({filter}) AND NULLIF({labelExpr}, '') IS NOT NULL
+            UNION ALL
+            SELECT {labelExpr} AS label, count(*)::float8 AS val
+            FROM "FirewallEvents"
+            WHERE "ReceivedAt" >= @currentHour AND "ReceivedAt" <= @end AND ({filter}) AND NULLIF({labelExpr}, '') IS NOT NULL
+            GROUP BY 1
+        )
+        SELECT NULL::timestamptz AS "Bucket", label AS "Label", SUM(val)::float8 AS "Value"
+        FROM combined
+        GROUP BY 2
+        ORDER BY "Value" DESC, "Label"
+        LIMIT 12
+        """;
 
     private static Chart Network(string sql) => new(sql, "Operate");
     private static string NetworkKind(string kind) => $"\"Kind\" = '{kind}'";

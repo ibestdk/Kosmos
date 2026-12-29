@@ -108,7 +108,7 @@ internal static class Dashboard
         return true;
     }
 
-    private static async Task<IResult> GetConnections(string? source, int? hours, HttpContext c, Store db, GeoIp geo, QueryCache cache, CancellationToken ct)
+    private static async Task<IResult> GetConnections(string? source, int? hours, HttpContext c, Store db, GeoIp geo, QueryCache cache, FirewallRollupService rollups, CancellationToken ct)
     {
         var windowHours = Math.Clamp(hours ?? 24, 1, 168);
         if (source == "sign-ins")
@@ -150,47 +150,119 @@ internal static class Dashboard
             $"overview:connections:{normalized}:{windowHours}:{includeFirewallOther}",
             async token =>
             {
-                var start = DateTimeOffset.UtcNow.AddHours(-windowHours);
-                var origins = await db.Database.SqlQuery<AddressCount>($"""
-                    WITH raw_origins AS (
-                        SELECT "SourceIp" AS "Ip", COUNT(*)::bigint AS "Count"
-                        FROM "Alerts"
-                        WHERE {isWazuh} AND "Source" = 'wazuh' AND "LastSeen" >= {start}
-                        GROUP BY "SourceIp"
-                        UNION ALL
-                        SELECT "SourceIp" AS "Ip", COUNT(*)::bigint AS "Count"
-                        FROM "FirewallEvents"
-                        WHERE {isOpnsense} AND "Kind" = 'Firewall' AND "Direction" = 'in' AND "ReceivedAt" >= {start}
-                        GROUP BY "SourceIp"
-                        UNION ALL
-                        SELECT "SourceIp" AS "Ip", COUNT(*)::bigint AS "Count"
-                        FROM "FirewallEvents"
-                        WHERE {isHaproxy} AND "Kind" = 'HAProxy' AND "ReceivedAt" >= {start}
-                        GROUP BY "SourceIp"
-                        UNION ALL
-                        SELECT "SourceIp" AS "Ip", COUNT(*)::bigint AS "Count"
-                        FROM "FirewallEvents"
-                        WHERE {isSuricata} AND "Kind" = 'Suricata' AND "ReceivedAt" >= {start}
-                        GROUP BY "SourceIp"
-                        UNION ALL
-                        SELECT "SourceIp" AS "Ip", COUNT(*)::bigint AS "Count"
-                        FROM "Alerts"
-                        WHERE {isOther} AND "Source" <> 'wazuh' AND "SourceIp" IS NOT NULL AND "SourceIp" <> '' AND "LastSeen" >= {start}
-                        GROUP BY "SourceIp"
-                        UNION ALL
-                        SELECT "SourceIp" AS "Ip", COUNT(*)::bigint AS "Count"
-                        FROM "FirewallEvents"
-                        WHERE {includeFirewallOther} AND "Kind" NOT IN ('Firewall', 'HAProxy', 'Suricata') AND "SourceIp" IS NOT NULL AND "SourceIp" <> '' AND "ReceivedAt" >= {start}
-                        GROUP BY "SourceIp"
-                    ),
-                    origins AS (
-                        SELECT "Ip", SUM("Count")::bigint AS "Count"
-                        FROM raw_origins
-                        GROUP BY "Ip"
-                    )
-                    SELECT "Ip", "Count", SUM("Count") OVER ()::bigint AS "Total"
-                    FROM origins ORDER BY "Count" DESC, "Ip" NULLS LAST LIMIT {MaxOriginAddresses}
-                    """).ToListAsync(token);
+                var now = DateTimeOffset.UtcNow;
+                var start = now.AddHours(-windowHours);
+                var (useRollup, rollupStartHour, currentHour) = isWazuh
+                    ? (false, default, default)
+                    : await rollups.ResolveHybridWindowAsync(db, windowHours, now, token);
+
+                List<AddressCount> origins;
+                if (useRollup)
+                {
+                    origins = await db.Database.SqlQuery<AddressCount>($"""
+                        WITH raw_origins AS (
+                            SELECT "SourceIp" AS "Ip", SUM("TotalCount")::bigint AS "Count"
+                            FROM "FirewallSourceIpHourly"
+                            WHERE {isOpnsense} AND "Kind" = 'Firewall' AND "Direction" = 'in'
+                              AND "BucketHour" >= {rollupStartHour} AND "BucketHour" < {currentHour}
+                            GROUP BY "SourceIp"
+                            UNION ALL
+                            SELECT "SourceIp" AS "Ip", COUNT(*)::bigint AS "Count"
+                            FROM "FirewallEvents"
+                            WHERE {isOpnsense} AND "Kind" = 'Firewall' AND "Direction" = 'in' AND "ReceivedAt" >= {currentHour}
+                            GROUP BY "SourceIp"
+                            UNION ALL
+                            SELECT "SourceIp" AS "Ip", SUM("TotalCount")::bigint AS "Count"
+                            FROM "FirewallSourceIpHourly"
+                            WHERE {isHaproxy} AND "Kind" = 'HAProxy'
+                              AND "BucketHour" >= {rollupStartHour} AND "BucketHour" < {currentHour}
+                            GROUP BY "SourceIp"
+                            UNION ALL
+                            SELECT "SourceIp" AS "Ip", COUNT(*)::bigint AS "Count"
+                            FROM "FirewallEvents"
+                            WHERE {isHaproxy} AND "Kind" = 'HAProxy' AND "ReceivedAt" >= {currentHour}
+                            GROUP BY "SourceIp"
+                            UNION ALL
+                            SELECT "SourceIp" AS "Ip", SUM("TotalCount")::bigint AS "Count"
+                            FROM "FirewallSourceIpHourly"
+                            WHERE {isSuricata} AND "Kind" = 'Suricata'
+                              AND "BucketHour" >= {rollupStartHour} AND "BucketHour" < {currentHour}
+                            GROUP BY "SourceIp"
+                            UNION ALL
+                            SELECT "SourceIp" AS "Ip", COUNT(*)::bigint AS "Count"
+                            FROM "FirewallEvents"
+                            WHERE {isSuricata} AND "Kind" = 'Suricata' AND "ReceivedAt" >= {currentHour}
+                            GROUP BY "SourceIp"
+                            UNION ALL
+                            SELECT "SourceIp" AS "Ip", COUNT(*)::bigint AS "Count"
+                            FROM "Alerts"
+                            WHERE {isOther} AND "Source" <> 'wazuh' AND "SourceIp" IS NOT NULL AND "SourceIp" <> '' AND "LastSeen" >= {start}
+                            GROUP BY "SourceIp"
+                            UNION ALL
+                            SELECT "SourceIp" AS "Ip", SUM("TotalCount")::bigint AS "Count"
+                            FROM "FirewallSourceIpHourly"
+                            WHERE {includeFirewallOther} AND "Kind" NOT IN ('Firewall', 'HAProxy', 'Suricata')
+                              AND "BucketHour" >= {rollupStartHour} AND "BucketHour" < {currentHour}
+                            GROUP BY "SourceIp"
+                            UNION ALL
+                            SELECT "SourceIp" AS "Ip", COUNT(*)::bigint AS "Count"
+                            FROM "FirewallEvents"
+                            WHERE {includeFirewallOther} AND "Kind" NOT IN ('Firewall', 'HAProxy', 'Suricata') AND "SourceIp" IS NOT NULL AND "SourceIp" <> '' AND "ReceivedAt" >= {currentHour}
+                            GROUP BY "SourceIp"
+                        ),
+                        origins AS (
+                            SELECT "Ip", SUM("Count")::bigint AS "Count"
+                            FROM raw_origins
+                            GROUP BY "Ip"
+                        )
+                        SELECT "Ip", "Count", SUM("Count") OVER ()::bigint AS "Total"
+                        FROM origins ORDER BY "Count" DESC, "Ip" NULLS LAST LIMIT {MaxOriginAddresses}
+                        """).ToListAsync(token);
+                }
+                else
+                {
+                    origins = await db.Database.SqlQuery<AddressCount>($"""
+                        WITH raw_origins AS (
+                            SELECT "SourceIp" AS "Ip", COUNT(*)::bigint AS "Count"
+                            FROM "Alerts"
+                            WHERE {isWazuh} AND "Source" = 'wazuh' AND "LastSeen" >= {start}
+                            GROUP BY "SourceIp"
+                            UNION ALL
+                            SELECT "SourceIp" AS "Ip", COUNT(*)::bigint AS "Count"
+                            FROM "FirewallEvents"
+                            WHERE {isOpnsense} AND "Kind" = 'Firewall' AND "Direction" = 'in' AND "ReceivedAt" >= {start}
+                            GROUP BY "SourceIp"
+                            UNION ALL
+                            SELECT "SourceIp" AS "Ip", COUNT(*)::bigint AS "Count"
+                            FROM "FirewallEvents"
+                            WHERE {isHaproxy} AND "Kind" = 'HAProxy' AND "ReceivedAt" >= {start}
+                            GROUP BY "SourceIp"
+                            UNION ALL
+                            SELECT "SourceIp" AS "Ip", COUNT(*)::bigint AS "Count"
+                            FROM "FirewallEvents"
+                            WHERE {isSuricata} AND "Kind" = 'Suricata' AND "ReceivedAt" >= {start}
+                            GROUP BY "SourceIp"
+                            UNION ALL
+                            SELECT "SourceIp" AS "Ip", COUNT(*)::bigint AS "Count"
+                            FROM "Alerts"
+                            WHERE {isOther} AND "Source" <> 'wazuh' AND "SourceIp" IS NOT NULL AND "SourceIp" <> '' AND "LastSeen" >= {start}
+                            GROUP BY "SourceIp"
+                            UNION ALL
+                            SELECT "SourceIp" AS "Ip", COUNT(*)::bigint AS "Count"
+                            FROM "FirewallEvents"
+                            WHERE {includeFirewallOther} AND "Kind" NOT IN ('Firewall', 'HAProxy', 'Suricata') AND "SourceIp" IS NOT NULL AND "SourceIp" <> '' AND "ReceivedAt" >= {start}
+                            GROUP BY "SourceIp"
+                        ),
+                        origins AS (
+                            SELECT "Ip", SUM("Count")::bigint AS "Count"
+                            FROM raw_origins
+                            GROUP BY "Ip"
+                        )
+                        SELECT "Ip", "Count", SUM("Count") OVER ()::bigint AS "Total"
+                        FROM origins ORDER BY "Count" DESC, "Ip" NULLS LAST LIMIT {MaxOriginAddresses}
+                        """).ToListAsync(token);
+                }
+
                 var sourceCountries = new Dictionary<string, long>(StringComparer.Ordinal);
                 foreach (var row in origins)
                 {

@@ -51,14 +51,14 @@ internal static class DashboardGraphs
 
     private sealed record GatewayCountRow(string Gateway, long Events);
 
-    public static async Task<IResult> GetSummary(int? hours, HttpContext c, Store db, QueryCache cache, CancellationToken ct)
+    public static async Task<IResult> GetSummary(int? hours, HttpContext c, Store db, QueryCache cache, FirewallRollupService rollups, CancellationToken ct)
     {
         var windowHours = Math.Clamp(hours ?? 24, 1, 168);
         var operate = c.User.IsInRole("Admin") || c.User.IsInRole("Operator");
 
         var (payload, _) = await cache.GetOrCreateAsync(
             $"overview:graphs-summary:{windowHours}:{operate}",
-            token => BuildSummaryAsync(windowHours, operate, db, token),
+            token => BuildSummaryAsync(windowHours, operate, db, rollups, token),
             shouldCache: r => r.TotalActivity >= 50,
             ct: ct);
         return Results.Ok(payload);
@@ -68,11 +68,15 @@ internal static class DashboardGraphs
         int windowHours,
         bool operate,
         Store db,
+        FirewallRollupService rollups,
         CancellationToken ct)
     {
         var now = DateTimeOffset.UtcNow;
         var start = now.AddHours(-windowHours);
         var stepMinutes = windowHours switch { <= 6 => 15, <= 24 => 60, <= 72 => 180, _ => 360 };
+        var (useRollup, rollupStartHour, currentHour) = operate
+            ? await rollups.ResolveHybridWindowAsync(db, windowHours, now, ct)
+            : (false, default, default);
 
         // 1. Unified Event Timeline (recent alerts + incidents + optional firewall spikes)
         var recentAlerts = await db.Alerts.AsNoTracking()
@@ -183,20 +187,49 @@ internal static class DashboardGraphs
             ORDER BY "Severity" DESC
             """).ToListAsync(ct);
 
-        // 6. Firewall & Traffic Volume (Area Graph — Operate role only)
-        var areaTraffic = operate
-            ? await db.Database.SqlQuery<TrafficBucketRow>($"""
-                SELECT date_bin({stepMinutes} * INTERVAL '1 minute', "ReceivedAt", TIMESTAMPTZ 'epoch') AS "Bucket",
-                       SUM(CASE WHEN "Kind" = 'Firewall' AND "Action" = 'Passed' THEN 1 ELSE 0 END)::bigint AS "Passed",
-                       SUM(CASE WHEN "Kind" = 'Firewall' AND "Action" = 'Blocked' THEN 1 ELSE 0 END)::bigint AS "Blocked",
-                       SUM(CASE WHEN "Kind" = 'Suricata' THEN 1 ELSE 0 END)::bigint AS "Suricata",
-                       SUM(CASE WHEN "Kind" = 'HAProxy' THEN 1 ELSE 0 END)::bigint AS "Haproxy"
-                FROM "FirewallEvents"
-                WHERE "ReceivedAt" >= {start} AND "ReceivedAt" <= {now}
-                GROUP BY 1
-                ORDER BY 1 ASC
-                """).ToListAsync(ct)
-            : [];
+        // 6. Firewall & Traffic Volume (Area Graph — Operate role only; Lambda Hybrid Rollup for >= 60m buckets)
+        var areaTraffic = !operate
+            ? []
+            : useRollup && stepMinutes >= 60
+                ? await db.Database.SqlQuery<TrafficBucketRow>($"""
+                    WITH combined AS (
+                        SELECT date_bin({stepMinutes} * INTERVAL '1 minute', "BucketHour", TIMESTAMPTZ 'epoch') AS bucket,
+                               CASE WHEN "Kind" = 'Firewall' AND "Action" = 'Passed' THEN "EventCount" ELSE 0 END AS passed,
+                               CASE WHEN "Kind" = 'Firewall' AND "Action" = 'Blocked' THEN "EventCount" ELSE 0 END AS blocked,
+                               CASE WHEN "Kind" = 'Suricata' THEN "EventCount" ELSE 0 END AS suricata,
+                               CASE WHEN "Kind" = 'HAProxy' THEN "EventCount" ELSE 0 END AS haproxy
+                        FROM "FirewallHourlyRollups"
+                        WHERE "BucketHour" >= {rollupStartHour} AND "BucketHour" < {currentHour}
+                        UNION ALL
+                        SELECT date_bin({stepMinutes} * INTERVAL '1 minute', "ReceivedAt", TIMESTAMPTZ 'epoch') AS bucket,
+                               SUM(CASE WHEN "Kind" = 'Firewall' AND "Action" = 'Passed' THEN 1 ELSE 0 END)::bigint AS passed,
+                               SUM(CASE WHEN "Kind" = 'Firewall' AND "Action" = 'Blocked' THEN 1 ELSE 0 END)::bigint AS blocked,
+                               SUM(CASE WHEN "Kind" = 'Suricata' THEN 1 ELSE 0 END)::bigint AS suricata,
+                               SUM(CASE WHEN "Kind" = 'HAProxy' THEN 1 ELSE 0 END)::bigint AS haproxy
+                        FROM "FirewallEvents"
+                        WHERE "ReceivedAt" >= {currentHour} AND "ReceivedAt" <= {now}
+                        GROUP BY 1
+                    )
+                    SELECT bucket AS "Bucket",
+                           SUM(passed)::bigint AS "Passed",
+                           SUM(blocked)::bigint AS "Blocked",
+                           SUM(suricata)::bigint AS "Suricata",
+                           SUM(haproxy)::bigint AS "Haproxy"
+                    FROM combined
+                    GROUP BY 1
+                    ORDER BY 1 ASC
+                    """).ToListAsync(ct)
+                : await db.Database.SqlQuery<TrafficBucketRow>($"""
+                    SELECT date_bin({stepMinutes} * INTERVAL '1 minute', "ReceivedAt", TIMESTAMPTZ 'epoch') AS "Bucket",
+                           SUM(CASE WHEN "Kind" = 'Firewall' AND "Action" = 'Passed' THEN 1 ELSE 0 END)::bigint AS "Passed",
+                           SUM(CASE WHEN "Kind" = 'Firewall' AND "Action" = 'Blocked' THEN 1 ELSE 0 END)::bigint AS "Blocked",
+                           SUM(CASE WHEN "Kind" = 'Suricata' THEN 1 ELSE 0 END)::bigint AS "Suricata",
+                           SUM(CASE WHEN "Kind" = 'HAProxy' THEN 1 ELSE 0 END)::bigint AS "Haproxy"
+                    FROM "FirewallEvents"
+                    WHERE "ReceivedAt" >= {start} AND "ReceivedAt" <= {now}
+                    GROUP BY 1
+                    ORDER BY 1 ASC
+                    """).ToListAsync(ct);
 
         // 7. Neural Network Service Topology Diagram (4 layers: Gateways -> Services -> Assets -> Alert Signals)
         var services = await db.MonitoredServices.AsNoTracking()
@@ -238,16 +271,34 @@ internal static class DashboardGraphs
                 .ToListAsync(ct)
             : [];
 
-        var gateways = operate
-            ? await db.Database.SqlQuery<GatewayCountRow>($"""
-                SELECT COALESCE(NULLIF("Firewall", ''), "Kind") AS "Gateway", COUNT(*)::bigint AS "Events"
-                FROM "FirewallEvents"
-                WHERE "ReceivedAt" >= {start}
-                GROUP BY 1
-                ORDER BY 2 DESC
-                LIMIT 5
-                """).ToListAsync(ct)
-            : [];
+        var gateways = !operate
+            ? []
+            : useRollup
+                ? await db.Database.SqlQuery<GatewayCountRow>($"""
+                    WITH combined AS (
+                        SELECT COALESCE(NULLIF("Firewall", ''), "Kind") AS gw, "EventCount" AS cnt
+                        FROM "FirewallHourlyRollups"
+                        WHERE "BucketHour" >= {rollupStartHour} AND "BucketHour" < {currentHour}
+                        UNION ALL
+                        SELECT COALESCE(NULLIF("Firewall", ''), "Kind") AS gw, COUNT(*)::bigint AS cnt
+                        FROM "FirewallEvents"
+                        WHERE "ReceivedAt" >= {currentHour}
+                        GROUP BY 1
+                    )
+                    SELECT gw AS "Gateway", SUM(cnt)::bigint AS "Events"
+                    FROM combined
+                    GROUP BY 1
+                    ORDER BY 2 DESC
+                    LIMIT 5
+                    """).ToListAsync(ct)
+                : await db.Database.SqlQuery<GatewayCountRow>($"""
+                    SELECT COALESCE(NULLIF("Firewall", ''), "Kind") AS "Gateway", COUNT(*)::bigint AS "Events"
+                    FROM "FirewallEvents"
+                    WHERE "ReceivedAt" >= {start}
+                    GROUP BY 1
+                    ORDER BY 2 DESC
+                    LIMIT 5
+                    """).ToListAsync(ct);
 
         var neuralNodes = new List<object>();
         var neuralEdges = new List<object>();
@@ -435,18 +486,40 @@ internal static class DashboardGraphs
             LIMIT 8
             """).ToListAsync(ct);
 
-        var treemapFirewall = operate
-            ? await db.Database.SqlQuery<TreemapRow>($"""
-                SELECT "Kind" || ' · ' || COALESCE(NULLIF("Action", ''), 'Event') AS "Label",
-                       "Kind" AS "Category",
-                       COUNT(*)::bigint AS "Value"
-                FROM "FirewallEvents"
-                WHERE "ReceivedAt" >= {start}
-                GROUP BY 1, 2
-                ORDER BY 3 DESC
-                LIMIT 6
-                """).ToListAsync(ct)
-            : [];
+        var treemapFirewall = !operate
+            ? []
+            : useRollup
+                ? await db.Database.SqlQuery<TreemapRow>($"""
+                    WITH combined AS (
+                        SELECT "Kind" || ' · ' || COALESCE(NULLIF("Action", ''), 'Event') AS lbl,
+                               "Kind" AS cat,
+                               "EventCount" AS val
+                        FROM "FirewallHourlyRollups"
+                        WHERE "BucketHour" >= {rollupStartHour} AND "BucketHour" < {currentHour}
+                        UNION ALL
+                        SELECT "Kind" || ' · ' || COALESCE(NULLIF("Action", ''), 'Event') AS lbl,
+                               "Kind" AS cat,
+                               COUNT(*)::bigint AS val
+                        FROM "FirewallEvents"
+                        WHERE "ReceivedAt" >= {currentHour}
+                        GROUP BY 1, 2
+                    )
+                    SELECT lbl AS "Label", cat AS "Category", SUM(val)::bigint AS "Value"
+                    FROM combined
+                    GROUP BY 1, 2
+                    ORDER BY 3 DESC
+                    LIMIT 6
+                    """).ToListAsync(ct)
+                : await db.Database.SqlQuery<TreemapRow>($"""
+                    SELECT "Kind" || ' · ' || COALESCE(NULLIF("Action", ''), 'Event') AS "Label",
+                           "Kind" AS "Category",
+                           COUNT(*)::bigint AS "Value"
+                    FROM "FirewallEvents"
+                    WHERE "ReceivedAt" >= {start}
+                    GROUP BY 1, 2
+                    ORDER BY 3 DESC
+                    LIMIT 6
+                    """).ToListAsync(ct);
 
         var treemap = treemapAlerts.Concat(treemapFirewall)
             .OrderByDescending(x => x.Value)

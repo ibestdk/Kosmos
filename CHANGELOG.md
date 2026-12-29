@@ -1,5 +1,22 @@
 # Changelog
 
+## v0.25.4
+
+### Pre-Aggregated Hourly Firewall Rollup Engine (Lambda Hybrid Architecture)
+- **Compact Hourly Rollup Tables (`backend/FirewallRollups.cs`, Migration `V0254FirewallRollups`):**
+  - Add `FirewallRollupHours`, `FirewallHourlyRollups`, `FirewallSourceIpHourly`, and `FirewallDestHourly` pre-aggregated hourly rollup tables designed to fit inside PostgreSQL shared buffers while retaining **30 days** of historical analytics (`FIREWALL_ROLLUP_RETENTION_DAYS=30`) even when routine raw `Firewall/Passed` packets are trimmed at 3 days.
+  - Add **`FirewallRollupWorker`** background service that smoothly materializes closed UTC hours newest-first (backfilling `FIREWALL_ROLLUP_BACKFILL_DAYS=7` days in paced 1-hour slices) and finalizes each newly completed hour automatically with zero double-counting.
+- **Lambda Hybrid Query Acceleration (24h / 3d / 7d Dashboards in Milliseconds):**
+  - Upgrade heavy aggregate endpoints to transparently combine finalized hourly rollups (`< currentUtcHour`) with live current-hour raw `FirewallEvents` (`>= currentUtcHour`) whenever rollup coverage is ready, eliminating multi-gigabyte disk scans (`wa%` I/O spikes) on 24h / 3d / 7d queries while preserving exact real-time visibility:
+    - `GET /api/v1/noc/ingress-flow` (OPNsense Firewall hop, HAProxy hop, and Inbound Public WAN IPs)
+    - `GET /api/v1/overview/firewall` (Telemetry totals, Top Blocked & Top Repeated inbound IPs, Inbound Public WAN IPs)
+    - `GET /api/v1/overview/connections` (World Map across `opnsense`, `haproxy`, `suricata`, and `other`)
+    - `GET /api/v1/overview/connections/opnsense` (Unique source IPs, country counts, top destination ports, top destination hosts)
+    - `GET /api/v1/overview/graphs/summary` (Firewall & Traffic Volume Area Graph, Gateways, and Treemap)
+    - `GET /api/v1/traffic-countries` (24-hour Traffic by Country summary & IP table)
+    - `GET /api/v1/overview/source-widgets/firewall-ports` & `GET /api/v1/overview/charts/{fw-volume,fw-actions,fw-directions,fw-block-heatmap,ids-volume,proxy-volume}`
+  - Expose live rollup coverage metadata (`rollups: { hours, oldestHour, newestHour }`) on `GET /api/v1/noc/database/health` and add automatic 30-day rollup expiration to `RetentionWorker`.
+
 ## v0.25.3
 
 ### Beast-Mode Performance, High-Throughput Bulk Ingestion & Database Scale Engine

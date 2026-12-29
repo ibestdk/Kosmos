@@ -80,6 +80,8 @@ builder.Services.AddRateLimiter(o =>
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<QueryCache>();
 builder.Services.AddSingleton<SignalRThrottle>();
+builder.Services.AddSingleton<FirewallRollupService>();
+builder.Services.AddHostedService<FirewallRollupWorker>();
 builder.Services.AddSignalR();
 builder.Services.AddSingleton<GeoIp>();
 builder.Services.AddSingleton<OpenVpnAudit>();

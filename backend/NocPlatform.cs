@@ -464,6 +464,10 @@ internal static class NocPlatform
         var trafficTraces = await EstimateRowsAsync(db, "TrafficTraceEvents", () => db.TrafficTraceEvents.AsNoTracking().LongCountAsync(ct), ct);
         var applicationTraces = await EstimateRowsAsync(db, "ApplicationTraceEvents", () => db.ApplicationTraceEvents.AsNoTracking().LongCountAsync(ct), ct);
         var nocRecords = await db.NocRecords.AsNoTracking().CountAsync(ct);
+        var rollupStats = await db.FirewallRollupHours.AsNoTracking()
+            .GroupBy(_ => 1)
+            .Select(g => new { Hours = g.Count(), Oldest = (DateTimeOffset?)g.Min(x => x.BucketHour), Newest = (DateTimeOffset?)g.Max(x => x.BucketHour) })
+            .SingleOrDefaultAsync(ct);
         var lastRestore = await Operations.LastRestore(db, ct);
 
         return Results.Ok(new
@@ -473,6 +477,12 @@ internal static class NocPlatform
             pingMs = Math.Round(sw.Elapsed.TotalMilliseconds, 2),
             checkedAt = DateTimeOffset.UtcNow,
             lastRestore,
+            rollups = new
+            {
+                hours = rollupStats?.Hours ?? 0,
+                oldestHour = rollupStats?.Oldest,
+                newestHour = rollupStats?.Newest,
+            },
             tables = new
             {
                 assets,
@@ -1317,10 +1327,15 @@ internal static class NocPlatform
         return false;
     }
 
+    private sealed record FwHopAggRow(string Firewall, long Total, long Passed, long Blocked);
+    private sealed record HpHopAggRow(string Firewall, long Total, long Errors5xx, long Warnings4xx, long Ok, long DurationSum, long DurationCount);
+    private sealed record WanDestAggRow(string Ip, long Total, long Passed, long Blocked);
+
     private static async Task<IResult> GetIngressFlow(
         HttpContext c,
         Store db,
         QueryCache cache,
+        FirewallRollupService rollups,
         CancellationToken ct,
         int? hours,
         string? site)
@@ -1331,7 +1346,7 @@ internal static class NocPlatform
 
         var (payload, _) = await cache.GetOrCreateAsync(
             $"noc:ingress-flow:{windowHours}:{siteFilter ?? "*"}:{operate}",
-            token => BuildIngressFlowAsync(db, windowHours, siteFilter, operate, token),
+            token => BuildIngressFlowAsync(db, rollups, windowHours, siteFilter, operate, token),
             shouldCache: r => r.TotalActivity >= 50,
             ct: ct);
         return Results.Ok(payload);
@@ -1339,6 +1354,7 @@ internal static class NocPlatform
 
     private static async Task<(object Payload, long TotalActivity)> BuildIngressFlowAsync(
         Store db,
+        FirewallRollupService rollups,
         int windowHours,
         string? siteFilter,
         bool operate,
@@ -1346,6 +1362,9 @@ internal static class NocPlatform
     {
         var now = DateTimeOffset.UtcNow;
         var since = now.AddHours(-windowHours);
+        var (useRollup, rollupStartHour, currentHour) = operate
+            ? await rollups.ResolveHybridWindowAsync(db, windowHours, now, ct)
+            : (false, default, default);
 
         var assetSites = await db.Assets.AsNoTracking()
             .Where(a => a.Site != "")
@@ -1464,18 +1483,38 @@ internal static class NocPlatform
                 .Where(kv => kv.Value.Count == 1)
                 .ToDictionary(kv => kv.Key, kv => kv.Value.First(), StringComparer.OrdinalIgnoreCase);
 
-            // 1. Firewall hop (Kind == "Firewall" ONLY; full-window server-side SQL aggregate, no 10k cap)
-            var fwAgg = await db.FirewallEvents.AsNoTracking()
-                .Where(f => f.ReceivedAt >= since && f.Kind == "Firewall")
-                .GroupBy(f => f.Firewall)
-                .Select(g => new
-                {
-                    Firewall = g.Key,
-                    Total = g.LongCount(),
-                    Passed = g.LongCount(x => x.Action == "Passed"),
-                    Blocked = g.LongCount(x => x.Action == "Blocked"),
-                })
-                .ToListAsync(ct);
+            // 1. Firewall hop (Kind == "Firewall" ONLY; Lambda Hybrid Rollup + Live Current Hour)
+            var fwAgg = useRollup
+                ? await db.Database.SqlQuery<FwHopAggRow>($"""
+                    WITH combined AS (
+                        SELECT "Firewall",
+                               "EventCount" AS total,
+                               CASE WHEN "Action" = 'Passed' THEN "EventCount" ELSE 0 END AS passed,
+                               CASE WHEN "Action" = 'Blocked' THEN "EventCount" ELSE 0 END AS blocked
+                        FROM "FirewallHourlyRollups"
+                        WHERE "Kind" = 'Firewall' AND "BucketHour" >= {rollupStartHour} AND "BucketHour" < {currentHour}
+                        UNION ALL
+                        SELECT "Firewall",
+                               COUNT(*)::bigint AS total,
+                               COUNT(*) FILTER (WHERE "Action" = 'Passed')::bigint AS passed,
+                               COUNT(*) FILTER (WHERE "Action" = 'Blocked')::bigint AS blocked
+                        FROM "FirewallEvents"
+                        WHERE "Kind" = 'Firewall' AND "ReceivedAt" >= {currentHour}
+                        GROUP BY "Firewall"
+                    )
+                    SELECT "Firewall", SUM(total)::bigint AS "Total", SUM(passed)::bigint AS "Passed", SUM(blocked)::bigint AS "Blocked"
+                    FROM combined
+                    GROUP BY "Firewall"
+                    """).ToListAsync(ct)
+                : await db.FirewallEvents.AsNoTracking()
+                    .Where(f => f.ReceivedAt >= since && f.Kind == "Firewall")
+                    .GroupBy(f => f.Firewall)
+                    .Select(g => new FwHopAggRow(
+                        g.Key,
+                        g.LongCount(),
+                        g.LongCount(x => x.Action == "Passed"),
+                        g.LongCount(x => x.Action == "Blocked")))
+                    .ToListAsync(ct);
 
             var includedFw = new List<(string Name, long Total, long Passed, long Blocked, long Other, string Scope, string? MappedSite)>();
             foreach (var row in fwAgg)
@@ -1532,21 +1571,49 @@ internal static class NocPlatform
                 });
             }
 
-            // 2. HAProxy hop (Kind == "HAProxy" ONLY; HTTP status outcomes, full-window server-side aggregate)
-            var hpAgg = await db.FirewallEvents.AsNoTracking()
-                .Where(f => f.ReceivedAt >= since && f.Kind == "HAProxy")
-                .GroupBy(f => f.Firewall)
-                .Select(g => new
-                {
-                    Firewall = g.Key,
-                    Total = g.LongCount(),
-                    Errors5xx = g.LongCount(x => x.HttpStatus >= 500),
-                    Warnings4xx = g.LongCount(x => x.HttpStatus >= 400 && x.HttpStatus < 500),
-                    Ok = g.LongCount(x => x.HttpStatus >= 200 && x.HttpStatus < 400),
-                    DurationSum = g.Where(x => x.DurationMs != null).Sum(x => (long)x.DurationMs!.Value),
-                    DurationCount = g.LongCount(x => x.DurationMs != null),
-                })
-                .ToListAsync(ct);
+            // 2. HAProxy hop (Kind == "HAProxy" ONLY; Lambda Hybrid Rollup + Live Current Hour)
+            var hpAgg = useRollup
+                ? await db.Database.SqlQuery<HpHopAggRow>($"""
+                    WITH combined AS (
+                        SELECT "Firewall",
+                               "EventCount" AS total,
+                               "Http5xxCount" AS e5,
+                               "Http4xxCount" AS e4,
+                               "HttpOkCount" AS ok,
+                               "DurationSumMs" AS dsum,
+                               "DurationCount" AS dcnt
+                        FROM "FirewallHourlyRollups"
+                        WHERE "Kind" = 'HAProxy' AND "BucketHour" >= {rollupStartHour} AND "BucketHour" < {currentHour}
+                        UNION ALL
+                        SELECT "Firewall",
+                               COUNT(*)::bigint AS total,
+                               COUNT(*) FILTER (WHERE "HttpStatus" >= 500)::bigint AS e5,
+                               COUNT(*) FILTER (WHERE "HttpStatus" >= 400 AND "HttpStatus" < 500)::bigint AS e4,
+                               COUNT(*) FILTER (WHERE "HttpStatus" >= 200 AND "HttpStatus" < 400)::bigint AS ok,
+                               COALESCE(SUM("DurationMs") FILTER (WHERE "DurationMs" IS NOT NULL), 0)::bigint AS dsum,
+                               COUNT(*) FILTER (WHERE "DurationMs" IS NOT NULL)::bigint AS dcnt
+                        FROM "FirewallEvents"
+                        WHERE "Kind" = 'HAProxy' AND "ReceivedAt" >= {currentHour}
+                        GROUP BY "Firewall"
+                    )
+                    SELECT "Firewall", SUM(total)::bigint AS "Total", SUM(e5)::bigint AS "Errors5xx",
+                           SUM(e4)::bigint AS "Warnings4xx", SUM(ok)::bigint AS "Ok",
+                           SUM(dsum)::bigint AS "DurationSum", SUM(dcnt)::bigint AS "DurationCount"
+                    FROM combined
+                    GROUP BY "Firewall"
+                    """).ToListAsync(ct)
+                : await db.FirewallEvents.AsNoTracking()
+                    .Where(f => f.ReceivedAt >= since && f.Kind == "HAProxy")
+                    .GroupBy(f => f.Firewall)
+                    .Select(g => new HpHopAggRow(
+                        g.Key,
+                        g.LongCount(),
+                        g.LongCount(x => x.HttpStatus >= 500),
+                        g.LongCount(x => x.HttpStatus >= 400 && x.HttpStatus < 500),
+                        g.LongCount(x => x.HttpStatus >= 200 && x.HttpStatus < 400),
+                        g.Where(x => x.DurationMs != null).Sum(x => (long)x.DurationMs!.Value),
+                        g.LongCount(x => x.DurationMs != null)))
+                    .ToListAsync(ct);
 
             long hpDurationSum = 0;
             long hpDurationCount = 0;
@@ -1765,19 +1832,39 @@ internal static class NocPlatform
             }
 
             // Inbound Public WAN IPs observed on OPNsense filterlog (non-RFC1918 destination IPs)
-            var destCandidates = await db.FirewallEvents.AsNoTracking()
-                .Where(f => f.ReceivedAt >= since && f.Kind == "Firewall" && f.Direction == "in" && f.DestinationIp != "")
-                .GroupBy(f => f.DestinationIp)
-                .Select(g => new
-                {
-                    Ip = g.Key,
-                    Total = g.LongCount(),
-                    Passed = g.LongCount(x => x.Action == "Passed"),
-                    Blocked = g.LongCount(x => x.Action == "Blocked"),
-                })
-                .OrderByDescending(x => x.Total)
-                .Take(24)
-                .ToListAsync(ct);
+            var destCandidates = useRollup
+                ? await db.Database.SqlQuery<WanDestAggRow>($"""
+                    WITH combined AS (
+                        SELECT "DestinationIp" AS ip, "TotalCount" AS total, "PassedCount" AS passed, "BlockedCount" AS blocked
+                        FROM "FirewallDestHourly"
+                        WHERE "Kind" = 'Firewall' AND "Direction" = 'in' AND "DestinationIp" <> ''
+                          AND "BucketHour" >= {rollupStartHour} AND "BucketHour" < {currentHour}
+                        UNION ALL
+                        SELECT "DestinationIp" AS ip,
+                               COUNT(*)::bigint AS total,
+                               COUNT(*) FILTER (WHERE "Action" = 'Passed')::bigint AS passed,
+                               COUNT(*) FILTER (WHERE "Action" = 'Blocked')::bigint AS blocked
+                        FROM "FirewallEvents"
+                        WHERE "Kind" = 'Firewall' AND "Direction" = 'in' AND "DestinationIp" <> '' AND "ReceivedAt" >= {currentHour}
+                        GROUP BY "DestinationIp"
+                    )
+                    SELECT ip AS "Ip", SUM(total)::bigint AS "Total", SUM(passed)::bigint AS "Passed", SUM(blocked)::bigint AS "Blocked"
+                    FROM combined
+                    GROUP BY ip
+                    ORDER BY SUM(total) DESC
+                    LIMIT 24
+                    """).ToListAsync(ct)
+                : await db.FirewallEvents.AsNoTracking()
+                    .Where(f => f.ReceivedAt >= since && f.Kind == "Firewall" && f.Direction == "in" && f.DestinationIp != "")
+                    .GroupBy(f => f.DestinationIp)
+                    .Select(g => new WanDestAggRow(
+                        g.Key,
+                        g.LongCount(),
+                        g.LongCount(x => x.Action == "Passed"),
+                        g.LongCount(x => x.Action == "Blocked")))
+                    .OrderByDescending(x => x.Total)
+                    .Take(24)
+                    .ToListAsync(ct);
 
             foreach (var d in destCandidates)
             {
