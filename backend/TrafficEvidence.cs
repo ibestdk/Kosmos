@@ -137,12 +137,16 @@ public static class TrafficEvidence
                         GROUP BY ip
                         ORDER BY SUM(total) DESC, ip ASC
                         """).AsAsyncEnumerable()
-                    : db.FirewallEvents.AsNoTracking()
-                        .Where(x => x.Kind == "Firewall" && x.Direction == "in" && x.ReceivedAt >= start)
-                        .GroupBy(x => x.SourceIp)
-                        .Select(g => new CountryIpSummaryRow(g.Key, g.LongCount(), g.LongCount(x => x.Action == "Blocked"), g.Max(x => x.ReceivedAt)))
-                        .OrderByDescending(x => x.Total).ThenBy(x => x.Ip)
-                        .AsAsyncEnumerable();
+                    : db.Database.SqlQuery<CountryIpSummaryRow>($"""
+                        SELECT "SourceIp" AS "Ip",
+                               COUNT(*)::bigint AS "Total",
+                               COUNT(*) FILTER (WHERE "Action" = 'Blocked')::bigint AS "Blocked",
+                               MAX("ReceivedAt") AS "Last"
+                        FROM "FirewallEvents"
+                        WHERE "Kind" = 'Firewall' AND "Direction" = 'in' AND "ReceivedAt" >= {start}
+                        GROUP BY "SourceIp"
+                        ORDER BY COUNT(*) DESC, "SourceIp" ASC
+                        """).AsAsyncEnumerable();
 
                 var summaries = new Dictionary<string, (long Count, int Addresses)>();
                 var items = new List<object>();

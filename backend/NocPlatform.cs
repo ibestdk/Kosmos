@@ -1506,15 +1506,19 @@ internal static class NocPlatform
                     FROM combined
                     GROUP BY "Firewall"
                     """).ToListAsync(ct)
-                : await db.FirewallEvents.AsNoTracking()
+                : (await db.FirewallEvents.AsNoTracking()
                     .Where(f => f.ReceivedAt >= since && f.Kind == "Firewall")
                     .GroupBy(f => f.Firewall)
-                    .Select(g => new FwHopAggRow(
-                        g.Key,
-                        g.LongCount(),
-                        g.LongCount(x => x.Action == "Passed"),
-                        g.LongCount(x => x.Action == "Blocked")))
-                    .ToListAsync(ct);
+                    .Select(g => new
+                    {
+                        Firewall = g.Key,
+                        Total = g.LongCount(),
+                        Passed = g.LongCount(x => x.Action == "Passed"),
+                        Blocked = g.LongCount(x => x.Action == "Blocked"),
+                    })
+                    .ToListAsync(ct))
+                    .Select(x => new FwHopAggRow(x.Firewall, x.Total, x.Passed, x.Blocked))
+                    .ToList();
 
             var includedFw = new List<(string Name, long Total, long Passed, long Blocked, long Other, string Scope, string? MappedSite)>();
             foreach (var row in fwAgg)
@@ -1602,18 +1606,22 @@ internal static class NocPlatform
                     FROM combined
                     GROUP BY "Firewall"
                     """).ToListAsync(ct)
-                : await db.FirewallEvents.AsNoTracking()
+                : (await db.FirewallEvents.AsNoTracking()
                     .Where(f => f.ReceivedAt >= since && f.Kind == "HAProxy")
                     .GroupBy(f => f.Firewall)
-                    .Select(g => new HpHopAggRow(
-                        g.Key,
-                        g.LongCount(),
-                        g.LongCount(x => x.HttpStatus >= 500),
-                        g.LongCount(x => x.HttpStatus >= 400 && x.HttpStatus < 500),
-                        g.LongCount(x => x.HttpStatus >= 200 && x.HttpStatus < 400),
-                        g.Where(x => x.DurationMs != null).Sum(x => (long)x.DurationMs!.Value),
-                        g.LongCount(x => x.DurationMs != null)))
-                    .ToListAsync(ct);
+                    .Select(g => new
+                    {
+                        Firewall = g.Key,
+                        Total = g.LongCount(),
+                        Errors5xx = g.LongCount(x => x.HttpStatus >= 500),
+                        Warnings4xx = g.LongCount(x => x.HttpStatus >= 400 && x.HttpStatus < 500),
+                        Ok = g.LongCount(x => x.HttpStatus >= 200 && x.HttpStatus < 400),
+                        DurationSum = g.Where(x => x.DurationMs != null).Sum(x => (long)x.DurationMs!.Value),
+                        DurationCount = g.LongCount(x => x.DurationMs != null),
+                    })
+                    .ToListAsync(ct))
+                    .Select(x => new HpHopAggRow(x.Firewall, x.Total, x.Errors5xx, x.Warnings4xx, x.Ok, x.DurationSum, x.DurationCount))
+                    .ToList();
 
             long hpDurationSum = 0;
             long hpDurationCount = 0;
@@ -1854,17 +1862,21 @@ internal static class NocPlatform
                     ORDER BY SUM(total) DESC
                     LIMIT 24
                     """).ToListAsync(ct)
-                : await db.FirewallEvents.AsNoTracking()
+                : (await db.FirewallEvents.AsNoTracking()
                     .Where(f => f.ReceivedAt >= since && f.Kind == "Firewall" && f.Direction == "in" && f.DestinationIp != "")
                     .GroupBy(f => f.DestinationIp)
-                    .Select(g => new WanDestAggRow(
-                        g.Key,
-                        g.LongCount(),
-                        g.LongCount(x => x.Action == "Passed"),
-                        g.LongCount(x => x.Action == "Blocked")))
+                    .Select(g => new
+                    {
+                        Ip = g.Key,
+                        Total = g.LongCount(),
+                        Passed = g.LongCount(x => x.Action == "Passed"),
+                        Blocked = g.LongCount(x => x.Action == "Blocked"),
+                    })
                     .OrderByDescending(x => x.Total)
                     .Take(24)
-                    .ToListAsync(ct);
+                    .ToListAsync(ct))
+                    .Select(x => new WanDestAggRow(x.Ip, x.Total, x.Passed, x.Blocked))
+                    .ToList();
 
             foreach (var d in destCandidates)
             {

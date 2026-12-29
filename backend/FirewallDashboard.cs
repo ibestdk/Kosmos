@@ -137,8 +137,9 @@ internal static class FirewallDashboard
             }
             else
             {
-                totals = await events.GroupBy(x => new { x.Kind, x.Action })
-                    .Select(g => new KindActionCountRow(g.Key.Kind, g.Key.Action, g.LongCount())).ToListAsync(token);
+                totals = (await events.GroupBy(x => new { x.Kind, x.Action })
+                    .Select(g => new { g.Key.Kind, g.Key.Action, Count = g.LongCount() }).ToListAsync(token))
+                    .Select(x => new KindActionCountRow(x.Kind, x.Action, x.Count)).ToList();
 
                 // Single-pass CTE for both Top Blocked and Top Repeated inbound IPs (avoids 2 full scans)
                 ipRanks = await db.Database.SqlQuery<InboundIpRankRow>($"""
@@ -169,17 +170,21 @@ internal static class FirewallDashboard
                     SELECT * FROM top_repeated
                     """).ToListAsync(token);
 
-                inboundDestCandidates = await events
+                inboundDestCandidates = (await events
                     .Where(x => x.Kind == "Firewall" && x.Direction == "in" && x.DestinationIp != "")
                     .GroupBy(x => x.DestinationIp)
-                    .Select(g => new InboundDestRow(
-                        g.Key,
-                        g.LongCount(),
-                        g.LongCount(x => x.Action == "Passed"),
-                        g.LongCount(x => x.Action == "Blocked")))
+                    .Select(g => new
+                    {
+                        Ip = g.Key,
+                        Count = g.LongCount(),
+                        Passed = g.LongCount(x => x.Action == "Passed"),
+                        Blocked = g.LongCount(x => x.Action == "Blocked"),
+                    })
                     .OrderByDescending(x => x.Count)
                     .Take(24)
-                    .ToListAsync(token);
+                    .ToListAsync(token))
+                    .Select(x => new InboundDestRow(x.Ip, x.Count, x.Passed, x.Blocked))
+                    .ToList();
             }
 
             var blocked = ipRanks.Where(x => x.Bucket == "blocked").ToList();

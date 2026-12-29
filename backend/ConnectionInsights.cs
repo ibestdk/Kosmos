@@ -151,10 +151,12 @@ internal static class ConnectionInsights
                     if (unique <= 1000 && IPAddress.TryParse(item.Ip, out var address) && geo.CountryCode(address) is { } code)
                         countries[code] = countries.GetValueOrDefault(code) + item.Count;
                 }
-                ports = await rows.Where(x => x.DestinationPort != null).GroupBy(x => x.DestinationPort)
-                    .Select(g => new PortCountRow(g.Key, g.LongCount())).OrderByDescending(x => x.Count).ThenBy(x => x.Port).Take(10).ToListAsync(token);
-                hosts = await rows.Where(x => x.DestinationIp != "").GroupBy(x => x.DestinationIp)
-                    .Select(g => new HostCountRow(g.Key, g.LongCount())).OrderByDescending(x => x.Count).ThenBy(x => x.Key).Take(10).ToListAsync(token);
+                ports = (await rows.Where(x => x.DestinationPort != null).GroupBy(x => x.DestinationPort)
+                    .Select(g => new { Port = g.Key, Count = g.LongCount() }).OrderByDescending(x => x.Count).ThenBy(x => x.Port).Take(10).ToListAsync(token))
+                    .Select(x => new PortCountRow(x.Port, x.Count)).ToList();
+                hosts = (await rows.Where(x => x.DestinationIp != "").GroupBy(x => x.DestinationIp)
+                    .Select(g => new { Key = g.Key, Count = g.LongCount() }).OrderByDescending(x => x.Count).ThenBy(x => x.Key).Take(10).ToListAsync(token))
+                    .Select(x => new HostCountRow(x.Key, x.Count)).ToList();
             }
 
             object? comparison = null;
